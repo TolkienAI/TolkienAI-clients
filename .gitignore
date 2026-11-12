@@ -1,0 +1,12 @@
+logs/*.json
+logs/*.err
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+bin/
+obj/
+.vs/
+*.user
+.idea/
