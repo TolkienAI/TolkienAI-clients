@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- WPF ships with the .NET Windows Desktop runtime (MIT). No NuGet packages. Builds on Windows only. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TolkienAI.Windows</RootNamespace>
+    <AssemblyName>TolkienAI</AssemblyName>
+    <Version>0.1.0</Version>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TolkienAI.Client.Core\TolkienAI.Client.Core.csproj" />
+  </ItemGroup>
+</Project>

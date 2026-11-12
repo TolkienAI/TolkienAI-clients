@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- No NuGet packages: HttpClient and System.Text.Json ship with .NET (MIT). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TolkienAI.Client</RootNamespace>
+  </PropertyGroup>
+</Project>

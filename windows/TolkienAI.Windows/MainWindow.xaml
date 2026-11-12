@@ -1,0 +1,80 @@
+<Window x:Class="TolkienAI.Windows.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TolkienAI" Width="860" Height="640" MinWidth="520" MinHeight="420"
+        FontFamily="Segoe UI" FontSize="14" Loaded="OnLoaded">
+    <Grid>
+        <!-- Pairing: shown until this PC holds a token. -->
+        <StackPanel x:Name="PairPanel" MaxWidth="460" VerticalAlignment="Center" Margin="24" Visibility="Collapsed">
+            <TextBlock Text="Pair with TolkienAI" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,10" />
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,16"
+                       Text="Tailscale must be on. Create a one-time code on the server, then enter it here. The code works once; this PC then keeps its own token in Windows Credential Manager." />
+            <TextBlock Text="Tailnet address" />
+            <TextBox x:Name="PairUrl" Text="https://" Margin="0,4,0,12" />
+            <TextBlock Text="One-time code" />
+            <TextBox x:Name="PairCode" Margin="0,4,0,16" />
+            <Button x:Name="PairButton" Content="Pair" Click="OnPair" IsDefault="True" HorizontalAlignment="Left" />
+        </StackPanel>
+
+        <DockPanel x:Name="MainPanel" Visibility="Collapsed">
+            <TextBlock x:Name="ErrorBar" DockPanel.Dock="Bottom" Padding="12,8" TextWrapping="Wrap"
+                       Background="#FDE7E9" Foreground="#8A1C24" Visibility="Collapsed" />
+            <TabControl x:Name="Tabs" SelectionChanged="OnTabChanged" Margin="8">
+                <TabItem Header="Chat">
+                    <DockPanel Margin="8">
+                        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <Button x:Name="SendButton" DockPanel.Dock="Right" Content="Send" Click="OnSend"
+                                    Margin="8,0,0,0" VerticalAlignment="Bottom" />
+                            <TextBox x:Name="Draft" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="120"
+                                     VerticalScrollBarVisibility="Auto" PreviewKeyDown="OnDraftKey"
+                                     ToolTip="Enter sends, Shift+Enter adds a line" />
+                        </DockPanel>
+                        <TextBlock x:Name="ChatBusy" DockPanel.Dock="Bottom" Foreground="Gray" Margin="0,6,0,0"
+                                   Text="Thinking… (check Approvals if this takes long)" Visibility="Collapsed" />
+                        <TextBox x:Name="Transcript" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
+                                 VerticalScrollBarVisibility="Auto" Background="Transparent" />
+                    </DockPanel>
+                </TabItem>
+                <TabItem x:Name="ApprovalsTab" Header="Approvals">
+                    <DockPanel Margin="8">
+                        <TextBlock x:Name="ApprovalsEmpty" DockPanel.Dock="Top" Text="Nothing is waiting for you." />
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="ApprovalsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#CCCCCC" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Heading}" Foreground="Gray" />
+                                                <!-- The exact action, in full, above the buttons. -->
+                                                <TextBox Text="{Binding Action, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                                                         FontFamily="Consolas" BorderThickness="0" Background="Transparent" Margin="0,6" />
+                                                <TextBlock TextWrapping="Wrap" Text="{Binding WhyAsked, StringFormat='Why you are asked: {0}'}" />
+                                                <TextBlock TextWrapping="Wrap" Text="{Binding AgentReason, StringFormat='The brain says (unverified): {0}'}" />
+                                                <TextBlock TextWrapping="Wrap" Text="{Binding Effects, StringFormat='How it would run: {0}'}" />
+                                                <TextBlock Text="{Binding ExpiryLine}" Foreground="Gray" Margin="0,6" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Content="Deny" Tag="{Binding Id}" Click="OnDeny" />
+                                                    <Button Content="Approve once" Tag="{Binding Id}" Click="OnApprove" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Status">
+                    <DockPanel Margin="8">
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="Refresh" Click="OnRefreshStatus" />
+                            <Button Content="Unpair this PC" Click="OnUnpair" />
+                        </StackPanel>
+                        <TextBox x:Name="StatusText" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
+                                 VerticalScrollBarVisibility="Auto" Background="Transparent" />
+                    </DockPanel>
+                </TabItem>
+            </TabControl>
+        </DockPanel>
+    </Grid>
+</Window>
