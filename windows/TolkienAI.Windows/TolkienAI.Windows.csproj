@@ -9,6 +9,8 @@
     <RootNamespace>TolkienAI.Windows</RootNamespace>
     <AssemblyName>TolkienAI</AssemblyName>
     <Version>0.1.0</Version>
+    <!-- Our own mark, drawn by tools/make-icon.ps1. -->
+    <ApplicationIcon>Assets/tolkienai.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>

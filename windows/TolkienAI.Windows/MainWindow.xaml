@@ -1,80 +1,618 @@
 <Window x:Class="TolkienAI.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="TolkienAI" Width="860" Height="640" MinWidth="520" MinHeight="420"
-        FontFamily="Segoe UI" FontSize="14" Loaded="OnLoaded">
-    <Grid>
-        <!-- Pairing: shown until this PC holds a token. -->
-        <StackPanel x:Name="PairPanel" MaxWidth="460" VerticalAlignment="Center" Margin="24" Visibility="Collapsed">
-            <TextBlock Text="Pair with TolkienAI" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,10" />
-            <TextBlock TextWrapping="Wrap" Margin="0,0,0,16"
-                       Text="Tailscale must be on. Create a one-time code on the server, then enter it here. The code works once; this PC then keeps its own token in Windows Credential Manager." />
-            <TextBlock Text="Tailnet address" />
-            <TextBox x:Name="PairUrl" Text="https://" Margin="0,4,0,12" />
-            <TextBlock Text="One-time code" />
-            <TextBox x:Name="PairCode" Margin="0,4,0,16" />
-            <Button x:Name="PairButton" Content="Pair" Click="OnPair" IsDefault="True" HorizontalAlignment="Left" />
-        </StackPanel>
+        xmlns:local="clr-namespace:TolkienAI.Windows"
+        Title="TolkienAI" Width="1120" Height="700" MinWidth="820" MinHeight="540" WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" TextOptions.TextFormattingMode="Ideal"
+        UseLayoutRounding="True" Loaded="OnLoaded">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
 
-        <DockPanel x:Name="MainPanel" Visibility="Collapsed">
-            <TextBlock x:Name="ErrorBar" DockPanel.Dock="Bottom" Padding="12,8" TextWrapping="Wrap"
-                       Background="#FDE7E9" Foreground="#8A1C24" Visibility="Collapsed" />
-            <TabControl x:Name="Tabs" SelectionChanged="OnTabChanged" Margin="8">
-                <TabItem Header="Chat">
-                    <DockPanel Margin="8">
-                        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-                            <Button x:Name="SendButton" DockPanel.Dock="Right" Content="Send" Click="OnSend"
-                                    Margin="8,0,0,0" VerticalAlignment="Bottom" />
-                            <TextBox x:Name="Draft" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="120"
-                                     VerticalScrollBarVisibility="Auto" PreviewKeyDown="OnDraftKey"
-                                     ToolTip="Enter sends, Shift+Enter adds a line" />
-                        </DockPanel>
-                        <TextBlock x:Name="ChatBusy" DockPanel.Dock="Bottom" Foreground="Gray" Margin="0,6,0,0"
-                                   Text="Thinking… (check Approvals if this takes long)" Visibility="Collapsed" />
-                        <TextBox x:Name="Transcript" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
-                                 VerticalScrollBarVisibility="Auto" Background="Transparent" />
+        <!-- The parts every approval card shares: the exact action, in full, above the buttons. -->
+        <DataTemplate x:Key="ApprovalButtons" DataType="{x:Type local:ApprovalCard}">
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0"
+                        Visibility="{Binding IsPending, Converter={StaticResource Show}}">
+                <Button Style="{StaticResource Primary}" Content="{Binding ApproveLabel}" Click="OnApprove"
+                        IsEnabled="{Binding CanDecide}" Margin="0,0,10,0" />
+                <Button Style="{StaticResource Danger}" Content="{Binding DenyLabel}" Click="OnDeny"
+                        IsEnabled="{Binding CanDecide}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Inline in the thread, where it was asked. Stays there after the decision. -->
+        <DataTemplate x:Key="ApprovalInline" DataType="{x:Type local:ApprovalCard}">
+            <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="1"
+                    CornerRadius="14" Padding="16,14" Margin="40,8,40,8" HorizontalAlignment="Stretch" MaxWidth="720">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Countdown}" Foreground="{StaticResource Warn}"
+                                   FontWeight="SemiBold" Visibility="{Binding IsPending, Converter={StaticResource Show}}" />
+                        <TextBlock Text="{Binding Heading}" Style="{StaticResource Label}" />
                     </DockPanel>
-                </TabItem>
-                <TabItem x:Name="ApprovalsTab" Header="Approvals">
-                    <DockPanel Margin="8">
-                        <TextBlock x:Name="ApprovalsEmpty" DockPanel.Dock="Top" Text="Nothing is waiting for you." />
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <ItemsControl x:Name="ApprovalsList">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border BorderBrush="#CCCCCC" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Heading}" Foreground="Gray" />
-                                                <!-- The exact action, in full, above the buttons. -->
-                                                <TextBox Text="{Binding Action, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                                                         FontFamily="Consolas" BorderThickness="0" Background="Transparent" Margin="0,6" />
-                                                <TextBlock TextWrapping="Wrap" Text="{Binding WhyAsked, StringFormat='Why you are asked: {0}'}" />
-                                                <TextBlock TextWrapping="Wrap" Text="{Binding AgentReason, StringFormat='The brain says (unverified): {0}'}" />
-                                                <TextBlock TextWrapping="Wrap" Text="{Binding Effects, StringFormat='How it would run: {0}'}" />
-                                                <TextBlock Text="{Binding ExpiryLine}" Foreground="Gray" Margin="0,6" />
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Button Content="Deny" Tag="{Binding Id}" Click="OnDeny" />
-                                                    <Button Content="Approve once" Tag="{Binding Id}" Click="OnApprove" />
+                    <Border Background="{StaticResource Bg}" CornerRadius="9" Padding="12,10" Margin="0,10,0,10">
+                        <TextBox Style="{StaticResource Selectable}" Text="{Binding Action, Mode=OneWay}"
+                                 FontFamily="Cascadia Mono, Consolas" />
+                    </Border>
+                    <TextBlock Style="{StaticResource Label}" Text="WHY YOU ARE ASKED" />
+                    <TextBlock Style="{StaticResource Dim}" Text="{Binding Why}" Margin="0,2,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="THE BRAIN SAYS (UNVERIFIED)" />
+                    <TextBlock Style="{StaticResource Dim}" Text="{Binding BrainSays}" Margin="0,2,0,8" />
+                    <TextBlock Style="{StaticResource Label}" Text="HOW IT WOULD RUN" />
+                    <TextBlock Style="{StaticResource Dim}" Text="{Binding HowItRuns}" Margin="0,2,0,0" />
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ApprovalButtons}" Focusable="False" />
+                    <TextBlock Text="{Binding Outcome}" Foreground="{Binding OutcomeBrush}" FontWeight="SemiBold"
+                               TextWrapping="Wrap" Margin="0,12,0,0"
+                               Visibility="{Binding IsDecided, Converter={StaticResource Show}}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
+        <!-- Pinned above the composer while it is still waiting. -->
+        <DataTemplate x:Key="ApprovalPinned" DataType="{x:Type local:ApprovalCard}">
+            <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="1"
+                    CornerRadius="14" Padding="16,12" Margin="0,0,0,8">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Countdown}" Foreground="{StaticResource Warn}"
+                                   FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Heading}" Style="{StaticResource Label}" />
+                    </DockPanel>
+                    <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto" Margin="0,8,0,6">
+                        <TextBox Style="{StaticResource Selectable}" Text="{Binding Action, Mode=OneWay}"
+                                 FontFamily="Cascadia Mono, Consolas" />
+                    </ScrollViewer>
+                    <TextBlock Style="{StaticResource Dim}" FontSize="12.5"
+                               Text="{Binding Why, StringFormat='Why you are asked: {0}'}" />
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ApprovalButtons}" Focusable="False" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid>
+        <!-- ===== Pairing: shown until this PC holds a token ===== -->
+        <Grid x:Name="PairPanel" Visibility="Collapsed">
+            <Border Style="{StaticResource Card}" Width="460" VerticalAlignment="Center" Padding="34,30">
+                <StackPanel>
+                    <Image Source="{StaticResource BrandMark}" Width="64" Height="64" HorizontalAlignment="Left" />
+                    <TextBlock Text="Welcome to TolkienAI" FontSize="24" FontWeight="SemiBold" Margin="0,16,0,6" />
+                    <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,20"
+                               Text="Pair this PC with your agent. Tailscale must be on. Make a one-time code on the server (tolkienai pair), then enter it here — it works once." />
+                    <TextBlock Style="{StaticResource Label}" Text="TAILNET ADDRESS" />
+                    <TextBox x:Name="PairUrl" Text="https://" Margin="0,6,0,14" Background="{StaticResource Bg}" />
+                    <TextBlock Style="{StaticResource Label}" Text="ONE-TIME CODE" />
+                    <TextBox x:Name="PairCode" Margin="0,6,0,20" Background="{StaticResource Bg}" Tag="ABCD-2345"
+                             FontFamily="Cascadia Mono, Consolas" FontSize="16" CharacterCasing="Upper" />
+                    <Button x:Name="PairButton" Style="{StaticResource Primary}" Content="Pair this PC" Click="OnPair"
+                            IsDefault="True" HorizontalContentAlignment="Center" Padding="14,10" />
+                    <TextBlock x:Name="PairError" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,12,0,0"
+                               Visibility="Collapsed" />
+                    <DockPanel Margin="0,18,0,0">
+                        <Viewbox Width="16" Height="16" Margin="0,1,8,0" VerticalAlignment="Top">
+                            <Path Style="{StaticResource Icon}" Data="{StaticResource IcoLock}" Stroke="{StaticResource Accent}" />
+                        </Viewbox>
+                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5"
+                                   Text="The token this PC receives is sealed in Windows Credential Manager. It is never written to a file." />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="Dreamed by Tolkien · Coded by Muse &amp; Claude" Foreground="{StaticResource TextFaint}"
+                       FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,18" />
+        </Grid>
+
+        <!-- ===== The shell ===== -->
+        <Grid x:Name="MainPanel" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="288" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Sidebar -->
+            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <StackPanel Orientation="Horizontal" Margin="18,16,18,14">
+                            <Image Source="{StaticResource BrandMark}" Width="26" Height="26" />
+                            <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold">
+                                <Run Text="Tolkien" /><Run Text="AI" Foreground="{StaticResource Accent}" />
+                            </TextBlock>
+                        </StackPanel>
+                        <Grid Margin="14,0,14,10">
+                            <TextBox x:Name="Search" Tag="Search" Padding="34,8,10,8" TextChanged="OnSearch" />
+                            <Viewbox Width="16" Height="16" HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False">
+                                <Path Style="{StaticResource Icon}" Data="{StaticResource IcoSearch}" />
+                            </Viewbox>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="18,6,18,8">
+                            <Viewbox Width="18" Height="18">
+                                <Path Style="{StaticResource Icon}" Data="{StaticResource IcoInbox}" Stroke="{StaticResource Text}" />
+                            </Viewbox>
+                            <TextBlock Text="Inbox" FontWeight="SemiBold" FontSize="15" Margin="10,0,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- The owner -->
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,12">
+                        <DockPanel>
+                            <Border Width="34" Height="34" CornerRadius="17" Background="{StaticResource SurfaceHi}" Margin="0,0,10,0">
+                                <TextBlock Text="ET" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Accent}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Errin Tolkien" FontWeight="SemiBold" />
+                                <TextBlock x:Name="OwnerLine" Text="owner" Foreground="{StaticResource TextFaint}" FontSize="12"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Label}" Text="HEADQUARTERS" Margin="18,10,18,6" />
+                            <RadioButton x:Name="NavChief" Style="{StaticResource Nav}" GroupName="Nav" IsChecked="True"
+                                         Checked="OnNav" AutomationProperties.Name="Chief chat">
+                                <DockPanel>
+                                    <Image Source="{x:Static local:Avatars.Chief}" Width="38" Height="38" Margin="0,0,11,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="TolkienAI" FontWeight="SemiBold" />
+                                            <Border Background="{StaticResource AccentDim}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0">
+                                                <TextBlock Text="chief" FontSize="11" Foreground="{StaticResource AccentHi}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock x:Name="ChiefStatus" Text="connecting…" Foreground="{StaticResource TextDim}"
+                                                   FontSize="12.5" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </RadioButton>
+                            <TextBlock x:Name="NoBotMatch" Style="{StaticResource Dim}" Text="No bot matches that search."
+                                       Margin="18,6" FontSize="12.5" Visibility="Collapsed" />
+                            <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" Margin="18,8,18,0" TextWrapping="Wrap"
+                                       Text="More bots arrive with the crew." />
+
+                            <TextBlock Style="{StaticResource Label}" Text="TOOLS" Margin="18,22,18,6" />
+                            <RadioButton x:Name="NavTeam" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
+                                         AutomationProperties.Name="Team map">
+                                <StackPanel Orientation="Horizontal">
+                                    <Viewbox Width="19" Height="19"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTeam}" /></Viewbox>
+                                    <TextBlock Text="Team map" Margin="12,0,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavHistory" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
+                                         AutomationProperties.Name="Approvals History">
+                                <StackPanel Orientation="Horizontal">
+                                    <Viewbox Width="19" Height="19"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoHistory}" /></Viewbox>
+                                    <TextBlock Text="Approvals History" Margin="12,0,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="NavStatus" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
+                                         AutomationProperties.Name="Status">
+                                <StackPanel Orientation="Horizontal">
+                                    <Viewbox Width="19" Height="19"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoStatus}" /></Viewbox>
+                                    <TextBlock Text="Status" Margin="12,0,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <!-- Main pane -->
+            <DockPanel Grid.Column="1">
+                <Border x:Name="ErrorBar" DockPanel.Dock="Bottom" Background="{StaticResource BadSurface}" Padding="18,10"
+                        Visibility="Collapsed">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Dismiss" Click="OnDismissError"
+                                Foreground="{StaticResource Bad}" Padding="8,2" />
+                        <TextBlock x:Name="ErrorText" Foreground="#f0b9b2" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+
+                <Grid>
+                    <!-- Chat with the chief -->
+                    <DockPanel x:Name="ChatView">
+                        <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="22,12">
+                            <DockPanel>
+                                <Image Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" Margin="0,0,12,0" />
+                                <Border DockPanel.Dock="Right" Background="{StaticResource Surface}" CornerRadius="8" Padding="10,5"
+                                        VerticalAlignment="Center">
+                                    <TextBlock x:Name="BrainChip" Text="brain: —" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="TolkienAI" FontSize="16" FontWeight="SemiBold" />
+                                    <TextBlock Text="chief · your private agent" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Composer -->
+                        <StackPanel DockPanel.Dock="Bottom" Margin="22,0,22,14">
+                            <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                    CornerRadius="16" Padding="8,6">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Left" Style="{StaticResource Ghost}" IsEnabled="False" VerticalAlignment="Bottom"
+                                            ToolTip="Attachments are not available yet" ToolTipService.ShowOnDisabled="True"
+                                            AutomationProperties.Name="Attach a file (not available yet)">
+                                        <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoAttach}" /></Viewbox>
+                                    </Button>
+                                    <Button x:Name="SendButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnSend"
+                                            Padding="9" VerticalAlignment="Bottom" ToolTip="Send (Enter)" AutomationProperties.Name="Send">
+                                        <Viewbox Width="18" Height="18">
+                                            <Path Style="{StaticResource Icon}" Data="{StaticResource IcoSend}" Stroke="{StaticResource OnAccent}"
+                                                  StrokeThickness="2.3" />
+                                        </Viewbox>
+                                    </Button>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" IsEnabled="False" VerticalAlignment="Bottom"
+                                            Margin="0,0,4,0" ToolTip="Voice is not available yet" ToolTipService.ShowOnDisabled="True"
+                                            AutomationProperties.Name="Voice (not available yet)">
+                                        <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoMic}" /></Viewbox>
+                                    </Button>
+                                    <TextBox x:Name="Draft" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" MinHeight="36"
+                                             VerticalScrollBarVisibility="Auto" PreviewKeyDown="OnDraftKey" VerticalContentAlignment="Center"
+                                             Background="Transparent" BorderThickness="0" Padding="6,8"
+                                             Tag="Message the chief — tag a bot with @" />
+                                </DockPanel>
+                            </Border>
+                            <TextBlock Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="10,6,0,0"
+                                       Text="Tag a bot with @ — only @chief answers for now; the rest arrive with the crew.  ·  Enter sends, Shift+Enter adds a line." />
+                        </StackPanel>
+
+                        <!-- Still waiting on you: always in reach -->
+                        <ItemsControl x:Name="PinnedList" DockPanel.Dock="Bottom" Margin="22,0,22,2" Focusable="False"
+                                      ItemTemplate="{StaticResource ApprovalPinned}" />
+
+                        <!-- Typing indicator -->
+                        <StackPanel x:Name="ChatBusy" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="22,2,22,10"
+                                    Visibility="Collapsed">
+                            <Image Source="{x:Static local:Avatars.Chief}" Width="26" Height="26" Margin="0,0,10,0" />
+                            <Border Background="{StaticResource Surface}" CornerRadius="4,12,12,12" Padding="12,9">
+                                <StackPanel Orientation="Horizontal">
+                                    <StackPanel.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimation Storyboard.TargetName="Dot1" Storyboard.TargetProperty="Opacity"
+                                                                     From="0.25" To="1" Duration="0:0:0.45" AutoReverse="True" />
+                                                    <DoubleAnimation Storyboard.TargetName="Dot2" Storyboard.TargetProperty="Opacity"
+                                                                     From="0.25" To="1" Duration="0:0:0.45" AutoReverse="True" BeginTime="0:0:0.15" />
+                                                    <DoubleAnimation Storyboard.TargetName="Dot3" Storyboard.TargetProperty="Opacity"
+                                                                     From="0.25" To="1" Duration="0:0:0.45" AutoReverse="True" BeginTime="0:0:0.3" />
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </StackPanel.Triggers>
+                                    <Ellipse x:Name="Dot1" Width="7" Height="7" Fill="{StaticResource Accent}" Opacity="0.25" Margin="0,0,5,0" />
+                                    <Ellipse x:Name="Dot2" Width="7" Height="7" Fill="{StaticResource Accent}" Opacity="0.25" Margin="0,0,5,0" />
+                                    <Ellipse x:Name="Dot3" Width="7" Height="7" Fill="{StaticResource Accent}" Opacity="0.25" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="ChatBusyText" Text="thinking…" Foreground="{StaticResource TextFaint}" FontSize="12.5"
+                                       VerticalAlignment="Center" Margin="10,0,0,0" />
+                        </StackPanel>
+
+                        <!-- The thread -->
+                        <ScrollViewer x:Name="ChatScroll" VerticalScrollBarVisibility="Auto" Padding="22,10,12,6">
+                            <StackPanel>
+                                <StackPanel x:Name="ChatEmpty" HorizontalAlignment="Center" Margin="0,90,0,0">
+                                    <Image Source="{StaticResource BrandMark}" Width="56" Height="56" Opacity="0.9" />
+                                    <TextBlock Text="Say something to the chief." FontSize="17" FontWeight="SemiBold"
+                                               HorizontalAlignment="Center" Margin="0,14,0,4" />
+                                    <TextBlock Style="{StaticResource Dim}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="420"
+                                               Text="Anything that needs your yes shows up right here in the thread, with the exact action and a countdown." />
+                                </StackPanel>
+                                <ItemsControl x:Name="ChatList" Focusable="False">
+                                    <ItemsControl.Resources>
+                                        <DataTemplate DataType="{x:Type local:ChatMessage}">
+                                            <Grid Margin="0,6">
+                                                <Grid x:Name="Theirs" HorizontalAlignment="Left" MaxWidth="680">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Image Source="{x:Static local:Avatars.Chief}" Width="30" Height="30" VerticalAlignment="Top"
+                                                           Margin="0,2,10,0" />
+                                                    <StackPanel Grid.Column="1" HorizontalAlignment="Left">
+                                                        <Border Background="{StaticResource Surface}" CornerRadius="4,14,14,14" Padding="14,10"
+                                                                HorizontalAlignment="Left">
+                                                            <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}" />
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Meta}" Foreground="{StaticResource TextFaint}" FontSize="11.5"
+                                                                   TextWrapping="Wrap" Margin="4,5,0,0"
+                                                                   Visibility="{Binding HasMeta, Converter={StaticResource Show}}" />
+                                                        <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                                   Margin="4,3,0,0" />
+                                                    </StackPanel>
+                                                </Grid>
+                                                <StackPanel x:Name="Mine" HorizontalAlignment="Right" MaxWidth="560" Visibility="Collapsed">
+                                                    <Border Background="{StaticResource AccentDim}" CornerRadius="14,14,4,14" Padding="14,10"
+                                                            HorizontalAlignment="Right">
+                                                        <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                               HorizontalAlignment="Right" Margin="0,3,4,0" />
                                                 </StackPanel>
+                                            </Grid>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsMine}" Value="True">
+                                                    <Setter TargetName="Theirs" Property="Visibility" Value="Collapsed" />
+                                                    <Setter TargetName="Mine" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                        <DataTemplate DataType="{x:Type local:ChatNote}">
+                                            <TextBlock Text="{Binding Text}" Foreground="{StaticResource TextFaint}" FontSize="12.5"
+                                                       TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"
+                                                       MaxWidth="560" Margin="0,8" />
+                                        </DataTemplate>
+                                        <DataTemplate DataType="{x:Type local:ApprovalCard}">
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ApprovalInline}" Focusable="False" />
+                                        </DataTemplate>
+                                    </ItemsControl.Resources>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- Team map: an honest empty state until the crew backend exists -->
+                    <ScrollViewer x:Name="TeamView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="28,22">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTeam}" Stroke="{StaticResource Text}" /></Viewbox>
+                                <TextBlock Text="Team map" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                <Border Background="{StaticResource Surface}" CornerRadius="8" Padding="9,3" Margin="14,2,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="not built yet" Foreground="{StaticResource Warn}" FontSize="12" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,20" Text="Your bots, their departments, and how they work together." />
+                            <Border Style="{StaticResource Card}" MaxWidth="760" HorizontalAlignment="Left">
+                                <StackPanel>
+                                    <TextBlock Text="The team view appears here once the crew backend lands." FontSize="16" FontWeight="SemiBold"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,0"
+                                               Text="Today there is one bot — the chief — and you talk to it in the Inbox. Nothing below is real: it is only a sketch of where department cards and their bots will sit." />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Style="{StaticResource Label}" Text="SKETCH — PLACEHOLDERS ONLY" Margin="2,26,0,10" />
+                            <WrapPanel IsEnabled="False" Opacity="0.42" IsHitTestVisible="False">
+                                <!-- department with two bot slots and the hand-off arrow -->
+                                <Grid Margin="0,0,18,18">
+                                    <Rectangle RadiusX="14" RadiusY="14" Stroke="{StaticResource TextFaint}" StrokeDashArray="5 4" StrokeThickness="1" />
+                                    <StackPanel Margin="16">
+                                        <Rectangle Width="110" Height="9" RadiusX="4" RadiusY="4" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,0,0,14" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Background="{StaticResource Surface}" CornerRadius="10" Width="150" Height="78" Padding="12">
+                                                <StackPanel>
+                                                    <Ellipse Width="20" Height="20" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
+                                                    <Rectangle Width="80" Height="7" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,10,0,6" />
+                                                    <Rectangle Width="54" Height="6" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Viewbox Width="22" Height="12" Margin="10,0"><Path Style="{StaticResource Icon}" Width="22" Height="12" Data="{StaticResource IcoArrow}" /></Viewbox>
+                                            <Border Background="{StaticResource Surface}" CornerRadius="10" Width="150" Height="78" Padding="12">
+                                                <StackPanel>
+                                                    <Ellipse Width="20" Height="20" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
+                                                    <Rectangle Width="70" Height="7" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,10,0,6" />
+                                                    <Rectangle Width="60" Height="6" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                                <!-- department with one bot slot -->
+                                <Grid Margin="0,0,18,18">
+                                    <Rectangle RadiusX="14" RadiusY="14" Stroke="{StaticResource TextFaint}" StrokeDashArray="5 4" StrokeThickness="1" />
+                                    <StackPanel Margin="16">
+                                        <Rectangle Width="90" Height="9" RadiusX="4" RadiusY="4" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,0,0,14" />
+                                        <Border Background="{StaticResource Surface}" CornerRadius="10" Width="150" Height="78" Padding="12">
+                                            <StackPanel>
+                                                <Ellipse Width="20" Height="20" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
+                                                <Rectangle Width="76" Height="7" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,10,0,6" />
+                                                <Rectangle Width="48" Height="6" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                                <!-- empty department -->
+                                <Grid Margin="0,0,18,18" Width="182">
+                                    <Rectangle RadiusX="14" RadiusY="14" Stroke="{StaticResource TextFaint}" StrokeDashArray="5 4" StrokeThickness="1" />
+                                    <StackPanel Margin="16">
+                                        <Rectangle Width="100" Height="9" RadiusX="4" RadiusY="4" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,0,0,14" />
+                                        <Border CornerRadius="10" Height="78" BorderBrush="{StaticResource SurfaceHi}" BorderThickness="1">
+                                            <TextBlock Text="empty department" Foreground="{StaticResource TextFaint}" FontSize="12"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                            </WrapPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Approvals History: closed requests only -->
+                    <ScrollViewer x:Name="HistoryView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="28,22">
+                        <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshHistory" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoHistory}" Stroke="{StaticResource Text}" /></Viewbox>
+                                    <TextBlock Text="Approvals History" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18"
+                                       Text="Past decisions only. Anything still waiting for your answer lives in the chat, not here." />
+                            <TextBlock x:Name="HistoryEmpty" Style="{StaticResource Dim}" Text="No past decisions yet." />
+                            <ItemsControl x:Name="HistoryList" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:HistoryRow}">
+                                        <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                                    <Border DockPanel.Dock="Left" BorderBrush="{Binding DecisionBrush}" BorderThickness="1" CornerRadius="7"
+                                                            Padding="8,2" Margin="0,0,10,0">
+                                                        <TextBlock Text="{Binding Decision}" Foreground="{Binding DecisionBrush}" FontSize="12" FontWeight="SemiBold" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding Heading}" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                                                </DockPanel>
+                                                <Border Background="{StaticResource Bg}" CornerRadius="9" Padding="12,9" Margin="0,10,0,10">
+                                                    <TextBox Style="{StaticResource Selectable}" Text="{Binding Action, Mode=OneWay}"
+                                                             FontFamily="Cascadia Mono, Consolas" />
+                                                </Border>
+                                                <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding DecidedBy, StringFormat='Decided by: {0}'}" />
+                                                <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding AskedVia, StringFormat='Asked through: {0}'}" />
+                                                <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Why, StringFormat='Why it was asked: {0}'}" />
+                                                <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Note, StringFormat='Note: {0}'}"
+                                                           Visibility="{Binding HasNote, Converter={StaticResource Show}}" />
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </ScrollViewer>
-                    </DockPanel>
-                </TabItem>
-                <TabItem Header="Status">
-                    <DockPanel Margin="8">
-                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
-                            <Button Content="Refresh" Click="OnRefreshStatus" />
-                            <Button Content="Unpair this PC" Click="OnUnpair" />
                         </StackPanel>
-                        <TextBox x:Name="StatusText" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
-                                 VerticalScrollBarVisibility="Auto" Background="Transparent" />
-                    </DockPanel>
-                </TabItem>
-            </TabControl>
-        </DockPanel>
+                    </ScrollViewer>
+
+                    <!-- Status dashboard -->
+                    <ScrollViewer x:Name="StatusView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="28,22">
+                        <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshStatus" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoStatus}" Stroke="{StaticResource Text}" /></Viewbox>
+                                    <TextBlock Text="Status" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock x:Name="StatusLine" Style="{StaticResource Dim}" Margin="0,6,0,18" Text="Loading…" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Label}" Text="SERVICE" Margin="0,0,0,10" />
+                                        <ItemsControl x:Name="ServiceFacts" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:Fact}">
+                                                    <DockPanel Margin="0,3">
+                                                        <TextBlock Text="{Binding Label}" Foreground="{StaticResource TextDim}" Width="130" />
+                                                        <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Label}" Text="THIS PC" Margin="0,0,0,10" />
+                                        <ItemsControl x:Name="DeviceFacts" Focusable="False" ItemTemplate="{Binding ItemTemplate, ElementName=ServiceFacts}" />
+                                        <Button Style="{StaticResource Danger}" Content="Unpair this PC" Click="OnUnpair" HorizontalAlignment="Left"
+                                                Margin="0,12,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Label}" Text="BRAINS" Margin="0,0,0,6" />
+                                    <ItemsControl x:Name="BrainList" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:BrainRow}">
+                                                <DockPanel Margin="0,7">
+                                                    <Ellipse Width="9" Height="9" Fill="{Binding StateBrush}" VerticalAlignment="Top" Margin="0,6,12,0" />
+                                                    <Border DockPanel.Dock="Right" BorderBrush="{Binding StateBrush}" BorderThickness="1" CornerRadius="7"
+                                                            Padding="8,2" VerticalAlignment="Top">
+                                                        <TextBlock Text="{Binding State}" Foreground="{Binding StateBrush}" FontSize="12" FontWeight="SemiBold" />
+                                                    </Border>
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                            <Border Background="{StaticResource AccentDim}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0"
+                                                                    Visibility="{Binding IsDefault, Converter={StaticResource Show}}">
+                                                                <TextBlock Text="default" FontSize="11" Foreground="{StaticResource AccentHi}" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Label}" />
+                                                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Detail}" />
+                                                        <TextBlock Foreground="{StaticResource Warn}" FontSize="12.5" TextWrapping="Wrap"
+                                                                   Text="{Binding OwnerAction, StringFormat='What to do: {0}'}"
+                                                                   Visibility="{Binding HasOwnerAction, Converter={StaticResource Show}}" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Label}" Text="TOKEN COUNTERS" Margin="0,0,0,10" />
+                                    <ItemsControl x:Name="CounterList" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:CounterTile}">
+                                                <Border Background="{StaticResource Bg}" CornerRadius="10" Padding="14,12" Margin="0,0,10,0">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Title}" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                                        <TextBlock Text="{Binding Total}" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource Accent}"
+                                                                   Margin="0,2,0,4" />
+                                                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Line1}" />
+                                                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Line2}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Label}" Text="DOORS" Margin="0,0,0,10" />
+                                    <ItemsControl x:Name="DoorList" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:DoorChip}">
+                                                <Border Background="{StaticResource Bg}" CornerRadius="9" Padding="11,6" Margin="0,0,8,8">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Ellipse Width="8" Height="8" Fill="{Binding Dot}" Margin="0,1,8,0" />
+                                                        <TextBlock Text="{Binding Name}" />
+                                                        <TextBlock Text="{Binding State}" Foreground="{StaticResource TextDim}" Margin="7,0,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </DockPanel>
+        </Grid>
+
+        <!-- ===== In-app dialog (dark; replaces the white system message box) ===== -->
+        <Grid x:Name="DialogOverlay" Visibility="Collapsed" Background="#C00B0C0E">
+            <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" MaxWidth="480"
+                    VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24,22">
+                <StackPanel>
+                    <TextBlock x:Name="DialogTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto" Margin="0,10,0,18">
+                        <TextBlock x:Name="DialogText" Style="{StaticResource Dim}" />
+                    </ScrollViewer>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="DialogNo" Click="OnDialogNo" Margin="0,0,10,0" />
+                        <Button x:Name="DialogYes" Style="{StaticResource Primary}" Click="OnDialogYes" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

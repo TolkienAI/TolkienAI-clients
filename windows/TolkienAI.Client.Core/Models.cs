@@ -81,6 +81,7 @@ public sealed class Approval
     [JsonPropertyName("effects")] public string? Effects { get; set; }
     [JsonPropertyName("created_at")] public string CreatedAt { get; set; } = "";
     [JsonPropertyName("expires_at")] public string ExpiresAt { get; set; } = "";
+    [JsonPropertyName("expires_epoch")] public double? ExpiresEpoch { get; set; }
     [JsonPropertyName("door")] public string? Door { get; set; }
     [JsonPropertyName("brain")] public string? Brain { get; set; }
     [JsonPropertyName("session")] public string? Session { get; set; }
