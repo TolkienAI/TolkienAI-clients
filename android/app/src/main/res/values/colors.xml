@@ -1,0 +1,8 @@
+<resources>
+    <color name="window_bg">#15171A</color>
+    <color name="ic_bg_top">#242830</color>
+    <color name="ic_bg_bottom">#101214</color>
+    <color name="ic_ring">#6FB39F</color>
+    <color name="ic_ink">#E8E6E1</color>
+    <color name="ic_gold">#F0C060</color>
+</resources>

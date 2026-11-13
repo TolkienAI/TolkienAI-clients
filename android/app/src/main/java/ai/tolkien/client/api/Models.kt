@@ -1,28 +1,29 @@
 package ai.tolkien.client.api
 
-import org.json.JSONObject
+import kotlinx.serialization.json.JsonObject
 
-/** Shapes from docs/API-CONTRACT.md. Unknown fields are ignored; missing ones default. */
+/** Shapes from the served contract (tolkienai/docs/API-CONTRACT.md, v0.4.0). Unknown fields ignored. */
 
-data class PairResult(val nodeId: String, val token: String)
+data class PairResult(val nodeId: String, val token: String, val name: String, val capabilities: List<String>)
 
 data class Bucket(
-    val turns: Long, val inputTokens: Long, val outputTokens: Long,
-    val totalTokens: Long, val estCostUsd: Double, val turnsUsageUnknown: Long,
+    val turns: Long = 0, val inputTokens: Long = 0, val outputTokens: Long = 0,
+    val totalTokens: Long = 0, val estCostUsd: Double = 0.0, val turnsUsageUnknown: Long = 0,
 ) {
     companion object {
-        fun from(o: JSONObject?) = Bucket(
-            o?.optLong("turns") ?: 0, o?.optLong("input_tokens") ?: 0, o?.optLong("output_tokens") ?: 0,
-            o?.optLong("total_tokens") ?: 0, o?.optDouble("est_cost_usd", 0.0) ?: 0.0,
-            o?.optLong("turns_usage_unknown") ?: 0,
+        fun from(o: JsonObject?) = if (o == null) Bucket() else Bucket(
+            o.long("turns"), o.long("input_tokens"), o.long("output_tokens"),
+            o.long("total_tokens"), o.dbl("est_cost_usd"), o.long("turns_usage_unknown"),
         )
     }
 }
 
 data class BrainStatus(
-    val name: String, val label: String, val model: String,
+    val name: String, val label: String, val kind: String, val model: String,
     val state: String, val detail: String, val ownerAction: String,
-)
+) {
+    val ready: Boolean get() = state == "ready"
+}
 
 data class ServiceStatus(
     val version: String, val startedAt: String, val defaultBrain: String,
@@ -31,24 +32,24 @@ data class ServiceStatus(
     val allTime: Bucket, val sinceReset: Bucket,
 ) {
     companion object {
-        fun from(o: JSONObject): ServiceStatus {
-            val brainsObj = o.optJSONObject("brains") ?: JSONObject()
-            val brains = brainsObj.keys().asSequence().map { name ->
-                val b = brainsObj.optJSONObject(name) ?: JSONObject()
-                BrainStatus(name, b.optString("label"), b.optString("model"), b.optString("state"),
-                    b.optStringOrEmpty("detail"), b.optStringOrEmpty("owner_action"))
-            }.toList()
-            val doorsObj = o.optJSONObject("doors") ?: JSONObject()
-            val usage = o.optJSONObject("usage")
+        fun from(o: JsonObject): ServiceStatus {
+            val brainsObj = o.obj("brains") ?: JsonObject(emptyMap())
+            val brains = brainsObj.keys.map { name ->
+                val b = brainsObj.obj(name) ?: JsonObject(emptyMap())
+                BrainStatus(name, b.str("label"), b.str("kind"), b.str("model"), b.str("state"),
+                    b.str("detail"), b.str("owner_action"))
+            }
+            val doorsObj = o.obj("doors") ?: JsonObject(emptyMap())
+            val usage = o.obj("usage")
             return ServiceStatus(
-                version = o.optString("version"), startedAt = o.optString("started_at"),
-                defaultBrain = o.optString("default_brain"), brains = brains,
-                commandPolicy = o.optJSONObject("policy")?.optString("command_policy") ?: "",
-                approvalsPending = o.optInt("approvals_pending"),
-                doors = doorsObj.keys().asSequence().associateWith { doorsObj.optBoolean(it) },
-                pairedNodes = o.optInt("paired_nodes"),
-                allTime = Bucket.from(usage?.optJSONObject("all_time")?.optJSONObject("total")),
-                sinceReset = Bucket.from(usage?.optJSONObject("since_reset")?.optJSONObject("total")),
+                version = o.str("version"), startedAt = o.str("started_at"),
+                defaultBrain = o.str("default_brain"), brains = brains,
+                commandPolicy = o.obj("policy")?.str("command_policy") ?: "",
+                approvalsPending = o.long("approvals_pending").toInt(),
+                doors = doorsObj.keys.associateWith { doorsObj.bool(it) },
+                pairedNodes = o.long("paired_nodes").toInt(),
+                allTime = Bucket.from(usage?.obj("all_time")?.obj("total")),
+                sinceReset = Bucket.from(usage?.obj("since_reset")?.obj("total")),
             )
         }
     }
@@ -58,24 +59,34 @@ data class Approval(
     val id: String, val status: String, val kind: String, val action: String,
     val whyAsked: String, val agentReason: String, val effects: String,
     val createdAt: String, val expiresAt: String, val expiresEpoch: Double,
-    val door: String, val brain: String,
+    val session: String, val door: String, val brain: String,
+    val decidedBy: String, val jobId: String,
 ) {
+    val pending: Boolean get() = status == "pending"
+    val isBuildMerge: Boolean get() = kind == "build_merge"
+
     companion object {
-        fun from(o: JSONObject) = Approval(
-            o.optString("id"), o.optString("status"), o.optString("kind"), o.optString("action"),
-            o.optStringOrEmpty("why_asked"), o.optStringOrEmpty("agent_reason"), o.optStringOrEmpty("effects"),
-            o.optString("created_at"), o.optString("expires_at"), o.optDouble("expires_epoch", 0.0),
-            o.optStringOrEmpty("door"), o.optStringOrEmpty("brain"),
+        fun from(o: JsonObject) = Approval(
+            o.str("id"), o.str("status"), o.str("kind"), o.str("action"),
+            o.str("why_asked"), o.str("agent_reason"), o.str("effects"),
+            o.str("created_at"), o.str("expires_at"), o.dbl("expires_epoch"),
+            o.str("session"), o.str("door"), o.str("brain"),
+            o.str("decided_by"), o.str("job_id"),
         )
     }
 }
 
-data class ToolUse(val status: String, val action: String)
+/** Reply to approve/deny. [mergeNote] is set for build_merge approvals (the contract's `merge` object). */
+data class Decision(val approval: Approval, val mergeStarted: Boolean?, val mergeNote: String)
+
+data class ToolUse(val tool: String, val status: String, val action: String)
 
 data class ChatReply(
-    val turnId: String, val brain: String, val text: String, val note: String,
-    val toolsUsed: List<ToolUse>, val turn: Bucket, val session: Bucket,
+    val turnId: String, val brain: String, val model: String, val text: String, val status: String,
+    val note: String, val toolsUsed: List<ToolUse>, val turn: Bucket, val session: Bucket,
+    val reminder: String,
 )
 
-/** org.json returns the string "null" for JSON null; this does not. */
-internal fun JSONObject.optStringOrEmpty(key: String): String = if (isNull(key)) "" else optString(key)
+data class HistoryMessage(val fromOwner: Boolean, val text: String, val at: String, val brain: String)
+
+data class NodeInfo(val id: String, val name: String, val platform: String, val capabilities: List<String>)
