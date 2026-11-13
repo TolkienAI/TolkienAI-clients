@@ -321,3 +321,67 @@ During the first post-restyle run, approval `a-899d102e` (`echo windows-approval
 approved from this PC and the command ran (`run_command ok`, output `windows-approval-test`). The test
 script did not click Approve in that run; the owner confirmed clicking it on the visible card. So the
 Approve path is verified end to end by a real click, which section 2 had left untested.
+
+## 8. The right side: chief panel, header menu, find
+
+Added from the owner's second set of reference screenshots, under the same rules as section 7: layout and
+mechanics only, our own look, wording and code; no behavior change to chat, pairing or approvals; nothing
+faked. Where the service has real data it is shown; where a feature does not exist the app says "not built
+yet" and the control is disabled.
+
+### What was added
+
+| Element | What it is in TolkienAI | Real or placeholder |
+|---|---|---|
+| Panel button in the chat header | Opens / closes a 350 px panel on the right for the selected bot (the chief) | Real |
+| Panel tabs: Settings · Screen · Routines · Browser · Data | Settings is the default | Settings real; the other four are empty states that say what will show there |
+| Settings → Tools | The tool names the service reports (`list_files`, `read_file`, `write_file`, `run_command`, `web_fetch` today) | Real, read-only. Narrowing the set from the app is not built |
+| Settings → Always allowed | Command policy, execution on/off, and how many exact command forms run without asking | Real, read-only |
+| Settings → Paired apps | How many devices are paired with the chief | Real, read-only |
+| Settings → Connected apps, Browser | Cards with a disabled off switch and "Not built yet" | Placeholder — no app names invented |
+| Settings → Tool servers, Webhooks | "None. … not built yet." | Placeholder |
+| "More" (⋯) menu → Find in conversation (Ctrl+F) | Find bar under the header: counts matching messages, Next / Enter cycles, Esc closes, scrolls the match into view | Real (local) |
+| ⋯ → Copy as Markdown / Download as .md | The thread — your messages, the chief's, each approval and how it ended — as Markdown to the clipboard or a file you choose | Real (local). Download uses the Windows save dialog |
+| ⋯ → Usage | Token total for this conversation, from the last reply's counter | Real |
+| ⋯ → Start fresh, Activity | Shown disabled with a tooltip | Placeholder: the chief keeps one conversation per device, and the audit log is not wired into this app |
+
+Left out on purpose: the reference's plan-specific research switch and its debugging inspector have no
+counterpart in TolkienAI, so there is nothing honest to show for them.
+
+### What did not change
+
+No new endpoints. The panel reads the same `GET /api/status` the app already calls (once more when the
+panel opens). `Models.cs` gained two fields the server already sends: `tools` and `policy.allowlisted_forms`.
+New file: `MainWindow.Panel.cs`. The token is not part of the Markdown export.
+
+### Re-verified after this change — all PASS
+
+```
+Build succeeded.    0 Warning(s)    0 Error(s)
+SelfTest: 15 checks, ALL PASS
+restart: shell True · pairing False · chief: ready · gemini
+TolkienAI/pairing: present · node n-e0976226 · https://example-server.tailnet.ts.net:8443 · token stored (non-empty)
+```
+
+Chat round-trip: `pong` (`turn 1,059 tok · session 8,572 tok`).
+
+Panel, read from the running app:
+
+```
+Tools — 5 tool(s) the chief can use … list_files · read_file · write_file · run_command · web_fetch
+Always allowed — Command policy STRICT · command execution on. 14 exact command form(s) run without asking.
+Paired apps — 3 device(s) paired with the chief, this PC included.
+Connected apps — Not built yet …      Browser — Not built yet …
+Tool servers — None …                 Webhooks — None …
+TabScreen -> No live screen yet   TabRoutines -> No routines yet   TabBrowser -> No browser yet   TabData -> No data view yet
+```
+
+Menu and find: `usage line: 8,572 tok this conversation` · `find count: 2 of 2 message(s)` for "pong".
+
+Approval with the panel open: `pinned: True · inline buttons: 2`, Deny clicked on the pinned card →
+`Denied — nothing ran · by node:n-e0976226`, chat answered "The command was denied by the owner. Nothing ran."
+
+Not exercised by the test run: Copy as Markdown and Download as .md (they touch the owner's clipboard and
+open a system file dialog). The Markdown builder is plain string code over the same thread the screen shows.
+
+Screenshots: `docs/screenshots/windows/panel.png`, `menu.png`.

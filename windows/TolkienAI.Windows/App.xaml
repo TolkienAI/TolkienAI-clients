@@ -50,6 +50,13 @@
         <Geometry x:Key="IcoMic">M12,3 A3,3 0 0 1 15,6 V11 A3,3 0 0 1 9,11 V6 A3,3 0 0 1 12,3 M6,11 A6,6 0 0 0 18,11 M12,17 V21</Geometry>
         <Geometry x:Key="IcoSend">M12,19 V5 M6,11 L12,5 L18,11</Geometry>
         <Geometry x:Key="IcoLock">M6,11 H18 V20 H6 Z M8.5,11 V8 A3.5,3.5 0 0 1 15.5,8 V11</Geometry>
+        <Geometry x:Key="IcoMore">M5,12 H5.01 M12,12 H12.01 M19,12 H19.01</Geometry>
+        <Geometry x:Key="IcoPanel">M3,5 H21 V19 H3 Z M15,5 V19</Geometry>
+        <Geometry x:Key="IcoSliders">M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M13,7 A2,2 0 1 0 17,7 A2,2 0 1 0 13,7 M7,17 A2,2 0 1 0 11,17 A2,2 0 1 0 7,17</Geometry>
+        <Geometry x:Key="IcoClose">M6,6 L18,18 M18,6 L6,18</Geometry>
+        <Geometry x:Key="IcoCopy">M9,9 H20 V20 H9 Z M5,15 H4 V4 H15 V5</Geometry>
+        <Geometry x:Key="IcoDownload">M12,4 V15 M7,10.5 L12,15.5 L17,10.5 M5,20 H19</Geometry>
+        <Geometry x:Key="IcoGauge">M4,17 A8.5,8.5 0 1 1 20,17 M12,14 L16,9</Geometry>
         <Geometry x:Key="IcoArrow">M2,6 H20 M15,1.5 L20,6 L15,10.5</Geometry>
 
         <Style x:Key="Icon" TargetType="Path">
@@ -242,6 +249,60 @@
                     <Setter Property="Visibility" Value="Collapsed" />
                 </Trigger>
             </Style.Triggers>
+        </Style>
+
+        <!-- A row in a pop-up menu. -->
+        <Style x:Key="MenuRow" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="10,8" />
+        </Style>
+
+        <!-- Tabs along the top of the side panel. -->
+        <Style x:Key="Tab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource TextDim}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="B" Background="Transparent" CornerRadius="8" Padding="10,6">
+                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{StaticResource SurfaceHi}" />
+                                <Setter Property="Foreground" Value="{StaticResource Text}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- An on/off switch. -->
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Track" Width="38" Height="22" CornerRadius="11" Background="{StaticResource SurfaceHi}">
+                            <Ellipse x:Name="Knob" Width="16" Height="16" Fill="{StaticResource TextDim}" HorizontalAlignment="Left"
+                                     Margin="3,0" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Knob" Property="Fill" Value="{StaticResource OnAccent}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="Card" TargetType="Border">

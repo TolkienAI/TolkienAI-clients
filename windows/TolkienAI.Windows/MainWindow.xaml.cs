@@ -12,6 +12,7 @@ namespace TolkienAI.Windows;
 
 public partial class MainWindow : Window
 {
+    // The right-side panel, the "more" menu and find live in MainWindow.Panel.cs.
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -29,6 +30,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ChatList.ItemsSource = _thread;
+        InitPanel();
         PinnedList.ItemsSource = _pinned;
         _thread.CollectionChanged += (_, _) =>
         {
@@ -247,6 +249,8 @@ public partial class MainWindow : Window
 
     private void ApplyChief(ServiceStatus s)
     {
+        _lastStatus = s;
+        RenderPanel();
         if (s.Brains.TryGetValue(s.DefaultBrain, out var brain))
         {
             _readyLine = $"{brain.State} · {s.DefaultBrain}";
@@ -335,6 +339,8 @@ public partial class MainWindow : Window
                 Line("reminder: " + r.Text + (r.SwitchOptions.Count > 0 ? $" (switch to: {string.Join(", ", r.SwitchOptions)})" : ""));
             var model = string.IsNullOrEmpty(reply.Model) ? "" : $" {reply.Model}";
             Line($"{reply.Brain}{model} · turn {reply.Counter.Turn.TotalTokens:N0} tok · session {reply.Counter.Session.TotalTokens:N0} tok");
+            _sessionTokens = reply.Counter.Session.TotalTokens;
+            _sessionTurns++;
             // Anything decided during the turn is settled before the answer is shown under it.
             await RefreshApprovalsAsync();
             _thread.Add(new ChatMessage { Text = reply.Text, Meta = meta.ToString() });

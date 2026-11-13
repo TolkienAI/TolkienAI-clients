@@ -106,6 +106,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="288" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <!-- Sidebar -->
@@ -215,7 +216,69 @@
                         <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="22,12">
                             <DockPanel>
                                 <Image Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" Margin="0,0,12,0" />
-                                <Border DockPanel.Dock="Right" Background="{StaticResource Surface}" CornerRadius="8" Padding="10,5"
+                                <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnMore"
+                                        Margin="6,0,0,0" ToolTip="More" AutomationProperties.Name="More">
+                                    <Viewbox Width="20" Height="20">
+                                        <Path Style="{StaticResource Icon}" Data="{StaticResource IcoMore}" StrokeThickness="2.8" />
+                                    </Viewbox>
+                                </Button>
+                                <Button x:Name="PanelButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnTogglePanel"
+                                        Margin="10,0,0,0" ToolTip="The chief's panel" AutomationProperties.Name="Chief panel">
+                                    <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPanel}" /></Viewbox>
+                                </Button>
+                                <Popup x:Name="MoreMenu" PlacementTarget="{Binding ElementName=MoreButton}" Placement="Bottom"
+                                       HorizontalOffset="-230" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True">
+                                    <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                            CornerRadius="12" Padding="6" Width="272" Margin="0,0,8,8">
+                                        <StackPanel>
+                                            <Button x:Name="MenuFind" Style="{StaticResource MenuRow}" Click="OnFind">
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Right" Background="{StaticResource SurfaceHi}" CornerRadius="5" Padding="6,1">
+                                                        <TextBlock Text="Ctrl F" FontSize="11" Foreground="{StaticResource TextDim}" />
+                                                    </Border>
+                                                    <Viewbox Width="17" Height="17" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSearch}" /></Viewbox>
+                                                    <TextBlock Text="Find in conversation" />
+                                                </DockPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource MenuRow}" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                                                    ToolTip="Not available yet — the chief keeps one conversation per device">
+                                                <DockPanel>
+                                                    <Viewbox Width="17" Height="17" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoHistory}" /></Viewbox>
+                                                    <TextBlock Text="Start fresh" />
+                                                </DockPanel>
+                                            </Button>
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="4,6" />
+                                            <TextBlock Style="{StaticResource Label}" Text="SHARE" Margin="10,2,0,4" />
+                                            <Button x:Name="MenuCopy" Style="{StaticResource MenuRow}" Click="OnCopyMarkdown">
+                                                <DockPanel>
+                                                    <Viewbox Width="17" Height="17" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoCopy}" /></Viewbox>
+                                                    <TextBlock Text="Copy as Markdown" />
+                                                </DockPanel>
+                                            </Button>
+                                            <Button x:Name="MenuDownload" Style="{StaticResource MenuRow}" Click="OnDownloadMarkdown">
+                                                <DockPanel>
+                                                    <Viewbox Width="17" Height="17" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoDownload}" /></Viewbox>
+                                                    <TextBlock Text="Download as .md" />
+                                                </DockPanel>
+                                            </Button>
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="4,6" />
+                                            <DockPanel Margin="10,6">
+                                                <Viewbox Width="17" Height="17" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGauge}" /></Viewbox>
+                                                <TextBlock Text="Usage" />
+                                                <TextBlock x:Name="MenuUsage" Text="no turns yet" Foreground="{StaticResource TextDim}" FontSize="12.5"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <Button Style="{StaticResource MenuRow}" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                                                    ToolTip="Not available yet in this app">
+                                                <DockPanel>
+                                                    <Viewbox Width="17" Height="17" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoStatus}" /></Viewbox>
+                                                    <TextBlock Text="Activity" />
+                                                </DockPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </Border>
+                                </Popup>
+                                <Border x:Name="BrainChipBox" DockPanel.Dock="Right" Background="{StaticResource Surface}" CornerRadius="8" Padding="10,5"
                                         VerticalAlignment="Center">
                                     <TextBlock x:Name="BrainChip" Text="brain: —" Foreground="{StaticResource TextDim}" FontSize="12.5" />
                                 </Border>
@@ -223,6 +286,22 @@
                                     <TextBlock Text="TolkienAI" FontSize="16" FontWeight="SemiBold" />
                                     <TextBlock Text="chief · your private agent" Foreground="{StaticResource TextDim}" FontSize="12.5" />
                                 </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Find in conversation -->
+                        <Border x:Name="FindBar" DockPanel.Dock="Top" Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}"
+                                BorderThickness="0,0,0,1" Padding="22,8" Visibility="Collapsed">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnCloseFind" Padding="6" ToolTip="Close (Esc)"
+                                        AutomationProperties.Name="Close find">
+                                    <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
+                                </Button>
+                                <Button x:Name="FindNext" DockPanel.Dock="Right" Content="Next" Click="OnFindNext" Padding="10,5" Margin="8,0,4,0" />
+                                <TextBlock x:Name="FindCount" DockPanel.Dock="Right" Foreground="{StaticResource TextDim}" FontSize="12.5"
+                                           VerticalAlignment="Center" Margin="10,0,0,0" />
+                                <TextBox x:Name="FindBox" Tag="Find in this conversation" TextChanged="OnFindChanged" PreviewKeyDown="OnFindKey"
+                                         Padding="10,6" />
                             </DockPanel>
                         </Border>
 
@@ -254,7 +333,7 @@
                                              Tag="Message the chief — tag a bot with @" />
                                 </DockPanel>
                             </Border>
-                            <TextBlock Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="10,6,0,0"
+                            <TextBlock Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="10,6,0,0" TextWrapping="Wrap"
                                        Text="Tag a bot with @ — only @chief answers for now; the rest arrive with the crew.  ·  Enter sends, Shift+Enter adds a line." />
                         </StackPanel>
 
@@ -596,6 +675,133 @@
                     </ScrollViewer>
                 </Grid>
             </DockPanel>
+
+            <!-- ===== The chief's panel (right side) ===== -->
+            <Border x:Name="DetailPanel" Grid.Column="2" Width="350" Background="{StaticResource SidebarBg}"
+                    BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Visibility="Collapsed">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="16,14,10,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnClosePanel" Padding="6" ToolTip="Close"
+                                AutomationProperties.Name="Close panel">
+                            <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
+                        </Button>
+                        <Image Source="{x:Static local:Avatars.Chief}" Width="26" Height="26" Margin="0,0,10,0" />
+                        <TextBlock Text="TolkienAI" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Border DockPanel.Dock="Top" Background="{StaticResource Surface}" CornerRadius="11" Padding="4" Margin="14,0,14,12">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="TabSettings" Style="{StaticResource Tab}" GroupName="Detail" IsChecked="True" Checked="OnDetailTab"
+                                         ToolTip="Settings" AutomationProperties.Name="Settings" Padding="0">
+                                <Viewbox Width="17" Height="17"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSliders}" /></Viewbox>
+                            </RadioButton>
+                            <RadioButton x:Name="TabScreen" Style="{StaticResource Tab}" GroupName="Detail" Checked="OnDetailTab" Content="Screen" />
+                            <RadioButton x:Name="TabRoutines" Style="{StaticResource Tab}" GroupName="Detail" Checked="OnDetailTab" Content="Routines" />
+                            <RadioButton x:Name="TabBrowser" Style="{StaticResource Tab}" GroupName="Detail" Checked="OnDetailTab" Content="Browser" />
+                            <RadioButton x:Name="TabData" Style="{StaticResource Tab}" GroupName="Detail" Checked="OnDetailTab" Content="Data" />
+                        </StackPanel>
+                    </Border>
+
+                    <Grid>
+                        <!-- Settings: what is real is read from the service; the rest says it is not built -->
+                        <ScrollViewer x:Name="DetailSettings" VerticalScrollBarVisibility="Auto" Padding="14,0,6,14">
+                            <StackPanel>
+                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Tools" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="ToolsLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,10"
+                                                   Text="What the chief can use. Every use still goes through the command policy and your approvals." />
+                                        <ItemsControl x:Name="ToolChips" Focusable="False">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{StaticResource Bg}" CornerRadius="7" Padding="8,3" Margin="0,0,6,6">
+                                                        <TextBlock Text="{Binding}" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   Text="Read-only here. Narrowing the tool set from this app is not built yet." />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Always allowed" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="PolicyLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0" Text="—" />
+                                        <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                   Text="Everything else asks you first, in the chat. The list is kept on the server and is not changed from here." />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Paired apps" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="DevicesLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0" Text="—" />
+                                        <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                   Text="Apps reach the chief with a pairing token over the tailnet. Pair or remove devices on the server; this PC is under Status." />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsEnabled="False" VerticalAlignment="Top"
+                                                  AutomationProperties.Name="Connected apps (not built yet)" />
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="Connected apps" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0"
+                                                       Text="Not built yet. The chief has no mail, calendar or other app connections, so there is nothing to allow or limit here." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsEnabled="False" VerticalAlignment="Top"
+                                                  AutomationProperties.Name="Browser (not built yet)" />
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="Browser" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0"
+                                                       Text="Not built yet. The chief has no browser of its own, and no browsing steps are recorded." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Tool servers" FontSize="15" FontWeight="SemiBold" />
+                                        <Border Background="{StaticResource Bg}" CornerRadius="8" Padding="10,8" Margin="0,8,0,0">
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="None. Adding outside tool servers is not built yet." />
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Padding="16,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Webhooks" FontSize="15" FontWeight="SemiBold" />
+                                        <Border Background="{StaticResource Bg}" CornerRadius="8" Padding="10,8" Margin="0,8,0,0">
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="None. Inbound triggers are not built yet." />
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- Screen / Routines / Browser / Data: honest empty states -->
+                        <StackPanel x:Name="DetailEmpty" Visibility="Collapsed" VerticalAlignment="Center" Margin="28,0,28,60">
+                            <Image Source="{StaticResource BrandMark}" Width="44" Height="44" Opacity="0.55" />
+                            <TextBlock x:Name="DetailEmptyTitle" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                       TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6" />
+                            <TextBlock x:Name="DetailEmptyText" Style="{StaticResource Dim}" TextAlignment="Center" FontSize="13" />
+                            <Border Background="{StaticResource Surface}" CornerRadius="8" Padding="9,3" Margin="0,14,0,0" HorizontalAlignment="Center">
+                                <TextBlock Text="not built yet" Foreground="{StaticResource Warn}" FontSize="12" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </DockPanel>
+            </Border>
         </Grid>
 
         <!-- ===== In-app dialog (dark; replaces the white system message box) ===== -->

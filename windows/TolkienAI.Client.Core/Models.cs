@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace TolkienAI.Client;
@@ -44,6 +45,7 @@ public sealed class PolicyStatus
 {
     [JsonPropertyName("command_policy")] public string CommandPolicy { get; set; } = "";
     [JsonPropertyName("command_execution_enabled")] public bool CommandExecutionEnabled { get; set; }
+    [JsonPropertyName("allowlisted_forms")] public int AllowlistedForms { get; set; }
 }
 
 public sealed class UsageScope
@@ -65,6 +67,8 @@ public sealed class ServiceStatus
     [JsonPropertyName("brains")] public Dictionary<string, BrainStatus> Brains { get; set; } = new();
     [JsonPropertyName("policy")] public PolicyStatus Policy { get; set; } = new();
     [JsonPropertyName("approvals_pending")] public int ApprovalsPending { get; set; }
+    /// <summary>Tool names as served; kept loose so a richer shape later does not break the read.</summary>
+    [JsonPropertyName("tools")] public List<JsonElement> Tools { get; set; } = new();
     [JsonPropertyName("doors")] public Dictionary<string, bool> Doors { get; set; } = new();
     [JsonPropertyName("paired_nodes")] public int PairedNodes { get; set; }
     [JsonPropertyName("usage")] public UsageStatus Usage { get; set; } = new();
