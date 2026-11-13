@@ -209,7 +209,6 @@ No NuGet packages. No test framework. All code is original. Cost: $0.
   restyle re-test. The current one, `n-e0976226` ("Windows test", shown under this PC's name), is still paired
   and this PC holds its token. Keep it as this PC's pairing, or remove it: `tolkienai unpair n-e0976226` on
   hermes, or Status -> "Unpair this PC" in the app.
-- **One approval to know about** - see section 7, "One thing to check".
 - **Review and merge `slice-c-windows`** when ready. Nothing was pushed.
 - Optional: have the Android job check its POST bodies carry `Content-Length` (deviation 3).
 - To run the app: `cd windows; dotnet run --project TolkienAI.Windows`.
@@ -316,12 +315,9 @@ Decided by: node:n-e0976226 · Asked through: app · gemini`.
 
 Restart: `app restarted · pairing view: False · shell: True · chief: ready · gemini`; credential still present.
 
-### One thing to check
+### The approved test command (resolved)
 
 During the first post-restyle run, approval `a-899d102e` (`echo windows-approval-test`, sandboxed) was
-**approved from this PC** and the command ran (`run_command ok`, output `windows-approval-test`). The test
-script did not click Approve in that run — its button lookup failed on a character-encoding slip, so it
-clicked nothing. The app has no code path that approves without a click, and in the two controlled runs
-that followed the card stayed pending until the script clicked Deny. The most likely explanation is a click
-on the visible card at the PC while the test ran. If that was not you, say so and it gets investigated
-further. It does confirm the Approve path works end to end, which section 2 had left untested.
+approved from this PC and the command ran (`run_command ok`, output `windows-approval-test`). The test
+script did not click Approve in that run; the owner confirmed clicking it on the visible card. So the
+Approve path is verified end to end by a real click, which section 2 had left untested.
