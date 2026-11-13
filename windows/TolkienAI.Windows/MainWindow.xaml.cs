@@ -54,6 +54,8 @@ public partial class MainWindow : Window
         var text = ex is ApiException api
             ? string.Join(Environment.NewLine, new[] { api.Message, api.OwnerAction }.Where(s => !string.IsNullOrEmpty(s)))
             : $"Unexpected error: {ex.GetType().Name}";
+        if (ex is ApiException { Code: "unauthorized" } && _pairing is not null)
+            text += Environment.NewLine + "This PC's pairing is no longer accepted. Use \"Unpair this PC\" on the Status tab, then pair again with a new code.";
         if (MainPanel.Visibility == Visibility.Visible)
         {
             ErrorBar.Text = text;
@@ -129,11 +131,37 @@ public partial class MainWindow : Window
         ChatBusy.Visibility = Visibility.Visible;
         try
         {
-            var reply = await _client.ChatAsync(_pairing.Token, SessionId, text);
+            ChatReply reply;
+            try
+            {
+                reply = await _client.ChatAsync(_pairing.Token, SessionId, text);
+            }
+            catch (ApiException blocked) when (blocked.Code == "brain_blocked" && blocked.NeedsConfirmation)
+            {
+                // Served contract: nothing was sent to the brain. Show the warning; only a yes resends.
+                var warning = string.IsNullOrEmpty(blocked.Warning) ? blocked.Message : blocked.Warning;
+                if (MessageBox.Show(this, warning + Environment.NewLine + Environment.NewLine + "Send this message anyway?",
+                        "TolkienAI — warning", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                {
+                    Append("TolkienAI", "[not sent] " + warning);
+                    return;
+                }
+                reply = await _client.ChatAsync(_pairing.Token, SessionId, text, confirmWarning: true);
+            }
             var body = new StringBuilder(reply.Text);
+            if (!string.IsNullOrEmpty(reply.Status) && reply.Status != "complete")
+                body.AppendLine().Append("[status] ").Append(reply.Status);
             if (!string.IsNullOrEmpty(reply.Note)) body.AppendLine().Append("[note] ").Append(reply.Note);
-            foreach (var tool in reply.ToolsUsed) body.AppendLine().Append($"[tool] {tool.Status} {tool.Action}");
-            body.AppendLine().Append($"[{reply.Brain} · turn {reply.Counter.Turn.TotalTokens} tok · session {reply.Counter.Session.TotalTokens} tok]");
+            foreach (var tool in reply.ToolsUsed)
+                body.AppendLine().Append($"[tool] {tool.Tool} {tool.Status}: {tool.Action}");
+            if (!string.IsNullOrEmpty(reply.SwitchedTo)) body.AppendLine().Append("[switched to] ").Append(reply.SwitchedTo);
+            if (reply.Reminder is { Text.Length: > 0 } r)
+            {
+                body.AppendLine().Append("[reminder] ").Append(r.Text);
+                if (r.SwitchOptions.Count > 0) body.Append(" (switch to: ").Append(string.Join(", ", r.SwitchOptions)).Append(')');
+            }
+            var model = string.IsNullOrEmpty(reply.Model) ? "" : $" {reply.Model}";
+            body.AppendLine().Append($"[{reply.Brain}{model} · turn {reply.Counter.Turn.TotalTokens} tok · session {reply.Counter.Session.TotalTokens} tok]");
             Append("TolkienAI", body.ToString());
         }
         catch (Exception ex) { ShowError(ex); }
@@ -181,7 +209,18 @@ public partial class MainWindow : Window
         if (sender is not Button { Tag: string id } button || _client is null || _pairing is null) return;
         button.IsEnabled = false;
         ClearError();
-        try { await _client.DecideAsync(_pairing.Token, id, approve); }
+        try
+        {
+            var decision = await _client.DecideAsync(_pairing.Token, id, approve);
+            // build_merge: the server says whether the merge was handed over. Show it as is.
+            if (decision.Merge is { } merge)
+            {
+                var lines = new[] { merge.Note, merge.Error }.Where(s => !string.IsNullOrEmpty(s));
+                MessageBox.Show(this, string.Join(Environment.NewLine + Environment.NewLine, lines),
+                    merge.Started ? "Merge started" : "Merge NOT started", MessageBoxButton.OK,
+                    merge.Started ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+        }
         catch (Exception ex) { ShowError(ex); }
         await RefreshApprovalsAsync(quiet: true);
     }
@@ -196,7 +235,17 @@ public partial class MainWindow : Window
         {
             var s = await _client.StatusAsync(_pairing?.Token);
             var sb = new StringBuilder();
-            sb.AppendLine($"Connected to {_client.BaseAddress}").AppendLine();
+            sb.AppendLine($"Connected to {_client.BaseAddress}");
+            if (_pairing is not null)
+            {
+                try
+                {
+                    var me = await _client.MeAsync(_pairing.Token);
+                    sb.AppendLine($"This PC: {me.Name} ({me.Id}) · can: {string.Join(", ", me.Capabilities)} · last seen {me.LastSeenAt}");
+                }
+                catch (ApiException) { sb.AppendLine($"This PC: {_pairing.NodeId}"); }
+            }
+            sb.AppendLine();
             sb.AppendLine("SERVICE");
             sb.AppendLine($"Version {s.Version} · up since {s.StartedAt}");
             sb.AppendLine($"Command policy {s.Policy.CommandPolicy} · {s.ApprovalsPending} approval(s) waiting · {s.PairedNodes} paired device(s)");

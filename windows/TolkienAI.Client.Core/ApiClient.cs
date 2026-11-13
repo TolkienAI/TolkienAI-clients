@@ -9,12 +9,18 @@ public sealed class ApiException : Exception
     public int HttpCode { get; }
     public string Code { get; }
     public string OwnerAction { get; }
+    /// <summary>Abliterated-brain handshake: show <see cref="Warning"/>, resend with confirm_warning on a yes.</summary>
+    public bool NeedsConfirmation { get; }
+    public string Warning { get; }
 
-    public ApiException(int httpCode, string code, string message, string ownerAction = "") : base(message)
+    public ApiException(int httpCode, string code, string message, string ownerAction = "",
+        bool needsConfirmation = false, string warning = "") : base(message)
     {
         HttpCode = httpCode;
         Code = code;
         OwnerAction = ownerAction;
+        NeedsConfirmation = needsConfirmation;
+        Warning = warning;
     }
 }
 
@@ -57,17 +63,26 @@ public sealed class ApiClient : IDisposable
     public Task UnpairAsync(string token, CancellationToken ct = default) =>
         SendAsync<JsonElement>(HttpMethod.Delete, "/api/v1/pair", token, null, DefaultTimeout, ct);
 
+    /// <summary>Served-contract addition: this device's own record.</summary>
+    public async Task<NodeInfo> MeAsync(string token, CancellationToken ct = default) =>
+        (await SendAsync<MeEnvelope>(HttpMethod.Get, "/api/v1/me", token, null, DefaultTimeout, ct)).Node;
+
     public Task<JsonElement> HealthAsync(CancellationToken ct = default) =>
         SendAsync<JsonElement>(HttpMethod.Get, "/api/health", null, null, DefaultTimeout, ct);
 
     public Task<ServiceStatus> StatusAsync(string? token, CancellationToken ct = default) =>
         SendAsync<ServiceStatus>(HttpMethod.Get, "/api/status", token, null, DefaultTimeout, ct);
 
+    /// <summary>
+    /// <paramref name="confirmWarning"/> is sent only after the owner said yes to a
+    /// brain_blocked + needs_confirmation answer; it goes out as JSON true.
+    /// </summary>
     public Task<ChatReply> ChatAsync(string token, string sessionId, string text, string? brain = null,
-        CancellationToken ct = default)
+        bool confirmWarning = false, CancellationToken ct = default)
     {
-        var body = new Dictionary<string, string> { ["session_id"] = sessionId, ["text"] = text };
+        var body = new Dictionary<string, object> { ["session_id"] = sessionId, ["text"] = text };
         if (!string.IsNullOrEmpty(brain)) body["brain"] = brain;
+        if (confirmWarning) body["confirm_warning"] = true;
         return SendAsync<ChatReply>(HttpMethod.Post, "/api/v1/chat", token, body, ChatTimeout, ct);
     }
 
@@ -79,12 +94,11 @@ public sealed class ApiClient : IDisposable
         return env.Approvals;
     }
 
-    public async Task<Approval?> DecideAsync(string token, string id, bool approve, string note = "",
+    public Task<Decision> DecideAsync(string token, string id, bool approve, string note = "",
         CancellationToken ct = default)
     {
         var path = $"/api/v1/approvals/{Uri.EscapeDataString(id)}/{(approve ? "approve" : "deny")}";
-        var env = await SendAsync<ApprovalEnvelope>(HttpMethod.Post, path, token, new { note }, DefaultTimeout, ct);
-        return env.Approval;
+        return SendAsync<Decision>(HttpMethod.Post, path, token, new { note }, DefaultTimeout, ct);
     }
 
     private async Task<T> SendAsync<T>(HttpMethod method, string path, string? token, object? body,
@@ -92,7 +106,14 @@ public sealed class ApiClient : IDisposable
     {
         using var request = new HttpRequestMessage(method, path);
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (body is not null) request.Content = JsonContent.Create(body, body.GetType());
+        if (body is not null)
+        {
+            // Buffered, so the request carries Content-Length. JsonContent streams with
+            // Transfer-Encoding: chunked, and the service reads bodies by Content-Length
+            // only — it would see an empty body.
+            var json = JsonSerializer.Serialize(body, body.GetType());
+            request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        }
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
@@ -106,16 +127,19 @@ public sealed class ApiClient : IDisposable
                 try { err = JsonSerializer.Deserialize<ErrorEnvelope>(text, Json); } catch (JsonException) { }
                 var http = (int)response.StatusCode;
                 throw new ApiException(http, err?.Code ?? $"http_{http}",
-                    err?.Error ?? $"The server answered {http}.", err?.OwnerAction ?? "");
+                    err?.Error ?? $"The server answered {http}.", err?.OwnerAction ?? "",
+                    err?.NeedsConfirmation ?? false, err?.Warning ?? "");
             }
             try
             {
                 return JsonSerializer.Deserialize<T>(text, Json)
                     ?? throw new ApiException(200, "bad_response", "The server sent an empty answer.");
             }
-            catch (JsonException)
+            catch (JsonException e)
             {
-                throw new ApiException(200, "bad_response", "The server sent an answer this app cannot read.");
+                // The field path only, never the body (it may hold a token).
+                throw new ApiException(200, "bad_response",
+                    $"The server sent an answer this app cannot read (at {e.Path ?? "?"}).");
             }
         }
         catch (HttpRequestException e)

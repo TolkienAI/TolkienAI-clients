@@ -13,8 +13,13 @@ namespace TolkienAI.Windows;
 /// </summary>
 public sealed class CredentialTokenStore : ITokenStore
 {
-    private const string Target = "TolkienAI/pairing";
+    public const string DefaultTarget = "TolkienAI/pairing";
     private const int CredTypeGeneric = 1;
+    private readonly string Target;
+
+    /// <param name="target">Credential name; only the self-test passes another one.</param>
+    public CredentialTokenStore(string target = DefaultTarget) => Target = target;
+
     private const int CredPersistLocalMachine = 2;
     private const int ErrorNotFound = 1168;
 

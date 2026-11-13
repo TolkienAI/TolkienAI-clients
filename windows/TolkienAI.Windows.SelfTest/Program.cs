@@ -1,0 +1,122 @@
+using TolkienAI.Client;
+using TolkienAI.Windows;
+
+// Self-test for CredentialTokenStore (advapi32 CredWriteW / CredReadW / CredDeleteW).
+//   SelfTest              round-trip on a throwaway credential "TolkienAI/selftest" (never the real pairing)
+//   SelfTest --check      read-only: is the real pairing ("TolkienAI/pairing") present? Prints no secret.
+// Exit code 0 = pass.
+
+if (args.Length == 2 && args[0] == "--health")
+{
+    // No auth, no secret: can this PC reach the service through the same client the app uses?
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    try
+    {
+        using var api = new ApiClient(args[1]);
+        var health = await api.HealthAsync();
+        Console.WriteLine($"health ok in {watch.ElapsedMilliseconds} ms: {health}");
+        return 0;
+    }
+    catch (ApiException e)
+    {
+        Console.WriteLine($"health FAILED in {watch.ElapsedMilliseconds} ms: {e.Code} · {e.Message}");
+        return 1;
+    }
+}
+
+if (args.Contains("--check"))
+{
+    var pairing = new CredentialTokenStore().Load();
+    if (pairing is null)
+    {
+        Console.WriteLine($"{CredentialTokenStore.DefaultTarget}: not present");
+        return 1;
+    }
+    Console.WriteLine($"{CredentialTokenStore.DefaultTarget}: present · node {pairing.NodeId} · {pairing.BaseUrl} · " +
+                      $"token stored ({(pairing.Token.Length > 0 ? "non-empty" : "EMPTY")})");
+    return pairing.Token.Length > 0 ? 0 : 1;
+}
+
+const string target = "TolkienAI/selftest";
+var store = new CredentialTokenStore(target);
+var failures = 0;
+
+void Check(string name, bool ok)
+{
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}");
+    if (!ok) failures++;
+}
+
+// Dummy values only: a long random token with non-ASCII characters, to exercise UTF-8 and the blob size.
+var token = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(96)) + "-ÆØÅ-✓-ｔｏｋｅｎ";
+var saved = new Pairing("https://example.ts.net:8443", "n-selftest", token);
+
+store.Clear();
+Check("Load on empty store returns null", store.Load() is null);
+
+store.Save(saved);
+var loaded = store.Load();
+Check("Save then Load: pairing found", loaded is not null);
+Check("Token round-trips byte for byte", loaded?.Token == token);
+Check("Node id round-trips (credential user name)", loaded?.NodeId == saved.NodeId);
+Check("Base URL round-trips (credential comment)", loaded?.BaseUrl == saved.BaseUrl);
+Check("Pairing.ToString does not contain the token", !(loaded?.ToString() ?? "").Contains(token));
+
+var replaced = saved with { Token = "second-dummy-token", NodeId = "n-selftest2" };
+store.Save(replaced);
+var loaded2 = store.Load();
+Check("Save overwrites the existing credential", loaded2?.Token == replaced.Token && loaded2?.NodeId == "n-selftest2");
+
+// A fresh store instance reads what another wrote (as after an app restart).
+Check("A new store instance reads the same credential", new CredentialTokenStore(target).Load()?.Token == replaced.Token);
+
+store.Clear();
+Check("Clear removes it", store.Load() is null);
+try { store.Clear(); Check("Clear on a missing credential does not throw", true); }
+catch (Exception e) { Console.WriteLine(e.GetType().Name); Check("Clear on a missing credential does not throw", false); }
+
+// Request framing: the service reads bodies by Content-Length only (found on the first live pairing:
+// a chunked body arrived empty). No network: a recording handler answers.
+var recorder = new RecordingHandler();
+using (var api = new ApiClient("https://example.ts.net:8443", recorder))
+{
+    await api.PairAsync("AAAA-0000", "selftest");
+    Check("POST /pair carries Content-Length, not chunked",
+        recorder.LastContentLength > 0 && recorder.LastChunked != true);
+    Check("POST /pair body has code, device_name, platform=windows",
+        recorder.LastBody.Contains("\"code\":\"AAAA-0000\"") && recorder.LastBody.Contains("\"device_name\":\"selftest\"")
+        && recorder.LastBody.Contains("\"platform\":\"windows\""));
+    Check("POST /pair sends no Authorization header", recorder.LastAuth is null);
+    await api.ChatAsync("dummy-token", "windows-selftest", "hi", confirmWarning: true);
+    Check("POST /chat sends confirm_warning as JSON true",
+        recorder.LastBody.Contains("\"confirm_warning\":true") && recorder.LastContentLength > 0);
+    Check("POST /chat sends the bearer token in the header only",
+        recorder.LastAuth == "Bearer dummy-token" && !recorder.LastBody.Contains("dummy-token")
+        && !recorder.LastUri.Contains("dummy-token"));
+}
+
+Console.WriteLine(failures == 0 ? "ALL PASS" : $"{failures} FAILED");
+return failures == 0 ? 0 : 1;
+
+/// <summary>Answers every request with a canned success and records how it was framed.</summary>
+sealed class RecordingHandler : HttpMessageHandler
+{
+    public long? LastContentLength;
+    public bool? LastChunked;
+    public string LastBody = "";
+    public string? LastAuth;
+    public string LastUri = "";
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        LastContentLength = request.Content?.Headers.ContentLength;
+        LastChunked = request.Headers.TransferEncodingChunked;
+        LastBody = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+        LastAuth = request.Headers.Authorization?.ToString();
+        LastUri = request.RequestUri?.ToString() ?? "";
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"ok\":true,\"node_id\":\"n-selftest\",\"token\":\"dummy\",\"text\":\"\"}"),
+        };
+    }
+}
