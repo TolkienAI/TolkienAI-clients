@@ -3,7 +3,8 @@
 One contract for both clients (Android, Windows). No client invents its own endpoints.
 
 Each endpoint is marked:
-- **LIVE** — exists in the live service today (`tolkienai/service.py`, v0.3.0), verified by reading the code.
+- **LIVE** — exists in the live service today, verified by reading the code. (Written against v0.3.0; the
+  service is now 0.5.0 and serves every endpoint below — see section 6 and the served contract.)
 - **PROPOSED** — does not exist on the server yet. The clients are coded to this shape; the server side
   must be built in the live repo by a later slice. Field names mirror the server's existing internal
   records (`approvals.py`, `usage.py`, `agent.py`) so the server can return them nearly as-is.
@@ -122,6 +123,43 @@ Response `200`:
 - The server records `decided_by` as the paired node id. Clients must show `action` in full before the
   approve button is usable — one yes is for one exact action.
 - Clients poll every 5 s while the inbox is visible or a chat turn is in flight; no push in v1.
+
+## 6. The crew — bots, tasks, review — LIVE from service 0.5.0
+
+*Added by the crew-app slice (Nov 14 2026). The server's own write-up is the authority:
+`tolkienai/docs/API-CONTRACT.md`, section 7. Everything above marked PROPOSED has been LIVE since 0.4.0;
+where this file and the served contract differ, the served contract wins.*
+
+Both apps use exactly these, and nothing else, for the team view:
+
+| Call | Capability | Used for |
+|---|---|---|
+| `GET /api/v1/bots` | `chat` | The team list / inbox: every bot as a card (the chief first) plus `review_count` for the "To review" pill. A `404` means the service is older than 0.5.0: the apps show the chief alone and say so. |
+| `GET /api/v1/bots/{id}` | `chat` | A bot's page and its detail panel: the card with `personality`, its `tasks` (newest first) and its `threads`. |
+| `POST /api/v1/bots` | `approvals` | "+ New → bot" and "+ Add" on the team map. Only `name` is required. |
+| `PATCH /api/v1/bots/{id}` | `approvals` | The panel's Identity, Soul, Model and Access sections. Only changed fields are sent; `brain: null` means the chief's default; `tools: []` means chat-only. The chief accepts `avatar` and `group` only. |
+| `POST /api/v1/bots/{id}/tasks` | `chat` | A message in a bot's chat (`thread` continues the open thread), "+ New → task" (`delegate: true` on the chief lets it pick by role), and a department / `@everyone` tag in the chief's chat (one task per bot, `session_id` = the chief conversation, so each report comes back there). |
+| `GET /api/v1/review` | `approvals` | The "To review" pill and overlay: every pending approval with its `bot` and `task`. |
+| `GET /api/v1/chat/history?session_id=<thread id>` | `chat` | Older turns of a bot's thread. |
+
+Client rules (the same in both apps):
+
+- **Bot card**: `avatar` is `{color, glyph}`; the app draws it. There are no image files and none are downloaded.
+- **Groups** are the bot's `group` field. Naming a group on a bot creates it; a group with no bots does not exist.
+  Bots are shown grouped in first-made order; the chief sits under "Headquarters" unless it has a group; bots
+  with no group come last.
+- **A bot's thread** is drawn from that bot's `tasks`: the owner's words (`text`), any approval the task asked for,
+  then `result`, `error`, or — while it is open — its status and last `progress` note. Poll `GET /bots/{id}` every 5 s.
+- **@ tags** in the chief's chat: `@<bot>` goes through `POST /api/v1/chat` as `@<bot id> …` (the chief hands it
+  over and the server keeps the exchange in the history); `@<group>` and `@everyone` post one task per bot; an
+  unknown tag is not sent. A bot's name wins over a group of the same name.
+- **Approvals have no tab.** A request is shown inline in the chat whose session it carries (`session`,
+  placed after the turn `turn_id`), stays pinned above that chat's composer while `pending`, and is listed
+  under "To review". Past decisions are read with `GET /api/v1/approvals?include_closed=true` and shown in
+  Approvals History. While any approval is `approved` or `running` the apps keep re-reading until it settles.
+- **Abliterated brains**: `POST …/tasks` answers `503 brain_blocked` with `needs_confirmation` and `warning`,
+  exactly like chat. The apps show the warning and resend with `confirm_warning: true` only on the owner's yes.
+- **Not in the API** (so not in the apps): removing a bot, cancelling or reassigning a task, skills.
 
 ## Versioning
 
