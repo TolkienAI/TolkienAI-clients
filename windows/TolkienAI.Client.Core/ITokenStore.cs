@@ -12,4 +12,8 @@ public interface ITokenStore
     void Clear();
 }
 
-public sealed record Pairing(string BaseUrl, string NodeId, string Token);
+public sealed record Pairing(string BaseUrl, string NodeId, string Token)
+{
+    // A record's generated ToString would print the token.
+    public override string ToString() => $"Pairing {{ BaseUrl = {BaseUrl}, NodeId = {NodeId} }}";
+}

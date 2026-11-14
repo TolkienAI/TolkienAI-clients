@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console self-test for the Credential Manager token store. No NuGet packages (no xUnit/MSTest). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TolkienAI.Windows.SelfTest</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\TolkienAI.Windows\CredentialTokenStore.cs" Link="CredentialTokenStore.cs" />
+    <ProjectReference Include="..\TolkienAI.Client.Core\TolkienAI.Client.Core.csproj" />
+  </ItemGroup>
+</Project>
