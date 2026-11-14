@@ -86,6 +86,64 @@ public sealed class ApiClient : IDisposable
         return SendAsync<ChatReply>(HttpMethod.Post, "/api/v1/chat", token, body, ChatTimeout, ct);
     }
 
+    /// <summary>GET /api/v1/chat/history — also how a bot thread's messages are read (session id = thread id).</summary>
+    public async Task<List<HistoryMessage>> HistoryAsync(string token, string sessionId, int limit = 100, CancellationToken ct = default)
+    {
+        var path = $"/api/v1/chat/history?session_id={Uri.EscapeDataString(sessionId)}&limit={limit}";
+        return (await SendAsync<HistoryEnvelope>(HttpMethod.Get, path, token, null, DefaultTimeout, ct)).Messages;
+    }
+
+    // ---- The crew (section 7 of the served contract; service 0.5.0) ----
+
+    /// <summary>
+    /// Every bot, the chief first, plus how many approvals are waiting. A service older than 0.5.0 has no
+    /// such endpoint (404): the answer is then the chief alone, with CrewAvailable false.
+    /// </summary>
+    public async Task<BotList> BotsAsync(string token, CancellationToken ct = default)
+    {
+        try
+        {
+            return await SendAsync<BotList>(HttpMethod.Get, "/api/v1/bots", token, null, DefaultTimeout, ct);
+        }
+        catch (ApiException e) when (e.HttpCode == 404)
+        {
+            return new BotList { Bots = { Bot.ChiefOnly() }, CrewAvailable = false };
+        }
+    }
+
+    public Task<BotDetail> BotAsync(string token, string id, CancellationToken ct = default) =>
+        SendAsync<BotDetail>(HttpMethod.Get, $"/api/v1/bots/{Uri.EscapeDataString(id)}", token, null, DefaultTimeout, ct);
+
+    /// <summary>Create a bot. Only the name is required; the rest take the server's defaults.</summary>
+    public async Task<Bot> CreateBotAsync(string token, BotFields fields, CancellationToken ct = default) =>
+        (await SendAsync<BotEnvelope>(HttpMethod.Post, "/api/v1/bots", token, fields.ToBody(), DefaultTimeout, ct)).Bot;
+
+    /// <summary>Change some of a bot's fields; only the non-null ones are sent. Returns the bot as it is now.</summary>
+    public async Task<Bot> EditBotAsync(string token, string id, BotFields changes, CancellationToken ct = default) =>
+        (await SendAsync<BotEnvelope>(HttpMethod.Patch, $"/api/v1/bots/{Uri.EscapeDataString(id)}", token, changes.ToBody(),
+            DefaultTimeout, ct)).Bot;
+
+    /// <summary>
+    /// Give a bot a task. <paramref name="sessionId"/> is the conversation the chief's report is written
+    /// into; <paramref name="thread"/> continues one of that bot's threads; <paramref name="delegateToChief"/>
+    /// (the chief only) lets the chief pick the bot by role match. The reply comes at once, before any brain is called.
+    /// </summary>
+    public Task<TaskAssigned> AssignTaskAsync(string token, string botId, string text, string? sessionId = null,
+        string? thread = null, bool delegateToChief = false, bool confirmWarning = false, CancellationToken ct = default)
+    {
+        var body = new Dictionary<string, object> { ["text"] = text };
+        if (!string.IsNullOrEmpty(sessionId)) body["session_id"] = sessionId;
+        if (!string.IsNullOrEmpty(thread)) body["thread"] = thread;
+        if (delegateToChief) body["delegate"] = true;
+        if (confirmWarning) body["confirm_warning"] = true;
+        return SendAsync<TaskAssigned>(HttpMethod.Post, $"/api/v1/bots/{Uri.EscapeDataString(botId)}/tasks", token, body,
+            DefaultTimeout, ct);
+    }
+
+    /// <summary>Every pending approval across the whole crew: what the "To review" pill counts and opens.</summary>
+    public async Task<List<Approval>> ReviewAsync(string token, CancellationToken ct = default) =>
+        (await SendAsync<ReviewEnvelope>(HttpMethod.Get, "/api/v1/review", token, null, DefaultTimeout, ct)).Review;
+
     public async Task<List<Approval>> ApprovalsAsync(string token, bool includeClosed = false,
         CancellationToken ct = default)
     {
