@@ -174,6 +174,7 @@
             <Setter Property="BorderBrush" Value="{StaticResource Line}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="10,8" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -183,9 +184,9 @@
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" Foreground="{StaticResource TextFaint}"
-                                           Margin="2,0,0,0" IsHitTestVisible="False" VerticalAlignment="Center"
+                                           Margin="2,0,0,0" IsHitTestVisible="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                            Visibility="Collapsed" TextTrimming="CharacterEllipsis" />
-                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Padding="0"
+                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Padding="0"
                                               HorizontalScrollBarVisibility="Hidden"
                                               VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}" />
                             </Grid>

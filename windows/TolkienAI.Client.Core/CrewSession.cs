@@ -83,7 +83,10 @@ public sealed class CrewSession
             catch (ApiException e2) when (e2.HttpCode == 403) { review = new List<Approval>(); }
         }
         var before = Review.Select(a => a.Id).ToHashSet();
-        if (forceApprovals || !Loaded || !before.SetEquals(review.Select(a => a.Id)))
+        // Read the approvals again when the waiting set changed — and while a yes is still being carried out
+        // (approved → running → done), so an inline card ends on how it really ended.
+        var settling = Approvals.Any(a => a.Status is "approved" or "running");
+        if (forceApprovals || !Loaded || settling || !before.SetEquals(review.Select(a => a.Id)))
         {
             try { Approvals = await _api.ApprovalsAsync(token, includeClosed: true); }
             catch (ApiException e) when (e.HttpCode == 403) { Approvals = review; }

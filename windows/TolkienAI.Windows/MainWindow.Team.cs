@@ -332,7 +332,7 @@ public partial class MainWindow
             if (!went || sent is null) return;
             NewOverlay.Visibility = Visibility.Collapsed;
             Go(View.Thread); // the task's own thread, with the bot the chief named
-            ChatSubtitle.Text = sent.Chief;
+            ShowNotice(sent.Chief);
         }
         catch (Exception ex)
         {

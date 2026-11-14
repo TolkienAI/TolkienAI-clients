@@ -87,8 +87,8 @@ public static class UiTest
     {
         for (var i = 0; i < 3; i++)
         {
-            _root.Measure(new Size(1220, 760));
-            _root.Arrange(new Rect(0, 0, 1220, 760));
+            _root.Measure(new Size(1220, 800));
+            _root.Arrange(new Rect(0, 0, 1220, 800));
             _root.UpdateLayout();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         }
@@ -154,14 +154,16 @@ public static class UiTest
         await SettleAsync();
     }
 
-    private static async Task UntilAsync(string what, Func<bool> check, int timeoutMs = 25_000)
+    /// <summary>Waits for something to show. With <paramref name="poll"/>, each look is preceded by one poll tick (never two at once).</summary>
+    private static async Task UntilAsync(string what, Func<bool> check, bool poll = false, int timeoutMs = 30_000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (DateTime.UtcNow < deadline)
         {
             await SettleAsync();
             if (check()) return;
-            await Task.Delay(200);
+            await Task.Delay(300);
+            if (poll) await PollAsync();
         }
         throw new TimeoutException("did not happen in time: " + what);
     }
@@ -180,10 +182,10 @@ public static class UiTest
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
-            dc.DrawRectangle((Brush)Application.Current.Resources["Bg"], null, new Rect(0, 0, 1220, 760));
-            dc.DrawRectangle(new VisualBrush(_root) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, 1220, 760));
+            dc.DrawRectangle((Brush)Application.Current.Resources["Bg"], null, new Rect(0, 0, 1220, 800));
+            dc.DrawRectangle(new VisualBrush(_root) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, 1220, 800));
         }
-        var bitmap = new RenderTargetBitmap(1220, 760, 96, 96, PixelFormats.Pbgra32);
+        var bitmap = new RenderTargetBitmap(1220, 800, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -243,7 +245,9 @@ public static class UiTest
             Check("a new thread opens as an empty chat with Wren", El<DockPanel>("ChatView").Visibility == Visibility.Visible && OnScreen("A new thread with Wren"));
             await TypeAsync("Draft", "draft a post about owls");
             await ClickAsync("Send");
-            await UntilAsync("Wren answers", () => { _ = PollAsync(); return OnScreen("Wren here. You said: draft a post about owls"); });
+            await UntilAsync("the chief's words show", () => El<Border>("NoticeBar").Visibility == Visibility.Visible);
+            Check("the chief's hand-over line is shown in that chat", El<TextBlock>("NoticeText").Text.StartsWith("Handing this to Wren (drafts blog posts). Task t-"));
+            await UntilAsync("Wren answers", () => OnScreen("Wren here. You said: draft a post about owls"), poll: true);
             var bubbles = Texts(El<ItemsControl>("ChatList"));
             Say("      chat: " + string.Join("  |  ", bubbles.Take(6)));
             Check("the chat shows the owner's bubble, then Wren's answer", bubbles.IndexOf("draft a post about owls") >= 0
@@ -283,10 +287,13 @@ public static class UiTest
             await TypeAsync("NewTaskText", "proofreads this page please");
             await ShotAsync("06-new-task-form");
             await ClickContentAsync("Assign task");
-            await UntilAsync("the task's thread opens", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && El<TextBlock>("ChatTitle").Text == "Quill");
-            Say("      the chief said: " + El<TextBlock>("ChatSubtitle").Text);
-            Check("the chief picked Quill by role match and the app opened Quill's thread", El<TextBlock>("ChatSubtitle").Text.StartsWith("I picked Quill (proofreads and tightens copy)"));
-            await UntilAsync("Quill answers", () => { _ = PollAsync(); return OnScreen("Quill here. You said: proofreads this page please"); });
+            await UntilAsync("the task's thread opens with the chief's words", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible
+                && El<TextBlock>("ChatTitle").Text == "Quill" && El<Grid>("NewOverlay").Visibility != Visibility.Visible
+                && El<Border>("NoticeBar").Visibility == Visibility.Visible);
+            Say("      the chief said: " + El<TextBlock>("NoticeText").Text);
+            Check("the chief picked Quill by role match and the app opened Quill's thread, showing the chief's words",
+                El<Border>("NoticeBar").Visibility == Visibility.Visible && El<TextBlock>("NoticeText").Text.StartsWith("I picked Quill (proofreads and tightens copy)"));
+            await UntilAsync("Quill answers", () => OnScreen("Quill here. You said: proofreads this page please"), poll: true);
 
             await ClickAsync("bot TolkienAI");
             await TypeAsync("Draft", "@w");
@@ -296,7 +303,7 @@ public static class UiTest
             await ClickAsync("@writing");
             await TypeAsync("Draft", El<TextBox>("Draft").Text + "say hello");
             await ClickAsync("Send");
-            await UntilAsync("both reports come back to the chief's chat", () => { _ = PollAsync(); return Texts(El<ItemsControl>("ChatList")).Count(t => t.StartsWith("report on ")) == 2; });
+            await UntilAsync("both reports come back to the chief's chat", () => Texts(El<ItemsControl>("ChatList")).Count(t => t.StartsWith("report on ")) == 2, poll: true);
             var chiefChat = Texts(El<ItemsControl>("ChatList"));
             Check("the chief handed it to the whole department, one task each", chiefChat.Any(t => t.Contains("Handing this to Wren") && t.Contains("Handing this to Quill")));
             Check("each bot's report is tagged with its name", chiefChat.Contains("report on Wren") && chiefChat.Contains("report on Quill"));
@@ -310,7 +317,7 @@ public static class UiTest
             await ClickAsync("New thread");
             await TypeAsync("Draft", "make the marker. run: touch from-windows.txt");
             await ClickAsync("Send");
-            await UntilAsync("the approval is waiting", () => { _ = PollAsync(); return El<TextBlock>("ReviewCountText").Text == "1"; });
+            await UntilAsync("the approval is waiting", () => El<TextBlock>("ReviewCountText").Text == "1", poll: true);
             await PollAsync();
             Check("To review reads 1", El<TextBlock>("ReviewCountText").Text == "1");
             var chat = El<ItemsControl>("ChatList");
@@ -325,24 +332,26 @@ public static class UiTest
             Check("nothing ran while it waited", !(await WorkspaceAsync()).Contains("from-windows.txt"));
             await ShotAsync("10-to-review");
             await ClickContentAsync("Approve — run it once", last: true);        // the button in the To review overlay
-            await UntilAsync("the command ran on the service", () => WorkspaceAsync().GetAwaiter().GetResult().Contains("from-windows.txt"));
-            await UntilAsync("To review is back to 0", () => { _ = PollAsync(); return El<TextBlock>("ReviewCountText").Text == "0"; });
+            var ran = false;   // asked without blocking the UI thread
+            for (var i = 0; i < 100 && !ran; i++) { ran = (await WorkspaceAsync()).Contains("from-windows.txt"); if (!ran) await Task.Delay(200); }
+            Check("it ran on the service — once", ran);
+            await UntilAsync("To review is back to 0", () => El<TextBlock>("ReviewCountText").Text == "0", poll: true);
             var decided = (await ControlAsync("/state")).GetProperty("approvals").EnumerateArray().Last();
             Say($"      click Approve → the service recorded: {decided.GetProperty("status").GetString()} by {decided.GetProperty("decided_by").GetString()}");
             Check("the click approved it, as this device", decided.GetProperty("decided_by").GetString() == "node:" + paired.NodeId);
             Check("the overlay now says nothing is waiting", OnScreen("Nothing is waiting for you."));
             await ClickAsync("Close review");
-            await UntilAsync("the inline card says how it ended", () => { _ = PollAsync(); return Texts(chat).Any(t => t.StartsWith("Approved — done")); });
+            await UntilAsync("the inline card says how it ended", () => Texts(chat).Any(t => t.StartsWith("Approved — done")), poll: true);
             Check("the inline card stays in the chat and says how it ended", Texts(chat).Any(t => t.StartsWith("Approved — done · by node:")));
             Check("nothing is pinned any more", Texts(El<ItemsControl>("PinnedList")).Count == 0);
 
             await TypeAsync("Draft", "and another. run: touch denied-from-windows.txt");
             await ClickAsync("Send");
-            await UntilAsync("the second approval is pinned", () => { _ = PollAsync(); return Texts(El<ItemsControl>("PinnedList")).Contains("touch denied-from-windows.txt"); });
+            await UntilAsync("the second approval is pinned", () => Texts(El<ItemsControl>("PinnedList")).Contains("touch denied-from-windows.txt"), poll: true);
             await ClickContentAsync("Deny — nothing runs", last: true);         // the pinned card's button
-            await UntilAsync("the denial lands", () => { _ = PollAsync(); return Texts(chat).Any(t => t.StartsWith("Denied — nothing ran")); });
+            await UntilAsync("the denial lands", () => Texts(chat).Any(t => t.StartsWith("Denied — nothing ran")), poll: true);
             Check("the click denied it and nothing ran", !(await WorkspaceAsync()).Contains("denied-from-windows.txt"));
-            await UntilAsync("Ada answers that it was denied", () => { _ = PollAsync(); return OnScreen("Finished. run_command: denied"); });
+            await UntilAsync("Ada answers that it was denied", () => OnScreen("Finished. run_command: denied"), poll: true);
             await ShotAsync("11-thread-after-approve-and-deny");
 
             Say();

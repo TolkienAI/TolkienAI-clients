@@ -84,7 +84,10 @@ class CrewController(
         val before = state.review.map { it.approval.id }.toSet()
         val now = review.map { it.approval.id }.toSet()
         var approvals = state.approvals
-        if (forceApprovals || !state.loaded || before != now) {
+        // Read the approvals again when the waiting set changed — and while a yes is still being carried out
+        // (approved → running → done), so an inline card ends on how it really ended.
+        val settling = state.approvals.any { it.status == "approved" || it.status == "running" }
+        if (forceApprovals || !state.loaded || settling || before != now) {
             approvals = try { api.approvals(token(), includeClosed = true) } catch (e: ApiException) {
                 if (e.httpCode == 403) review.map { it.approval } else throw e
             }

@@ -281,9 +281,19 @@ public partial class MainWindow : Window
             NavStatus.IsChecked = false;
         }
         if (FindBar.Visibility == Visibility.Visible && !chat) CloseFind();
+        NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
         _chatSignature = "";
         Render();
     }
+
+    /// <summary>The chief's words about a task just handed over, shown at the top of that task's chat until dismissed.</summary>
+    private void ShowNotice(string said)
+    {
+        NoticeText.Text = said;
+        NoticeBar.Visibility = said.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnDismissNotice(object sender, RoutedEventArgs e) => NoticeBar.Visibility = Visibility.Collapsed;
 
     private async void OnNav(object sender, RoutedEventArgs e)
     {
@@ -494,7 +504,9 @@ public partial class MainWindow : Window
         SendButton.IsEnabled = false;
         try
         {
-            await WithConfirmationAsync(confirmed => _crew.SendToBotAsync(typed, confirmed));
+            TaskAssigned? sent = null;
+            await WithConfirmationAsync(async confirmed => sent = await _crew.SendToBotAsync(typed, confirmed));
+            if (sent is not null) ShowNotice(sent.Chief);
         }
         catch (Exception ex) { ShowError(ex); Draft.Text = typed; }
         finally
