@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:TolkienAI.Windows"
-        Title="TolkienAI" Width="1120" Height="700" MinWidth="820" MinHeight="540" WindowStartupLocation="CenterScreen"
+        Title="TolkienAI" Width="1220" Height="760" MinWidth="900" MinHeight="560" WindowStartupLocation="CenterScreen"
         Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" TextOptions.TextFormattingMode="Ideal"
         UseLayoutRounding="True" Loaded="OnLoaded">
@@ -30,6 +30,8 @@
                                    FontWeight="SemiBold" Visibility="{Binding IsPending, Converter={StaticResource Show}}" />
                         <TextBlock Text="{Binding Heading}" Style="{StaticResource Label}" />
                     </DockPanel>
+                    <TextBlock Text="{Binding Who}" Foreground="{StaticResource TextDim}" FontSize="12.5" Margin="0,6,0,0" TextWrapping="Wrap"
+                               Visibility="{Binding HasWho, Converter={StaticResource Show}}" />
                     <Border Background="{StaticResource Bg}" CornerRadius="9" Padding="12,10" Margin="0,10,0,10">
                         <TextBox Style="{StaticResource Selectable}" Text="{Binding Action, Mode=OneWay}"
                                  FontFamily="Cascadia Mono, Consolas" />
@@ -104,7 +106,7 @@
         <!-- ===== The shell ===== -->
         <Grid x:Name="MainPanel" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="288" />
+                <ColumnDefinition Width="318" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -148,29 +150,74 @@
                         </DockPanel>
                     </Border>
 
+                    <!-- Bottom bar: what is waiting for the owner, and "+ New" (a bot or a task) -->
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="12,10">
+                        <DockPanel>
+                            <Button x:Name="NewButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnNew" Padding="13,9" Margin="8,0,0,0"
+                                    AutomationProperties.Name="New">
+                                <StackPanel Orientation="Horizontal">
+                                    <Viewbox Width="15" Height="15"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" Stroke="{StaticResource OnAccent}" StrokeThickness="2.6" /></Viewbox>
+                                    <TextBlock Text="New" Foreground="{StaticResource OnAccent}" Margin="7,0,0,0" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="ReviewButton" Click="OnReviewOpen" Padding="12,9" HorizontalContentAlignment="Stretch"
+                                    AutomationProperties.Name="To review">
+                                <DockPanel>
+                                    <Border x:Name="ReviewBadge" DockPanel.Dock="Right" Background="{StaticResource Bg}" CornerRadius="10" Padding="8,1" Margin="8,0,0,0">
+                                        <TextBlock x:Name="ReviewCountText" Text="0" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource TextDim}" />
+                                    </Border>
+                                    <Viewbox Width="17" Height="17" Margin="0,0,9,0">
+                                        <Path x:Name="ReviewIcon" Style="{StaticResource Icon}" Data="{StaticResource IcoShield}" />
+                                    </Viewbox>
+                                    <TextBlock x:Name="ReviewLabel" Text="To review" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Button>
+                        </DockPanel>
+                    </Border>
+
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Label}" Text="HEADQUARTERS" Margin="18,10,18,6" />
-                            <RadioButton x:Name="NavChief" Style="{StaticResource Nav}" GroupName="Nav" IsChecked="True"
-                                         Checked="OnNav" AutomationProperties.Name="Chief chat">
-                                <DockPanel>
-                                    <Image Source="{x:Static local:Avatars.Chief}" Width="38" Height="38" Margin="0,0,11,0" />
-                                    <StackPanel VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="TolkienAI" FontWeight="SemiBold" />
-                                            <Border Background="{StaticResource AccentDim}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0">
-                                                <TextBlock Text="chief" FontSize="11" Foreground="{StaticResource AccentHi}" />
-                                            </Border>
+                            <!-- The team, grouped the owner's way. A group is just a name on a bot. -->
+                            <ItemsControl x:Name="BotGroups" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:GroupRow}">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Label}" Text="{Binding Title}" Margin="18,12,18,5" />
+                                            <ItemsControl ItemsSource="{Binding Bots}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:BotRow}">
+                                                        <Button Style="{StaticResource RowButton}" Click="OnBotClick" Margin="8,1" Background="{Binding RowBrush}"
+                                                                AutomationProperties.Name="{Binding AutomationName}">
+                                                            <DockPanel>
+                                                                <Image Source="{Binding Avatar}" Width="40" Height="40" Margin="0,0,11,0" VerticalAlignment="Top" />
+                                                                <Border DockPanel.Dock="Right" Background="{StaticResource Bg}" CornerRadius="9" Padding="7,1" Margin="6,2,0,0"
+                                                                        VerticalAlignment="Top" ToolTip="threads"
+                                                                        Visibility="{Binding HasThreads, Converter={StaticResource Show}}">
+                                                                    <TextBlock Text="{Binding Threads}" FontSize="11.5" Foreground="{StaticResource TextDim}" />
+                                                                </Border>
+                                                                <StackPanel>
+                                                                    <DockPanel>
+                                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                                        <Border Background="{Binding TagBack}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" HorizontalAlignment="Left">
+                                                                            <TextBlock Text="{Binding RoleTag}" FontSize="11" Foreground="{Binding TagBrush}" TextTrimming="CharacterEllipsis" />
+                                                                        </Border>
+                                                                    </DockPanel>
+                                                                    <TextBlock Text="{Binding Preview}" Foreground="{Binding PreviewBrush}" FontSize="12.5"
+                                                                               TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
-                                        <TextBlock x:Name="ChiefStatus" Text="connecting…" Foreground="{StaticResource TextDim}"
-                                                   FontSize="12.5" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                                    </StackPanel>
-                                </DockPanel>
-                            </RadioButton>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                             <TextBlock x:Name="NoBotMatch" Style="{StaticResource Dim}" Text="No bot matches that search."
-                                       Margin="18,6" FontSize="12.5" Visibility="Collapsed" />
-                            <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" Margin="18,8,18,0" TextWrapping="Wrap"
-                                       Text="More bots arrive with the crew." />
+                                       Margin="18,10" FontSize="12.5" Visibility="Collapsed" />
+                            <TextBlock x:Name="TeamNote" Foreground="{StaticResource TextFaint}" FontSize="12" Margin="18,10,18,0" TextWrapping="Wrap"
+                                       Visibility="Collapsed" />
 
                             <TextBlock Style="{StaticResource Label}" Text="TOOLS" Margin="18,22,18,6" />
                             <RadioButton x:Name="NavTeam" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
@@ -215,7 +262,11 @@
                     <DockPanel x:Name="ChatView">
                         <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="22,12">
                             <DockPanel>
-                                <Image Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" Margin="0,0,12,0" />
+                                <Button x:Name="BackToThreads" DockPanel.Dock="Left" Style="{StaticResource Ghost}" Click="OnBackToThreads" Margin="-8,0,6,0"
+                                        ToolTip="Back to this bot's threads" AutomationProperties.Name="Back to threads" Visibility="Collapsed">
+                                    <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoBack}" Stroke="{StaticResource Text}" /></Viewbox>
+                                </Button>
+                                <Image x:Name="ChatAvatar" Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" Margin="0,0,12,0" />
                                 <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnMore"
                                         Margin="6,0,0,0" ToolTip="More" AutomationProperties.Name="More">
                                     <Viewbox Width="20" Height="20">
@@ -223,7 +274,7 @@
                                     </Viewbox>
                                 </Button>
                                 <Button x:Name="PanelButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnTogglePanel"
-                                        Margin="10,0,0,0" ToolTip="The chief's panel" AutomationProperties.Name="Chief panel">
+                                        Margin="10,0,0,0" ToolTip="This bot's panel" AutomationProperties.Name="Bot panel">
                                     <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPanel}" /></Viewbox>
                                 </Button>
                                 <Popup x:Name="MoreMenu" PlacementTarget="{Binding ElementName=MoreButton}" Placement="Bottom"
@@ -241,7 +292,7 @@
                                                 </DockPanel>
                                             </Button>
                                             <Button Style="{StaticResource MenuRow}" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
-                                                    ToolTip="Not available yet — the chief keeps one conversation per device">
+                                                    ToolTip="Not available yet — the chief keeps one conversation per device; a bot's threads are on its page">
                                                 <DockPanel>
                                                     <Viewbox Width="17" Height="17" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoHistory}" /></Viewbox>
                                                     <TextBlock Text="Start fresh" />
@@ -283,8 +334,9 @@
                                     <TextBlock x:Name="BrainChip" Text="brain: —" Foreground="{StaticResource TextDim}" FontSize="12.5" />
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="TolkienAI" FontSize="16" FontWeight="SemiBold" />
-                                    <TextBlock Text="chief · your private agent" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                    <TextBlock x:Name="ChatTitle" Text="TolkienAI" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="ChatSubtitle" Text="chief · your private agent" Foreground="{StaticResource TextDim}" FontSize="12.5"
+                                               TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -307,6 +359,22 @@
 
                         <!-- Composer -->
                         <StackPanel DockPanel.Dock="Bottom" Margin="22,0,22,14">
+                            <!-- While a tag is being typed: who can be tagged -->
+                            <ItemsControl x:Name="MentionHints" Focusable="False" Margin="2,0,0,6">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:HintRow}">
+                                        <Button Click="OnHintClick" Padding="10,5" Margin="0,0,6,6" AutomationProperties.Name="{Binding Tag}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Tag}" FontWeight="SemiBold" Foreground="{StaticResource AccentHi}" />
+                                                <TextBlock Text="{Binding Label}" Foreground="{StaticResource TextDim}" FontSize="12.5" Margin="8,0,0,0" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                             <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
                                     CornerRadius="16" Padding="8,6">
                                 <DockPanel>
@@ -329,12 +397,12 @@
                                     </Button>
                                     <TextBox x:Name="Draft" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" MinHeight="36"
                                              VerticalScrollBarVisibility="Auto" PreviewKeyDown="OnDraftKey" VerticalContentAlignment="Center"
-                                             Background="Transparent" BorderThickness="0" Padding="6,8"
+                                             Background="Transparent" BorderThickness="0" Padding="6,8" TextChanged="OnDraftChanged"
                                              Tag="Message the chief — tag a bot with @" />
                                 </DockPanel>
                             </Border>
-                            <TextBlock Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="10,6,0,0" TextWrapping="Wrap"
-                                       Text="Tag a bot with @ — only @chief answers for now; the rest arrive with the crew.  ·  Enter sends, Shift+Enter adds a line." />
+                            <TextBlock x:Name="ComposerHint" Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="10,6,0,0" TextWrapping="Wrap"
+                                       Text="Tag with @ — one bot, a department, or @everyone.  ·  Enter sends, Shift+Enter adds a line." />
                         </StackPanel>
 
                         <!-- Still waiting on you: always in reach -->
@@ -344,7 +412,7 @@
                         <!-- Typing indicator -->
                         <StackPanel x:Name="ChatBusy" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="22,2,22,10"
                                     Visibility="Collapsed">
-                            <Image Source="{x:Static local:Avatars.Chief}" Width="26" Height="26" Margin="0,0,10,0" />
+                            <Image x:Name="ChatBusyAvatar" Source="{x:Static local:Avatars.Chief}" Width="26" Height="26" Margin="0,0,10,0" />
                             <Border Background="{StaticResource Surface}" CornerRadius="4,12,12,12" Padding="12,9">
                                 <StackPanel Orientation="Horizontal">
                                     <StackPanel.Triggers>
@@ -375,9 +443,9 @@
                             <StackPanel>
                                 <StackPanel x:Name="ChatEmpty" HorizontalAlignment="Center" Margin="0,90,0,0">
                                     <Image Source="{StaticResource BrandMark}" Width="56" Height="56" Opacity="0.9" />
-                                    <TextBlock Text="Say something to the chief." FontSize="17" FontWeight="SemiBold"
+                                    <TextBlock x:Name="ChatEmptyTitle" Text="Say something to the chief." FontSize="17" FontWeight="SemiBold"
                                                HorizontalAlignment="Center" Margin="0,14,0,4" />
-                                    <TextBlock Style="{StaticResource Dim}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="420"
+                                    <TextBlock x:Name="ChatEmptyText" Style="{StaticResource Dim}" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="420"
                                                Text="Anything that needs your yes shows up right here in the thread, with the exact action and a countdown." />
                                 </StackPanel>
                                 <ItemsControl x:Name="ChatList" Focusable="False">
@@ -389,10 +457,14 @@
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
                                                     </Grid.ColumnDefinitions>
-                                                    <Image Source="{x:Static local:Avatars.Chief}" Width="30" Height="30" VerticalAlignment="Top"
+                                                    <Image Source="{Binding Avatar}" Width="30" Height="30" VerticalAlignment="Top"
                                                            Margin="0,2,10,0" />
                                                     <StackPanel Grid.Column="1" HorizontalAlignment="Left">
-                                                        <Border Background="{StaticResource Surface}" CornerRadius="4,14,14,14" Padding="14,10"
+                                                        <Border Background="{StaticResource AccentDim}" CornerRadius="6" Padding="7,1" Margin="0,0,0,4" HorizontalAlignment="Left"
+                                                                Visibility="{Binding HasTag, Converter={StaticResource Show}}">
+                                                            <TextBlock Text="{Binding Tag}" FontSize="11" Foreground="{StaticResource AccentHi}" />
+                                                        </Border>
+                                                        <Border Background="{Binding BubbleBrush}" CornerRadius="4,14,14,14" Padding="14,10"
                                                                 HorizontalAlignment="Left">
                                                             <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}" />
                                                         </Border>
@@ -400,7 +472,7 @@
                                                                    TextWrapping="Wrap" Margin="4,5,0,0"
                                                                    Visibility="{Binding HasMeta, Converter={StaticResource Show}}" />
                                                         <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextFaint}" FontSize="11"
-                                                                   Margin="4,3,0,0" />
+                                                                   Margin="4,3,0,0" Visibility="{Binding HasTime, Converter={StaticResource Show}}" />
                                                     </StackPanel>
                                                 </Grid>
                                                 <StackPanel x:Name="Mine" HorizontalAlignment="Right" MaxWidth="560" Visibility="Collapsed">
@@ -419,6 +491,23 @@
                                                 </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
+                                        <DataTemplate DataType="{x:Type local:WorkingRow}">
+                                            <StackPanel Orientation="Horizontal" Margin="0,6">
+                                                <Image Source="{Binding Avatar}" Width="30" Height="30" VerticalAlignment="Top" Margin="0,2,10,0" />
+                                                <Border Background="{StaticResource Surface}" CornerRadius="4,14,14,14" Padding="14,9" MaxWidth="560">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Ellipse Width="7" Height="7" Fill="{StaticResource Accent}" Margin="0,0,5,0" />
+                                                            <Ellipse Width="7" Height="7" Fill="{StaticResource Accent}" Opacity="0.6" Margin="0,0,5,0" />
+                                                            <Ellipse Width="7" Height="7" Fill="{StaticResource Accent}" Opacity="0.3" Margin="0,0,10,0" />
+                                                            <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontSize="12.5" FontWeight="SemiBold" />
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding Note}" Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                                   Visibility="{Binding HasNote, Converter={StaticResource Show}}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </DataTemplate>
                                         <DataTemplate DataType="{x:Type local:ChatNote}">
                                             <TextBlock Text="{Binding Text}" Foreground="{StaticResource TextFaint}" FontSize="12.5"
                                                        TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"
@@ -433,77 +522,148 @@
                         </ScrollViewer>
                     </DockPanel>
 
-                    <!-- Team map: an honest empty state until the crew backend exists -->
+                    <!-- A bot's page: its threads. Click one to open the chat. -->
+                    <DockPanel x:Name="ThreadsView" Visibility="Collapsed">
+                        <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="22,12">
+                            <DockPanel>
+                                <Image x:Name="ThreadsAvatar" Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" Margin="0,0,12,0" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnTogglePanel" Margin="10,0,0,0" ToolTip="This bot's panel"
+                                        AutomationProperties.Name="Bot panel (threads)">
+                                    <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPanel}" /></Viewbox>
+                                </Button>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnNewThread" AutomationProperties.Name="New thread">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="14" Height="14"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" Stroke="{StaticResource OnAccent}" StrokeThickness="2.6" /></Viewbox>
+                                        <TextBlock Text="New thread" Foreground="{StaticResource OnAccent}" Margin="7,0,0,0" />
+                                    </StackPanel>
+                                </Button>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="ThreadsTitle" FontSize="16" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="ThreadsSubtitle" Foreground="{StaticResource TextDim}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="28,20">
+                            <StackPanel MaxWidth="820" HorizontalAlignment="Left">
+                                <TextBlock Text="Threads" FontSize="22" FontWeight="SemiBold" />
+                                <TextBlock x:Name="ThreadsLine" Style="{StaticResource Dim}" Margin="0,6,0,16" />
+                                <Border x:Name="ThreadsEmpty" Style="{StaticResource Card}" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="No threads yet." FontSize="16" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="ThreadsEmptyText" Style="{StaticResource Dim}" Margin="0,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <ItemsControl x:Name="ThreadList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:ThreadRow}">
+                                            <Button Style="{StaticResource RowButton}" Click="OnThreadClick" Background="{StaticResource Surface}" Padding="16,13"
+                                                    Margin="0,0,0,10" MinWidth="520" AutomationProperties.Name="{Binding AutomationName}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Line}" Foreground="{Binding LineBrush}" FontSize="12" Margin="0,3,0,0" />
+                                                    <TextBlock Text="{Binding Preview}" Foreground="{StaticResource TextDim}" FontSize="12.5" TextTrimming="CharacterEllipsis"
+                                                               Margin="0,5,0,0" Visibility="{Binding HasPreview, Converter={StaticResource Show}}" />
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- Team map: departments as cards holding their bots, the chief above them -->
                     <ScrollViewer x:Name="TeamView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="28,22">
                         <StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTeam}" Stroke="{StaticResource Text}" /></Viewbox>
-                                <TextBlock Text="Team map" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
-                                <Border Background="{StaticResource Surface}" CornerRadius="8" Padding="9,3" Margin="14,2,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="not built yet" Foreground="{StaticResource Warn}" FontSize="12" />
-                                </Border>
-                            </StackPanel>
-                            <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,20" Text="Your bots, their departments, and how they work together." />
-                            <Border Style="{StaticResource Card}" MaxWidth="760" HorizontalAlignment="Left">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnAddBot" VerticalAlignment="Center"
+                                        AutomationProperties.Name="Add a bot">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="14" Height="14"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" Stroke="{StaticResource OnAccent}" StrokeThickness="2.6" /></Viewbox>
+                                        <TextBlock Text="Add" Foreground="{StaticResource OnAccent}" Margin="7,0,0,0" />
+                                    </StackPanel>
+                                </Button>
+                                <StackPanel Orientation="Horizontal">
+                                    <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTeam}" Stroke="{StaticResource Text}" /></Viewbox>
+                                    <TextBlock Text="Team map" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18" Text="Your bots, their departments, and how the work flows." />
+
+                            <!-- The chief: it hands out the work -->
+                            <Button x:Name="MapChief" Style="{StaticResource RowButton}" Click="OnMapChief" Background="{StaticResource AccentDim}" Padding="16,12"
+                                    HorizontalAlignment="Left" AutomationProperties.Name="map chief">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image x:Name="MapChiefAvatar" Source="{x:Static local:Avatars.Chief}" Width="42" Height="42" Margin="0,0,12,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="TolkienAI" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock Text="the chief · hands out the work, reports back" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                    </StackPanel>
+                                    <Border Background="{StaticResource Bg}" CornerRadius="8" Padding="9,3" Margin="16,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="MapChiefModel" Text="brain" Foreground="{StaticResource TextDim}" FontSize="12" />
+                                    </Border>
+                                </StackPanel>
+                            </Button>
+
+                            <Border x:Name="MapEmpty" Style="{StaticResource Card}" MaxWidth="700" HorizontalAlignment="Left" Margin="0,18,0,0" Visibility="Collapsed">
                                 <StackPanel>
-                                    <TextBlock Text="The team view appears here once the crew backend lands." FontSize="16" FontWeight="SemiBold"
-                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="No departments yet." FontSize="16" FontWeight="SemiBold" />
                                     <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,0"
-                                               Text="Today there is one bot — the chief — and you talk to it in the Inbox. Nothing below is real: it is only a sketch of where department cards and their bots will sit." />
+                                               Text="TolkienAI ships with no built-in bots. A department is just a group you name on a bot: choose Add, make a bot and name its group — its card appears here." />
                                 </StackPanel>
                             </Border>
-                            <TextBlock Style="{StaticResource Label}" Text="SKETCH — PLACEHOLDERS ONLY" Margin="2,26,0,10" />
-                            <WrapPanel IsEnabled="False" Opacity="0.42" IsHitTestVisible="False">
-                                <!-- department with two bot slots and the hand-off arrow -->
-                                <Grid Margin="0,0,18,18">
-                                    <Rectangle RadiusX="14" RadiusY="14" Stroke="{StaticResource TextFaint}" StrokeDashArray="5 4" StrokeThickness="1" />
-                                    <StackPanel Margin="16">
-                                        <Rectangle Width="110" Height="9" RadiusX="4" RadiusY="4" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,0,0,14" />
-                                        <StackPanel Orientation="Horizontal">
-                                            <Border Background="{StaticResource Surface}" CornerRadius="10" Width="150" Height="78" Padding="12">
+
+                            <ItemsControl x:Name="MapDepartments" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:DeptCard}">
+                                        <StackPanel>
+                                            <!-- who hands work to whom -->
+                                            <StackPanel Orientation="Horizontal" Margin="26,4,0,4">
+                                                <Viewbox Width="18" Height="26"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoArrowDown}" Stroke="{StaticResource Accent}" StrokeThickness="2" /></Viewbox>
+                                                <TextBlock Text="{Binding Flow}" Foreground="{StaticResource TextFaint}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                            </StackPanel>
+                                            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="18" Padding="16,14"
+                                                    HorizontalAlignment="Left" MinWidth="420">
                                                 <StackPanel>
-                                                    <Ellipse Width="20" Height="20" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
-                                                    <Rectangle Width="80" Height="7" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,10,0,6" />
-                                                    <Rectangle Width="54" Height="6" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
-                                                </StackPanel>
-                                            </Border>
-                                            <Viewbox Width="22" Height="12" Margin="10,0"><Path Style="{StaticResource Icon}" Width="22" Height="12" Data="{StaticResource IcoArrow}" /></Viewbox>
-                                            <Border Background="{StaticResource Surface}" CornerRadius="10" Width="150" Height="78" Padding="12">
-                                                <StackPanel>
-                                                    <Ellipse Width="20" Height="20" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
-                                                    <Rectangle Width="70" Height="7" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,10,0,6" />
-                                                    <Rectangle Width="60" Height="6" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
+                                                    <DockPanel Margin="0,0,0,10">
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="+ Add" Click="OnAddToGroup" Foreground="{StaticResource Accent}"
+                                                                Padding="8,2" Visibility="{Binding CanAdd, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding AddName}" />
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Foreground="{StaticResource TextFaint}" FontSize="12" VerticalAlignment="Center"
+                                                                   Margin="12,0,6,0" />
+                                                        <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" />
+                                                    </DockPanel>
+                                                    <ItemsControl ItemsSource="{Binding Bots}" Focusable="False">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type local:MapBot}">
+                                                                <Button Style="{StaticResource RowButton}" Click="OnBotClick" Background="{StaticResource Surface}" BorderBrush="{Binding Edge}"
+                                                                        Width="190" Padding="12" Margin="0,0,10,10" AutomationProperties.Name="{Binding AutomationName}">
+                                                                    <StackPanel>
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <Image Source="{Binding Avatar}" Width="34" Height="34" Margin="0,0,10,0" />
+                                                                            <StackPanel VerticalAlignment="Center">
+                                                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                                                <TextBlock Text="{Binding Status}" Foreground="{StaticResource TextFaint}" FontSize="11.5" />
+                                                                            </StackPanel>
+                                                                        </StackPanel>
+                                                                        <TextBlock Text="{Binding Role}" Foreground="{StaticResource TextDim}" FontSize="12.5" TextWrapping="Wrap" MaxHeight="36"
+                                                                                   TextTrimming="CharacterEllipsis" Margin="0,8,0,8" />
+                                                                        <Border Background="{StaticResource Bg}" CornerRadius="7" Padding="8,2" HorizontalAlignment="Left">
+                                                                            <TextBlock Text="{Binding Model}" Foreground="{StaticResource TextDim}" FontSize="11.5" />
+                                                                        </Border>
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
                                                 </StackPanel>
                                             </Border>
                                         </StackPanel>
-                                    </StackPanel>
-                                </Grid>
-                                <!-- department with one bot slot -->
-                                <Grid Margin="0,0,18,18">
-                                    <Rectangle RadiusX="14" RadiusY="14" Stroke="{StaticResource TextFaint}" StrokeDashArray="5 4" StrokeThickness="1" />
-                                    <StackPanel Margin="16">
-                                        <Rectangle Width="90" Height="9" RadiusX="4" RadiusY="4" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,0,0,14" />
-                                        <Border Background="{StaticResource Surface}" CornerRadius="10" Width="150" Height="78" Padding="12">
-                                            <StackPanel>
-                                                <Ellipse Width="20" Height="20" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
-                                                <Rectangle Width="76" Height="7" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,10,0,6" />
-                                                <Rectangle Width="48" Height="6" RadiusX="3" RadiusY="3" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" />
-                                            </StackPanel>
-                                        </Border>
-                                    </StackPanel>
-                                </Grid>
-                                <!-- empty department -->
-                                <Grid Margin="0,0,18,18" Width="182">
-                                    <Rectangle RadiusX="14" RadiusY="14" Stroke="{StaticResource TextFaint}" StrokeDashArray="5 4" StrokeThickness="1" />
-                                    <StackPanel Margin="16">
-                                        <Rectangle Width="100" Height="9" RadiusX="4" RadiusY="4" Fill="{StaticResource SurfaceHi}" HorizontalAlignment="Left" Margin="0,0,0,14" />
-                                        <Border CornerRadius="10" Height="78" BorderBrush="{StaticResource SurfaceHi}" BorderThickness="1">
-                                            <TextBlock Text="empty department" Foreground="{StaticResource TextFaint}" FontSize="12"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                    </StackPanel>
-                                </Grid>
-                            </WrapPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </ScrollViewer>
 
@@ -518,7 +678,7 @@
                                 </StackPanel>
                             </DockPanel>
                             <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18"
-                                       Text="Past decisions only. Anything still waiting for your answer lives in the chat, not here." />
+                                       Text="Past decisions only. Anything still waiting for your answer lives in its chat and under To review, not here." />
                             <TextBlock x:Name="HistoryEmpty" Style="{StaticResource Dim}" Text="No past decisions yet." />
                             <ItemsControl x:Name="HistoryList" Focusable="False">
                                 <ItemsControl.ItemTemplate>
@@ -676,40 +836,178 @@
                 </Grid>
             </DockPanel>
 
-            <!-- ===== The chief's panel (right side) ===== -->
-            <Border x:Name="DetailPanel" Grid.Column="2" Width="350" Background="{StaticResource SidebarBg}"
+            <!-- ===== The bot detail panel (right side): one bot, collapsible sections ===== -->
+            <Border x:Name="DetailPanel" Grid.Column="2" Width="372" Background="{StaticResource SidebarBg}"
                     BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Visibility="Collapsed">
                 <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" Margin="16,14,10,8">
+                    <DockPanel DockPanel.Dock="Top" Margin="16,14,10,10">
                         <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnClosePanel" Padding="6" ToolTip="Close"
                                 AutomationProperties.Name="Close panel">
                             <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
                         </Button>
-                        <Image Source="{x:Static local:Avatars.Chief}" Width="26" Height="26" Margin="0,0,10,0" />
-                        <TextBlock Text="TolkienAI" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <Border DockPanel.Dock="Top" Background="{StaticResource Surface}" CornerRadius="11" Padding="4" Margin="14,0,14,12">
-                        <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="TabSettings" Style="{StaticResource Tab}" GroupName="Detail" IsChecked="True" Checked="OnDetailTab"
-                                         ToolTip="Settings" AutomationProperties.Name="Settings" Padding="0">
-                                <Viewbox Width="17" Height="17"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSliders}" /></Viewbox>
-                            </RadioButton>
-                            <RadioButton x:Name="TabScreen" Style="{StaticResource Tab}" GroupName="Detail" Checked="OnDetailTab" Content="Screen" />
-                            <RadioButton x:Name="TabRoutines" Style="{StaticResource Tab}" GroupName="Detail" Checked="OnDetailTab" Content="Routines" />
-                            <RadioButton x:Name="TabBrowser" Style="{StaticResource Tab}" GroupName="Detail" Checked="OnDetailTab" Content="Browser" />
-                            <RadioButton x:Name="TabData" Style="{StaticResource Tab}" GroupName="Detail" Checked="OnDetailTab" Content="Data" />
+                        <Image x:Name="PanelAvatar" Source="{x:Static local:Avatars.Chief}" Width="38" Height="38" Margin="0,0,12,0" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="PanelTitle" Text="TolkienAI" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="PanelSubtitle" Foreground="{StaticResource TextDim}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                    </Border>
-
-                    <Grid>
-                        <!-- Settings: what is real is read from the service; the rest says it is not built -->
-                        <ScrollViewer x:Name="DetailSettings" VerticalScrollBarVisibility="Auto" Padding="14,0,6,14">
-                            <StackPanel>
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <TextBlock Text="Tools" FontSize="15" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="ToolsLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,10"
-                                                   Text="What the chief can use. Every use still goes through the command policy and your approvals." />
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,0,6,12">
+                        <StackPanel>
+                            <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SecOverview" Style="{StaticResource SectionHead}" Content="Overview" IsChecked="True"
+                                                  AutomationProperties.Name="Overview section" />
+                                    <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecOverview, Converter={StaticResource Show}}">
+                                        <ItemsControl x:Name="PanelOverview" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:Fact}">
+                                                    <DockPanel Margin="0,3">
+                                                        <TextBlock Text="{Binding Label}" Foreground="{StaticResource TextDim}" Width="104" FontSize="12.5" />
+                                                        <TextBlock Text="{Binding Value}" TextWrapping="Wrap" FontSize="13" />
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SecIdentity" Style="{StaticResource SectionHead}" Content="Identity" IsChecked="False"
+                                                  AutomationProperties.Name="Identity section" />
+                                    <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecIdentity, Converter={StaticResource Show}}">
+                                        <DockPanel>
+                                            <Image x:Name="PanelAvatarPreview" Source="{x:Static local:Avatars.Chief}" Width="54" Height="54" Margin="0,0,14,0" />
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Label}" Text="GLYPH" />
+                                                <TextBox x:Name="PanelGlyph" MaxLength="4" Width="90" HorizontalAlignment="Left" Margin="0,4,0,0" Background="{StaticResource Bg}"
+                                                         TextChanged="OnIdentityChanged" AutomationProperties.Name="Glyph" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <ItemsControl x:Name="PanelSwatches" Focusable="False" Margin="0,10,0,4">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:Swatch}">
+                                                    <Button Style="{StaticResource Ghost}" Padding="2" Margin="0,0,4,4" Click="OnSwatchClick" AutomationProperties.Name="{Binding AutomationName}">
+                                                        <Border Width="24" Height="24" CornerRadius="12" Background="{Binding Fill}" BorderBrush="{Binding Ring}" BorderThickness="2" />
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <StackPanel x:Name="PanelNameRole">
+                                            <TextBlock Style="{StaticResource Label}" Text="NAME" Margin="0,6,0,4" />
+                                            <TextBox x:Name="PanelName" MaxLength="32" Background="{StaticResource Bg}" TextChanged="OnIdentityChanged" AutomationProperties.Name="Name" />
+                                            <TextBlock Style="{StaticResource Label}" Text="ROLE — ITS ONE-LINE JOB" Margin="0,10,0,4" />
+                                            <TextBox x:Name="PanelRole" MaxLength="120" TextWrapping="Wrap" Background="{StaticResource Bg}" TextChanged="OnIdentityChanged"
+                                                     AutomationProperties.Name="Role" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="PanelChiefIdentity" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,6,0,0" Visibility="Collapsed"
+                                                   Text="The chief's name and role are TolkienAI itself and cannot be changed here. Its avatar and group can." />
+                                        <TextBlock Style="{StaticResource Label}" Text="GROUP — PICK ONE OR NAME A NEW ONE" Margin="0,10,0,4" />
+                                        <TextBox x:Name="PanelGroup" MaxLength="40" Background="{StaticResource Bg}" TextChanged="OnIdentityChanged" AutomationProperties.Name="Group" />
+                                        <ItemsControl x:Name="PanelGroups" Focusable="False" Margin="0,6,0,0">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding}" Click="OnPanelGroupPick" Padding="9,3" Margin="0,0,6,6" FontSize="12.5" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                            <Button x:Name="SaveIdentity" Style="{StaticResource Primary}" Content="Save" Click="OnSaveIdentity" IsEnabled="False"
+                                                    AutomationProperties.Name="Save identity" />
+                                            <TextBlock x:Name="SavedIdentity" Text="Saved." Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                       Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SecSoul" Style="{StaticResource SectionHead}" Content="Soul" IsChecked="False"
+                                                  AutomationProperties.Name="Soul section" />
+                                    <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecSoul, Converter={StaticResource Show}}">
+                                        <TextBlock x:Name="PanelChiefSoul" Style="{StaticResource Dim}" FontSize="12.5" Visibility="Collapsed"
+                                                   Text="The chief's own character is TolkienAI's, set in the service. Per-bot souls are for the bots you make." />
+                                        <StackPanel x:Name="PanelSoulForm">
+                                            <TextBox x:Name="PanelSoul" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="130" MaxHeight="260" MaxLength="2000"
+                                                     VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Background="{StaticResource Bg}"
+                                                     Tag="How should this bot sound and work? Your own words." TextChanged="OnSoulChanged" AutomationProperties.Name="Soul" />
+                                            <TextBlock x:Name="PanelSoulCount" Style="{StaticResource Dim}" FontSize="12" Margin="0,6,0,0" />
+                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                <Button x:Name="SaveSoul" Style="{StaticResource Primary}" Content="Save" Click="OnSaveSoul" IsEnabled="False"
+                                                        AutomationProperties.Name="Save soul" />
+                                                <TextBlock x:Name="SavedSoul" Text="Saved." Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                           Visibility="Collapsed" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SecSkills" Style="{StaticResource SectionHead}" Content="Skills" IsChecked="False"
+                                                  AutomationProperties.Name="Skills section" />
+                                    <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecSkills, Converter={StaticResource Show}}">
+                                        <Border Background="{StaticResource Bg}" CornerRadius="8" Padding="9,3" HorizontalAlignment="Left">
+                                            <TextBlock Text="not in the service yet" Foreground="{StaticResource Warn}" FontSize="12" />
+                                        </Border>
+                                        <TextBlock Text="No skills installed." Margin="0,8,0,4" />
+                                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5"
+                                                   Text="Skills are reusable capability packs a bot can load. TolkienAI 0.5.0 has no skills endpoints, so there is nothing to install, list or run from here yet — this section fills in when the skills slice lands on the service. Until then a bot works from its Soul and the tools under Access." />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SecModel" Style="{StaticResource SectionHead}" Content="Model" IsChecked="False"
+                                                  AutomationProperties.Name="Model section" />
+                                    <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecModel, Converter={StaticResource Show}}">
+                                        <TextBlock x:Name="PanelModelNote" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,0,0,6" />
+                                        <ItemsControl x:Name="PanelBrains" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:Choice}">
+                                                    <RadioButton Style="{StaticResource Radio}" GroupName="PanelBrain" IsChecked="{Binding On, Mode=TwoWay}" Checked="OnBrainPicked"
+                                                                 AutomationProperties.Name="{Binding Title}">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}" />
+                                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap"
+                                                                       Visibility="{Binding HasDetail, Converter={StaticResource Show}}" />
+                                                        </StackPanel>
+                                                    </RadioButton>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock x:Name="PanelBrainWarning" Foreground="{StaticResource Warn}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Visibility="Collapsed" />
+                                        <StackPanel x:Name="PanelModelSave" Orientation="Horizontal" Margin="0,10,0,0">
+                                            <Button x:Name="SaveModel" Style="{StaticResource Primary}" Content="Save" Click="OnSaveModel" IsEnabled="False"
+                                                    AutomationProperties.Name="Save model" />
+                                            <TextBlock x:Name="SavedModel" Text="Saved." Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                       Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SecAccess" Style="{StaticResource SectionHead}" Content="Access" IsChecked="False"
+                                                  AutomationProperties.Name="Access section" />
+                                    <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecAccess, Converter={StaticResource Show}}">
+                                        <TextBlock x:Name="ToolsLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,0,0,8" />
+                                        <ItemsControl x:Name="PanelTools" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:Choice}">
+                                                    <CheckBox Style="{StaticResource Check}" IsChecked="{Binding On, Mode=TwoWay}" Click="OnToolTicked" AutomationProperties.Name="{Binding Name}">
+                                                        <TextBlock Text="{Binding Name}" FontFamily="Cascadia Mono, Consolas" FontSize="12.5" />
+                                                    </CheckBox>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                         <ItemsControl x:Name="ToolChips" Focusable="False">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
@@ -722,84 +1020,245 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-                                        <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
-                                                   Text="Read-only here. Narrowing the tool set from this app is not built yet." />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <TextBlock Text="Always allowed" FontSize="15" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="PolicyLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0" Text="—" />
-                                        <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
-                                                   Text="Everything else asks you first, in the chat. The list is kept on the server and is not changed from here." />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <TextBlock Text="Paired apps" FontSize="15" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="DevicesLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0" Text="—" />
-                                        <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
-                                                   Text="Apps reach the chief with a pairing token over the tailnet. Pair or remove devices on the server; this PC is under Status." />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
-                                    <DockPanel>
-                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsEnabled="False" VerticalAlignment="Top"
-                                                  AutomationProperties.Name="Connected apps (not built yet)" />
-                                        <StackPanel Margin="0,0,12,0">
-                                            <TextBlock Text="Connected apps" FontSize="15" FontWeight="SemiBold" />
-                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0"
-                                                       Text="Not built yet. The chief has no mail, calendar or other app connections, so there is nothing to allow or limit here." />
+                                        <TextBlock x:Name="PolicyLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,6,0,0" />
+                                        <StackPanel x:Name="PanelAccessSave" Orientation="Horizontal" Margin="0,10,0,0">
+                                            <Button x:Name="SaveAccess" Style="{StaticResource Primary}" Content="Save" Click="OnSaveAccess" IsEnabled="False"
+                                                    AutomationProperties.Name="Save access" />
+                                            <TextBlock x:Name="SavedAccess" Text="Saved." Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                       Visibility="Collapsed" />
                                         </StackPanel>
-                                    </DockPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
-                                    <DockPanel>
-                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsEnabled="False" VerticalAlignment="Top"
-                                                  AutomationProperties.Name="Browser (not built yet)" />
-                                        <StackPanel Margin="0,0,12,0">
-                                            <TextBlock Text="Browser" FontSize="15" FontWeight="SemiBold" />
-                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0"
-                                                       Text="Not built yet. The chief has no browser of its own, and no browsing steps are recorded." />
-                                        </StackPanel>
-                                    </DockPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
-                                    <StackPanel>
-                                        <TextBlock Text="Tool servers" FontSize="15" FontWeight="SemiBold" />
-                                        <Border Background="{StaticResource Bg}" CornerRadius="8" Padding="10,8" Margin="0,8,0,0">
-                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="None. Adding outside tool servers is not built yet." />
-                                        </Border>
                                     </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource Card}" Padding="16,14">
-                                    <StackPanel>
-                                        <TextBlock Text="Webhooks" FontSize="15" FontWeight="SemiBold" />
-                                        <Border Background="{StaticResource Bg}" CornerRadius="8" Padding="10,8" Margin="0,8,0,0">
-                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="None. Inbound triggers are not built yet." />
-                                        </Border>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </ScrollViewer>
-
-                        <!-- Screen / Routines / Browser / Data: honest empty states -->
-                        <StackPanel x:Name="DetailEmpty" Visibility="Collapsed" VerticalAlignment="Center" Margin="28,0,28,60">
-                            <Image Source="{StaticResource BrandMark}" Width="44" Height="44" Opacity="0.55" />
-                            <TextBlock x:Name="DetailEmptyTitle" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                       TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6" />
-                            <TextBlock x:Name="DetailEmptyText" Style="{StaticResource Dim}" TextAlignment="Center" FontSize="13" />
-                            <Border Background="{StaticResource Surface}" CornerRadius="8" Padding="9,3" Margin="0,14,0,0" HorizontalAlignment="Center">
-                                <TextBlock Text="not built yet" Foreground="{StaticResource Warn}" FontSize="12" />
+                                </StackPanel>
                             </Border>
+                            <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SecHistory" Style="{StaticResource SectionHead}" Content="History" IsChecked="False"
+                                                  AutomationProperties.Name="History section" />
+                                    <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecHistory, Converter={StaticResource Show}}">
+                                        <TextBlock x:Name="PanelHistoryLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,0,0,6" />
+                                        <ItemsControl x:Name="PanelHistory" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:ThreadRow}">
+                                                    <Button Style="{StaticResource RowButton}" Click="OnPanelThreadClick" Padding="8,6" Margin="-8,0" AutomationProperties.Name="{Binding AutomationName}">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding Line}" Foreground="{Binding LineBrush}" FontSize="11.5" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SecUsage" Style="{StaticResource SectionHead}" Content="Usage" IsChecked="False"
+                                                  AutomationProperties.Name="Usage section" />
+                                    <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecUsage, Converter={StaticResource Show}}">
+                                        <ItemsControl x:Name="PanelUsage" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:CounterTile}">
+                                                    <Border Background="{StaticResource Bg}" CornerRadius="10" Padding="14,10" Margin="0,0,0,8">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                                            <TextBlock Text="{Binding Total}" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Accent}" Margin="0,2,0,4" />
+                                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Line1}" />
+                                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Line2}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock x:Name="PanelUsageNote" Style="{StaticResource Dim}" FontSize="12" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="6,2,6,0"
+                                       Text="Memory, Library, Routines, Permissions and Voice &amp; alerts are not built yet; they come with later slices." />
+                            <TextBlock x:Name="DevicesLine" Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="6,8,6,0" />
                         </StackPanel>
-                    </Grid>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- ===== "To review": every pending approval across the team, answerable right here. An overlay, not a tab. ===== -->
+        <Grid x:Name="ReviewOverlay" Visibility="Collapsed" Background="#C00B0C0E">
+            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="16" Width="640" MaxHeight="620"
+                    VerticalAlignment="Center" HorizontalAlignment="Center" Padding="22,18">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnReviewClose" Padding="6" AutomationProperties.Name="Close review">
+                            <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
+                        </Button>
+                        <TextBlock x:Name="ReviewTitle" Text="To review" FontSize="20" FontWeight="SemiBold" />
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <StackPanel x:Name="ReviewEmpty" Visibility="Collapsed">
+                                <TextBlock Text="Nothing is waiting for you." FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,6"
+                                           Text="When the chief or a bot wants to do something that needs your yes, it shows up here and in the chat where it was asked. No answer in ten minutes means no. Past decisions are in Approvals History." />
+                            </StackPanel>
+                            <ItemsControl x:Name="ReviewList" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:ApprovalCard}">
+                                        <StackPanel Margin="0,0,0,6">
+                                            <DockPanel Margin="2,0,0,0">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Open chat" Click="OnReviewOpenChat" Foreground="{StaticResource Accent}"
+                                                        Padding="8,2" Visibility="{Binding CanOpenChat, Converter={StaticResource Show}}" />
+                                                <Image Source="{Binding Avatar}" Width="28" Height="28" Margin="0,0,10,0" />
+                                                <TextBlock Text="{Binding Who}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="14" Padding="16,12"
+                                                    Margin="0,6,0,8">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Countdown}" Foreground="{StaticResource Warn}" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Heading}" Style="{StaticResource Label}" />
+                                                    </DockPanel>
+                                                    <Border Background="{StaticResource Bg}" CornerRadius="9" Padding="12,10" Margin="0,10,0,10">
+                                                        <TextBox Style="{StaticResource Selectable}" Text="{Binding Action, Mode=OneWay}" FontFamily="Cascadia Mono, Consolas" />
+                                                    </Border>
+                                                    <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding Why, StringFormat='Why you are asked: {0}'}" />
+                                                    <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding BrainSays, StringFormat='The brain says (unverified): {0}'}" />
+                                                    <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="{Binding HowItRuns, StringFormat='How it would run: {0}'}" />
+                                                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ApprovalButtons}" Focusable="False" />
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- ===== "+ New": a bot or a task — the owner's choice at the click ===== -->
+        <Grid x:Name="NewOverlay" Visibility="Collapsed" Background="#C00B0C0E">
+            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="16" Width="560" MaxHeight="680"
+                    VerticalAlignment="Center" HorizontalAlignment="Center" Padding="22,18">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnNewClose" Padding="6" AutomationProperties.Name="Close new">
+                            <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
+                        </Button>
+                        <TextBlock x:Name="NewTitle" Text="New" FontSize="20" FontWeight="SemiBold" />
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <Grid>
+                            <!-- the choice -->
+                            <StackPanel x:Name="NewChoice">
+                                <Button Style="{StaticResource RowButton}" Background="{StaticResource Surface}" Padding="16,14" Margin="0,0,0,10" Click="OnNewBotChoice"
+                                        AutomationProperties.Name="New bot">
+                                    <DockPanel>
+                                        <Border Background="{StaticResource AccentDim}" CornerRadius="12" Width="44" Height="44" Margin="0,0,14,0">
+                                            <Viewbox Width="22" Height="22"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoBot}" Stroke="{StaticResource Accent}" /></Viewbox>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="New bot" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="A named specialist with its own role, avatar and personality." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                                <Button Style="{StaticResource RowButton}" Background="{StaticResource Surface}" Padding="16,14" Click="OnNewTaskChoice"
+                                        AutomationProperties.Name="New task">
+                                    <DockPanel>
+                                        <Border Background="{StaticResource AccentDim}" CornerRadius="12" Width="44" Height="44" Margin="0,0,14,0">
+                                            <Viewbox Width="22" Height="22"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTask}" Stroke="{StaticResource Accent}" /></Viewbox>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="New task" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="Hand a piece of work to one bot, or let the chief pick who fits." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- a new bot -->
+                            <StackPanel x:Name="NewBotForm" Visibility="Collapsed">
+                                <DockPanel>
+                                    <Image x:Name="NewBotPreview" Source="{x:Static local:Avatars.Chief}" Width="54" Height="54" Margin="0,0,14,0" />
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Label}" Text="NAME" />
+                                        <TextBox x:Name="NewBotName" MaxLength="32" Margin="0,4,0,0" Background="{StaticResource Bg}" TextChanged="OnNewBotChanged" AutomationProperties.Name="New bot name" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Label}" Text="ROLE — ITS ONE-LINE JOB" Margin="0,12,0,4" />
+                                <TextBox x:Name="NewBotRole" MaxLength="120" Background="{StaticResource Bg}" Tag="e.g. checks my drafts for typos" AutomationProperties.Name="New bot role" />
+                                <DockPanel Margin="0,12,0,0">
+                                    <StackPanel DockPanel.Dock="Left" Margin="0,0,14,0">
+                                        <TextBlock Style="{StaticResource Label}" Text="GLYPH" />
+                                        <TextBox x:Name="NewBotGlyph" MaxLength="4" Width="80" Margin="0,4,0,0" Background="{StaticResource Bg}" TextChanged="OnNewBotChanged"
+                                                 AutomationProperties.Name="New bot glyph" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Label}" Text="COLOUR" />
+                                        <ItemsControl x:Name="NewBotSwatches" Focusable="False" Margin="0,4,0,0">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:Swatch}">
+                                                    <Button Style="{StaticResource Ghost}" Padding="2" Margin="0,0,4,4" Click="OnNewSwatchClick" AutomationProperties.Name="{Binding AutomationName}">
+                                                        <Border Width="24" Height="24" CornerRadius="12" Background="{Binding Fill}" BorderBrush="{Binding Ring}" BorderThickness="2" />
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Label}" Text="GROUP — PICK ONE OR NAME A NEW ONE" Margin="0,12,0,4" />
+                                <TextBox x:Name="NewBotGroup" MaxLength="40" Background="{StaticResource Bg}" AutomationProperties.Name="New bot group" />
+                                <ItemsControl x:Name="NewBotGroups" Focusable="False" Margin="0,6,0,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding}" Click="OnNewGroupPick" Padding="9,3" Margin="0,0,6,6" FontSize="12.5" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Style="{StaticResource Label}" Text="SOUL — PERSONALITY, IN YOUR WORDS (OPTIONAL)" Margin="0,12,0,4" />
+                                <TextBox x:Name="NewBotSoul" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84" MaxHeight="160" MaxLength="2000" VerticalScrollBarVisibility="Auto"
+                                         VerticalContentAlignment="Top" Background="{StaticResource Bg}" AutomationProperties.Name="New bot soul" />
+                                <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,10,0,0"
+                                           Text="It starts chat-only on the chief's default brain. Its tools (Access) and brain (Model) are in its panel once it exists." />
+                                <TextBlock x:Name="NewBotError" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
+                                <Button x:Name="CreateBotButton" Style="{StaticResource Primary}" Content="Create bot" Click="OnCreateBot" IsEnabled="False" Margin="0,14,0,0"
+                                        HorizontalContentAlignment="Center" Padding="14,10" />
+                            </StackPanel>
+
+                            <!-- a new task -->
+                            <StackPanel x:Name="NewTaskForm" Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource Label}" Text="WHO SHOULD DO IT?" Margin="0,0,0,4" />
+                                <ItemsControl x:Name="NewTaskBots" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:Choice}">
+                                            <RadioButton Style="{StaticResource Radio}" GroupName="NewTaskBot" IsChecked="{Binding On, Mode=TwoWay}" AutomationProperties.Name="{Binding Title}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" />
+                                                    <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap"
+                                                               Visibility="{Binding HasDetail, Converter={StaticResource Show}}" />
+                                                </StackPanel>
+                                            </RadioButton>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Style="{StaticResource Label}" Text="THE TASK" Margin="0,12,0,4" />
+                                <TextBox x:Name="NewTaskText" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" MaxHeight="220" VerticalScrollBarVisibility="Auto"
+                                         VerticalContentAlignment="Top" Background="{StaticResource Bg}" Tag="What should be done?" TextChanged="OnNewTaskChanged"
+                                         AutomationProperties.Name="New task text" />
+                                <TextBlock x:Name="NewTaskError" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
+                                <Button x:Name="AssignTaskButton" Style="{StaticResource Primary}" Content="Assign task" Click="OnAssignTask" IsEnabled="False" Margin="0,14,0,0"
+                                        HorizontalContentAlignment="Center" Padding="14,10" />
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
                 </DockPanel>
             </Border>
         </Grid>

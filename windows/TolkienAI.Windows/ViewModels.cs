@@ -7,27 +7,53 @@ using TolkienAI.Client;
 
 namespace TolkienAI.Windows;
 
-/// <summary>Bot avatars: a colored vector mark drawn here, one color per bot. No image files.</summary>
+/// <summary>Bot avatars: a colour and a glyph from the service, drawn here. No image files.</summary>
 public static class Avatars
 {
-    /// <summary>The chief (TolkienAI itself): sage.</summary>
-    public static ImageSource Chief { get; } = Make(Color.FromRgb(0x6f, 0xb3, 0x9f));
+    private static readonly Dictionary<string, ImageSource> Cache = new();
+    private static readonly Typeface Face = new(new FontFamily("Segoe UI Variable Text, Segoe UI, Segoe UI Emoji"),
+        FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
-    /// <summary>A tinted disc with a three-point "spark" mark in the bot's color.</summary>
-    public static ImageSource Make(Color color)
+    /// <summary>The chief (TolkienAI itself): sage, with a T.</summary>
+    public static ImageSource Chief { get; } = For("#6fb39f", "T");
+
+    public static Color Parse(string? hex)
     {
+        var h = (hex ?? "").Trim().TrimStart('#');
+        return h.Length == 6 && int.TryParse(h, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v)
+            ? Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v)
+            : Color.FromRgb(0x6f, 0xb3, 0x9f);
+    }
+
+    /// <summary>A soft tinted tile, an open ring in the bot's colour, and its glyph in the middle.</summary>
+    public static ImageSource For(string? colorHex, string? glyph)
+    {
+        var key = $"{colorHex}|{glyph}";
+        if (Cache.TryGetValue(key, out var cached)) return cached;
+        var color = Parse(colorHex);
+        var ink = new SolidColorBrush(color);
         var group = new DrawingGroup();
-        var disc = Color.FromArgb(0x38, color.R, color.G, color.B);
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(disc), null, new EllipseGeometry(new Point(20, 20), 20, 20)));
-        var mark = Geometry.Parse("M20,8 L30.5,27.5 L20,22.5 L9.5,27.5 Z");
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(color), null, mark));
-        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1a)), null,
-            new EllipseGeometry(new Point(20, 19.2), 2.1, 2.1)));
+        group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 40, 40))));
+        var tile = new LinearGradientBrush(Color.FromArgb(0x58, color.R, color.G, color.B), Color.FromArgb(0x24, color.R, color.G, color.B), 45);
+        group.Children.Add(new GeometryDrawing(tile, null, new RectangleGeometry(new Rect(0, 0, 40, 40), 12, 12)));
+        // an open ring: most of a circle, as on the TolkienAI mark
+        var ring = Geometry.Parse("M32.2,14.6 A13.6,13.6 0 1 0 33.4,22.4");
+        group.Children.Add(new GeometryDrawing(null, new Pen(ink, 2.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, ring));
+        var text = string.IsNullOrWhiteSpace(glyph) ? "?" : glyph!.Trim();
+        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face,
+            text.Length > 1 && text.All(c => c < 0x2000) ? 12.5 : 16.5, ink, 1.0);
+        var mark = formatted.BuildGeometry(new Point(20 - formatted.WidthIncludingTrailingWhitespace / 2, 20 - formatted.Height / 2));
+        group.Children.Add(new GeometryDrawing(ink, null, mark));
         group.Freeze();
         var image = new DrawingImage(group);
         image.Freeze();
+        Cache[key] = image;
         return image;
     }
+
+    public static ImageSource For(Avatar? avatar, string fallbackName = "") =>
+        For(string.IsNullOrEmpty(avatar?.Color) ? "#6fb39f" : avatar!.Color,
+            string.IsNullOrEmpty(avatar?.Glyph) ? (fallbackName.Length > 0 ? fallbackName[..1].ToUpperInvariant() : "?") : avatar!.Glyph);
 }
 
 public abstract class Observable : INotifyPropertyChanged
@@ -45,8 +71,26 @@ public sealed class ChatMessage
     /// <summary>Small print under an agent bubble: notes, tools used, token counter.</summary>
     public string Meta { get; init; } = "";
     public bool HasMeta => Meta.Length > 0;
-    public DateTime At { get; init; } = DateTime.Now;
-    public string Time => At.ToString("h:mm tt", CultureInfo.CurrentCulture);
+    /// <summary>When it was said ("" if not known).</summary>
+    public string Time { get; init; } = "";
+    public bool HasTime => Time.Length > 0;
+    /// <summary>Who answered: the chief or a bot, drawn beside the bubble.</summary>
+    public ImageSource Avatar { get; init; } = Avatars.Chief;
+    /// <summary>A small tag above a report bubble ("report on Wren").</summary>
+    public string Tag { get; init; } = "";
+    public bool HasTag => Tag.Length > 0;
+    public bool IsError { get; init; }
+    public Brush BubbleBrush => (Brush)Application.Current.Resources[IsError ? "BadSurface" : "Surface"];
+}
+
+/// <summary>A bot at work on an open task: the three dots, its status and what it is doing now.</summary>
+public sealed class WorkingRow
+{
+    public ImageSource Avatar { get; init; } = Avatars.Chief;
+    public string Status { get; init; } = "";
+    public string Note { get; init; } = "";
+    public bool HasNote => Note.Length > 0;
+    public Brush StatusBrush => (Brush)Application.Current.Resources[Status.StartsWith("waiting", StringComparison.Ordinal) ? "Warn" : "TextDim"];
 }
 
 /// <summary>A local line in the thread that is not a message (for example "not sent").</summary>
@@ -68,8 +112,18 @@ public sealed class ApprovalCard : Observable
 
     public ApprovalCard(Approval approval) => _a = approval;
 
+    public ApprovalCard(Approval approval, string who) : this(approval) => Who = who;
+
     public string Id => _a.Id;
-    public string Heading => $"Approval needed · {_a.Kind} · {_a.Id}";
+    /// <summary>Who asked and for which task, where the chat it is shown in does not already say.</summary>
+    public string Who { get; } = "";
+    public bool HasWho => Who.Length > 0;
+    public ImageSource Avatar { get; init; } = Avatars.Chief;
+    /// <summary>The thread to jump to from "To review", if the request came from a bot's task.</summary>
+    public string Session => _a.Session ?? "";
+    public string BotId => _a.BotId;
+    public bool CanOpenChat => Session.StartsWith("crew-", StringComparison.Ordinal) && BotId.Length > 0;
+    public string Heading => $"{(IsPending ? "Approval needed" : "Approval")} · {_a.Kind} · {_a.Id}";
     /// <summary>The exact action, in full.</summary>
     public string Action => _a.Action;
     public string Why => string.IsNullOrWhiteSpace(_a.WhyAsked) ? "—" : _a.WhyAsked!;
@@ -198,13 +252,18 @@ public sealed class HistoryRow
         Note = a.DecisionNote ?? "";
     }
 
+    public HistoryRow(Approval a, string askedBy) : this(a)
+    {
+        if (askedBy.Length > 0) AskedVia = AskedVia == "—" ? askedBy : $"{askedBy} · {AskedVia}";
+    }
+
     public string Heading { get; }
     public string Action { get; }
     public string Decision { get; }
     public Brush DecisionBrush { get; }
     public string When { get; }
     public string DecidedBy { get; }
-    public string AskedVia { get; }
+    public string AskedVia { get; private set; }
     public string Why { get; }
     public string Note { get; }
     public bool HasNote => Note.Length > 0;
@@ -240,3 +299,137 @@ public sealed class CounterTile
     public string Line1 { get; init; } = "";
     public string Line2 { get; init; } = "";
 }
+
+// ---- The team ----
+
+/// <summary>A bot in the sidebar inbox: avatar, name, role tag, last-activity preview, thread count.</summary>
+public sealed class BotRow
+{
+    public BotRow(TeamCard card, bool selected)
+    {
+        Id = card.Id;
+        Name = card.Name;
+        RoleTag = card.RoleTag;
+        Preview = card.NeedsYou ? "waiting for your yes" : card.Status == "working" ? "working… " + card.Preview : card.Preview;
+        Threads = card.IsChief ? "" : card.ThreadCount.ToString(CultureInfo.InvariantCulture);
+        IsChief = card.IsChief;
+        NeedsYou = card.NeedsYou;
+        IsSelected = selected;
+        Avatar = Avatars.For(card.AvatarColor, card.AvatarGlyph);
+        Status = card.Status;
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+    public string RoleTag { get; }
+    public string Preview { get; }
+    /// <summary>The thread count, as text ("" for the chief, whose row opens its chat).</summary>
+    public string Threads { get; }
+    public bool HasThreads => Threads.Length > 0 && Threads != "0";
+    public bool IsChief { get; }
+    public bool NeedsYou { get; }
+    public bool IsSelected { get; }
+    public string Status { get; }
+    public ImageSource Avatar { get; }
+    public Brush PreviewBrush => (Brush)Application.Current.Resources[NeedsYou ? "Warn" : "TextDim"];
+    public Brush TagBrush => (Brush)Application.Current.Resources[IsChief ? "AccentHi" : "TextDim"];
+    public Brush TagBack => (Brush)Application.Current.Resources[IsChief ? "AccentDim" : "SurfaceHi"];
+    public Brush RowBrush => IsSelected ? (Brush)Application.Current.Resources["Surface"] : Brushes.Transparent;
+    public string AutomationName => "bot " + Name;
+}
+
+/// <summary>A group in the sidebar: the owner's name for it, and its bots.</summary>
+public sealed class GroupRow
+{
+    public string Title { get; init; } = "";
+    public List<BotRow> Bots { get; init; } = new();
+}
+
+/// <summary>One of a bot's threads on its page.</summary>
+public sealed class ThreadRow
+{
+    public ThreadRow(BotThread t)
+    {
+        Id = t.Id;
+        Title = t.Title;
+        Line = Team.ThreadLine(t);
+        Preview = t.Preview ?? "";
+        NeedsYou = t.Status == "waiting-review";
+    }
+
+    public string Id { get; }
+    public string Title { get; }
+    public string Line { get; }
+    public string Preview { get; }
+    public bool HasPreview => Preview.Length > 0;
+    public bool NeedsYou { get; }
+    public Brush LineBrush => (Brush)Application.Current.Resources[NeedsYou ? "Warn" : "TextFaint"];
+    public string AutomationName => "thread " + Title;
+}
+
+/// <summary>A bot card on the team map: avatar, name, role tag, model badge.</summary>
+public sealed class MapBot
+{
+    public MapBot(Bot bot)
+    {
+        Id = bot.Id;
+        Name = bot.Name;
+        Role = bot.Role.Length == 0 ? "no role yet" : bot.Role;
+        Model = (string.IsNullOrEmpty(bot.BrainEffective) ? "default brain" : bot.BrainEffective!)
+                + (bot.BrainKind == "abliterated" ? " · abliterated" : "");
+        Avatar = Avatars.For(bot.Avatar, bot.Name);
+        Status = Transcript.StatusWord(bot.Status);
+        NeedsYou = bot.Status == "waiting-review";
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+    public string Role { get; }
+    public string Model { get; }
+    public string Status { get; }
+    public bool NeedsYou { get; }
+    public ImageSource Avatar { get; }
+    public Brush Edge => (Brush)Application.Current.Resources[NeedsYou ? "Warn" : "Line"];
+    public string AutomationName => "map bot " + Name;
+}
+
+/// <summary>A department card on the team map.</summary>
+public sealed class DeptCard
+{
+    public string Title { get; init; } = "";
+    /// <summary>The group name to add a bot to ("" for the bots that have no group yet).</summary>
+    public string Group { get; init; } = "";
+    public bool CanAdd => Group.Length > 0;
+    public string Count { get; init; } = "";
+    public string Flow { get; init; } = "";
+    public List<MapBot> Bots { get; init; } = new();
+    public string AddName => "Add a bot to " + Title;
+}
+
+/// <summary>A choice in a list the owner picks from: a brain (one of), a tool (any of), a bot for a new task.</summary>
+public sealed class Choice : Observable
+{
+    private bool _on;
+    public string Name { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public bool HasDetail => Detail.Length > 0;
+    public bool On
+    {
+        get => _on;
+        set { if (_on == value) return; _on = value; Changed(); }
+    }
+}
+
+/// <summary>A colour swatch in the avatar picker.</summary>
+public sealed class Swatch
+{
+    public string Hex { get; init; } = "";
+    public bool Selected { get; init; }
+    public Brush Fill => new SolidColorBrush(Avatars.Parse(Hex));
+    public Brush Ring => Selected ? (Brush)Application.Current.Resources["Text"] : Brushes.Transparent;
+    public string AutomationName => "colour " + Hex;
+}
+
+/// <summary>A row of the @ hint above the composer.</summary>
+public sealed record HintRow(string Tag, string Label);

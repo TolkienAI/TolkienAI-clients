@@ -1,10 +1,19 @@
+using System.Net.Http;
 using TolkienAI.Client;
 using TolkienAI.Windows;
 
 // Self-test for CredentialTokenStore (advapi32 CredWriteW / CredReadW / CredDeleteW).
 //   SelfTest              round-trip on a throwaway credential "TolkienAI/selftest" (never the real pairing)
 //   SelfTest --check      read-only: is the real pairing ("TolkienAI/pairing") present? Prints no secret.
+//   SelfTest --ui …       the real window driven headless through the crew acceptance flows (UiTest.cs)
 // Exit code 0 = pass.
+
+if (args.Length == 4 && args[0] == "--ui")
+{
+    // The real window, offscreen: the crew acceptance flows by clicking its own buttons, against the scratch rig.
+    //   SelfTest --ui <rig url> <rig control url> <folder for PNGs>
+    return TolkienAI.Windows.SelfTest.UiTest.Run(args[1], args[2], args[3]);
+}
 
 if (args.Length == 2 && args[0] == "--health")
 {
