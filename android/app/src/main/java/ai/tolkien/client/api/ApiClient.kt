@@ -2,6 +2,9 @@ package ai.tolkien.client.api
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
@@ -19,14 +22,18 @@ class ApiException(
     val ownerAction: String = "", val needsConfirmation: Boolean = false, val warning: String = "",
 ) : Exception(message) {
     val isUnauthorized: Boolean get() = httpCode == 401 && code == "unauthorized"
+    val isNotFound: Boolean get() = httpCode == 404
 }
 
 /**
  * The one client for the served contract (tolkienai/docs/API-CONTRACT.md). Stateless: the token is
  * handed in per call by the caller, which reads it from TokenStore. The token is never logged and
  * never put in a URL. Pure JVM + platform HttpURLConnection, so it is unit-testable off-device.
+ *
+ * Open only for [setMethod]: a desktop JDK's HttpURLConnection refuses the PATCH verb (Android's
+ * accepts it), so the JVM tests override that one line. Nothing else is meant to be overridden.
  */
-class ApiClient(
+open class ApiClient(
     baseUrl: String,
     allowLoopback: Boolean = false,
     private val connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
@@ -72,15 +79,88 @@ class ApiClient(
             o.str("turn_id"), o.str("brain"), o.str("model"), o.str("text"), o.str("status"), o.str("note"),
             used, Bucket.from(counter?.obj("turn")), Bucket.from(counter?.obj("session")),
             o.obj("reminder")?.str("text") ?: "",
+            task = o.obj("task")?.let(CrewTask::from), bot = o.obj("bot")?.let(Bot::from),
         )
     }
 
     suspend fun history(token: String, sessionId: String, limit: Int = 100): List<HistoryMessage> {
         val q = "session_id=${enc(sessionId)}&limit=$limit"
         return call("GET", "/api/v1/chat/history?$q", token, null).objs("messages").map {
-            HistoryMessage(it.str("role") == "user", it.str("text"), it.str("at"), it.str("brain"))
+            HistoryMessage(it.str("role") == "user", it.str("text"), it.str("at"), it.str("brain"),
+                it.str("turn_id"), it.str("status"), it.str("kind"), it.str("task_id"), it.str("bot"))
         }
     }
+
+    // ---- The crew (section 7 of the served contract; service 0.5.0) ----
+
+    /**
+     * Every bot, the chief first, plus how many approvals are waiting. A service older than 0.5.0 has
+     * no such endpoint (404): the answer is then the chief alone, with [BotList.crewAvailable] false.
+     */
+    suspend fun bots(token: String): BotList = try {
+        val o = call("GET", "/api/v1/bots", token, null)
+        BotList(o.objs("bots").map(Bot::from), o.long("review_count").toInt())
+    } catch (e: ApiException) {
+        if (!e.isNotFound) throw e
+        BotList(listOf(Bot.chiefOnly()), 0, crewAvailable = false)
+    }
+
+    suspend fun bot(token: String, id: String): BotDetail {
+        val o = call("GET", "/api/v1/bots/${enc(id)}", token, null)
+        return BotDetail(Bot.from(o.obj("bot") ?: JsonObject(emptyMap())),
+            o.objs("tasks").map(CrewTask::from), o.objs("threads").map {
+                BotThread(it.str("id"), it.str("title"), it.str("created_at"), it.str("updated_at"),
+                    it.long("task_count").toInt(), it.str("status"), it.str("last_task_id"), it.str("preview"))
+            })
+    }
+
+    /** Create a bot. Only [BotFields.name] is required; the rest take the server's defaults. */
+    suspend fun createBot(token: String, fields: BotFields): Bot =
+        Bot.from(call("POST", "/api/v1/bots", token, botBody(fields)).obj("bot") ?: JsonObject(emptyMap()))
+
+    /** Change some of a bot's fields; only the non-null ones are sent. Returns the bot as it is now. */
+    suspend fun editBot(token: String, id: String, changes: BotFields): Bot =
+        Bot.from(call("PATCH", "/api/v1/bots/${enc(id)}", token, botBody(changes)).obj("bot") ?: JsonObject(emptyMap()))
+
+    private fun botBody(f: BotFields): JsonObject {
+        val body = linkedMapOf<String, JsonElement>()
+        f.name?.let { body["name"] = JsonPrimitive(it) }
+        f.role?.let { body["role"] = JsonPrimitive(it) }
+        if (f.avatarColor != null || f.avatarGlyph != null) {
+            val avatar = linkedMapOf<String, JsonElement>()
+            f.avatarColor?.let { avatar["color"] = JsonPrimitive(it) }
+            f.avatarGlyph?.let { avatar["glyph"] = JsonPrimitive(it) }
+            body["avatar"] = JsonObject(avatar)
+        }
+        f.personality?.let { body["personality"] = JsonPrimitive(it) }
+        f.brain?.let { body["brain"] = if (it.isEmpty()) JsonNull else JsonPrimitive(it) } // "" = the chief's default
+        f.tools?.let { body["tools"] = JsonArray(it.map(::JsonPrimitive)) }
+        f.group?.let { body["group"] = JsonPrimitive(it) }
+        return JsonObject(body)
+    }
+
+    /**
+     * Give a bot a task. [sessionId] is the conversation the chief's report is written into; [thread]
+     * continues one of that bot's threads. [delegate] (the chief only) lets the chief pick the bot by
+     * role match. The reply comes at once, before any brain is called.
+     */
+    suspend fun assignTask(
+        token: String, botId: String, text: String, sessionId: String? = null, thread: String? = null,
+        delegate: Boolean = false, confirmWarning: Boolean = false,
+    ): TaskAssigned {
+        val body = linkedMapOf<String, JsonElement>("text" to JsonPrimitive(text))
+        if (!sessionId.isNullOrEmpty()) body["session_id"] = JsonPrimitive(sessionId)
+        if (!thread.isNullOrEmpty()) body["thread"] = JsonPrimitive(thread)
+        if (delegate) body["delegate"] = JsonPrimitive(true)
+        if (confirmWarning) body["confirm_warning"] = JsonPrimitive(true)
+        val o = call("POST", "/api/v1/bots/${enc(botId)}/tasks", token, JsonObject(body))
+        return TaskAssigned(CrewTask.from(o.obj("task") ?: JsonObject(emptyMap())), o.str("chief"),
+            Bot.from(o.obj("bot") ?: JsonObject(emptyMap())))
+    }
+
+    /** Every pending approval across the whole crew: what the "To review" pill counts and opens. */
+    suspend fun review(token: String): List<ReviewItem> =
+        call("GET", "/api/v1/review", token, null).objs("review").map(ReviewItem::from)
 
     suspend fun approvals(token: String, includeClosed: Boolean = false): List<Approval> =
         call("GET", "/api/v1/approvals?include_closed=$includeClosed", token, null)
@@ -97,12 +177,15 @@ class ApiClient(
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
+    /** Android's HttpURLConnection takes every verb the contract uses, PATCH included. */
+    protected open fun setMethod(conn: HttpURLConnection, method: String) { conn.requestMethod = method }
+
     private suspend fun call(
         method: String, path: String, token: String?, body: JsonObject?, timeoutMs: Int = readTimeoutMs,
     ): JsonObject = withContext(Dispatchers.IO) {
         val conn = URL(base + path).openConnection() as HttpURLConnection
         try {
-            conn.requestMethod = method
+            setMethod(conn, method)
             conn.connectTimeout = connectTimeoutMs
             conn.readTimeout = timeoutMs
             conn.instanceFollowRedirects = false // a redirect could lead off the tailnet

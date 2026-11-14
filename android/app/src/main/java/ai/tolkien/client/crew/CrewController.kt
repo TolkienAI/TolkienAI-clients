@@ -1,0 +1,334 @@
+package ai.tolkien.client.crew
+
+import ai.tolkien.client.api.ApiClient
+import ai.tolkien.client.api.ApiException
+import ai.tolkien.client.api.Approval
+import ai.tolkien.client.api.Bot
+import ai.tolkien.client.api.BotDetail
+import ai.tolkien.client.api.BotFields
+import ai.tolkien.client.api.BrainStatus
+import ai.tolkien.client.api.ChatReply
+import ai.tolkien.client.api.Decision
+import ai.tolkien.client.api.HistoryMessage
+import ai.tolkien.client.api.ReviewItem
+import ai.tolkien.client.api.TaskAssigned
+
+/** Everything the team screens draw. Immutable: every change makes a new one. */
+data class CrewState(
+    val bots: List<Bot> = emptyList(),
+    val loaded: Boolean = false,
+    /** False when the service is older than 0.5.0 and has no crew: the chief is shown alone. */
+    val crewAvailable: Boolean = true,
+    /** Pending approvals across the whole team (the "To review" pill). */
+    val review: List<ReviewItem> = emptyList(),
+    val reviewCount: Int = 0,
+    /** Pending and past approvals, as last read: inline cards and Approvals History come from here. */
+    val approvals: List<Approval> = emptyList(),
+    val openBot: BotDetail? = null,
+    val openThreadId: String? = null,
+    val threadHistory: List<HistoryMessage> = emptyList(),
+    val chiefHistory: List<HistoryMessage> = emptyList(),
+    val chiefLocal: List<LocalLine> = emptyList(),
+    val footers: Map<String, String> = emptyMap(),
+    /** A turn with the chief is in flight (it can wait on an approval for up to ten minutes). */
+    val sending: Boolean = false,
+    /** The chief's tools and the configured brains, from /api/status: what Access and Model offer. */
+    val tools: List<String> = emptyList(),
+    val brains: List<BrainStatus> = emptyList(),
+    val defaultBrain: String = "",
+) {
+    val teamCards: List<TeamCard> get() = Team.cards(bots)
+    val departments: List<Department> get() = Departments.of(bots)
+    val chief: Bot? get() = bots.firstOrNull { it.isChief }
+    fun bot(id: String): Bot? = bots.firstOrNull { it.id == id }
+    /** Approvals History: past decisions only, newest first. */
+    val history: List<Approval> get() = approvals.filter { !it.pending }
+        .sortedWith(compareByDescending<Approval> { Times.epoch(it.decidedAt.ifBlank { it.createdAt }) }.thenByDescending { it.createdEpoch })
+}
+
+/** Something the owner must confirm before it is sent: the abliterated-brain warning. */
+class NeedsConfirmation(val warning: String) : Exception(warning)
+
+/**
+ * The team view's working parts: reads the crew from the service and carries out what the owner taps.
+ * Plain Kotlin, no Android — the view-model wraps it and mirrors [state] into Compose; the acceptance
+ * tests drive this same class against a real service. Calls throw [ApiException]; nothing is swallowed
+ * here except where a comment says why.
+ */
+class CrewController(
+    private val api: ApiClient,
+    private val token: () -> String,
+    /** The session this device talks with the chief in ("android-<node id>"). */
+    val chiefSession: String,
+    private val onChange: (CrewState) -> Unit = {},
+) {
+    var state = CrewState(); private set
+    private var seq = 0
+    private val awaited = mutableSetOf<String>()   // tasks handed over in the chief's chat whose report has not arrived
+    private var pendingOwnerKey: String? = null    // the owner's line of the turn in flight, until its turn id is known
+
+    private fun set(next: CrewState) { state = next; onChange(next) }
+    private fun key(prefix: String) = "$prefix-${seq++}"
+
+    // ---- reading ----
+
+    /** The poll: bots, what is waiting for review, and (when that changed) the approvals themselves. */
+    suspend fun refreshTeam(forceApprovals: Boolean = false) {
+        val list = api.bots(token())
+        val review = try { api.review(token()) } catch (e: ApiException) {
+            // Older service (no /review), or a device without the approvals capability: fall back to the plain list.
+            if (e.httpCode != 404 && e.httpCode != 403) throw e
+            try { api.approvals(token()).map { ReviewItem(it, it.botId, "", null, it.botId.isEmpty(), it.taskId, "", "") } }
+            catch (e2: ApiException) { if (e2.httpCode == 403) emptyList() else throw e2 }
+        }
+        val before = state.review.map { it.approval.id }.toSet()
+        val now = review.map { it.approval.id }.toSet()
+        var approvals = state.approvals
+        if (forceApprovals || !state.loaded || before != now) {
+            approvals = try { api.approvals(token(), includeClosed = true) } catch (e: ApiException) {
+                if (e.httpCode == 403) review.map { it.approval } else throw e
+            }
+        }
+        set(state.copy(bots = list.bots, crewAvailable = list.crewAvailable, review = review,
+            reviewCount = maxOf(list.reviewCount, review.size), approvals = approvals, loaded = true))
+        noteChiefApprovals()
+        if (awaited.isNotEmpty()) loadChiefHistory()
+    }
+
+    suspend fun refreshApprovals() = set(state.copy(approvals = api.approvals(token(), includeClosed = true)))
+
+    suspend fun refreshStatus() {
+        val s = api.status(token())
+        set(state.copy(tools = s.tools, brains = s.brains, defaultBrain = s.defaultBrain))
+    }
+
+    /** History is optional in spirit: a service without it answers 404 and the chat starts empty. */
+    suspend fun loadChiefHistory() {
+        val history = try { api.history(token(), chiefSession, 200) } catch (e: ApiException) {
+            if (e.isNotFound) emptyList() else throw e
+        }
+        history.filter { it.isCrewReport }.forEach { awaited.remove(it.taskId) }
+        set(state.copy(chiefHistory = history))
+    }
+
+    /** A pending approval asked in the chief's chat, before the history has its turn: give it a place in the thread. */
+    private fun noteChiefApprovals() {
+        val turns = state.chiefHistory.map { it.turnId }.toSet()
+        val known = state.chiefLocal.mapNotNull { (it.item as? ChatItem.Ask)?.approval?.id }.toSet()
+        val fresh = state.approvals.filter { it.session == chiefSession && it.turnId !in turns && it.id !in known && it.pending }
+        if (fresh.isEmpty()) return
+        set(state.copy(chiefLocal = state.chiefLocal + fresh.sortedBy { it.createdEpoch }.map {
+            LocalLine(ChatItem.Ask("a-${it.id}", it), state.chiefHistory.size, it.turnId)
+        }))
+    }
+
+    /** Tap a bot: its threads and tasks. */
+    suspend fun openBot(id: String) {
+        val detail = api.bot(token(), id)
+        set(state.copy(openBot = detail, openThreadId = null, threadHistory = emptyList()))
+    }
+
+    /** Tap a thread: the chat with that bot. */
+    suspend fun openThread(threadId: String) {
+        val history = try { api.history(token(), threadId, 200) } catch (e: ApiException) {
+            if (e.isNotFound || e.httpCode == 400) emptyList() else throw e
+        }
+        set(state.copy(openThreadId = threadId, threadHistory = history))
+    }
+
+    /** A new thread with the open bot: an empty chat until the first task is sent. */
+    fun startThread() = set(state.copy(openThreadId = NEW_THREAD, threadHistory = emptyList()))
+
+    fun closeThread() = set(state.copy(openThreadId = null, threadHistory = emptyList()))
+
+    fun closeBot() = set(state.copy(openBot = null, openThreadId = null, threadHistory = emptyList()))
+
+    /** The poll while a bot's page is open: its tasks grow `progress` while it works. */
+    suspend fun refreshOpenBot() {
+        val open = state.openBot ?: return
+        val detail = api.bot(token(), open.bot.id)
+        if (state.openBot?.bot?.id == detail.bot.id) set(state.copy(openBot = detail))
+    }
+
+    // ---- what is on screen ----
+
+    val chiefItems: List<ChatItem>
+        get() = Transcript.forChief(chiefSession, state.chiefHistory, state.approvals, state.chiefLocal,
+            state.bots.associate { it.id to it.name }, state.footers)
+
+    val threadItems: List<ChatItem>
+        get() {
+            val open = state.openBot ?: return emptyList()
+            val thread = state.openThreadId ?: return emptyList()
+            return Transcript.forThread(thread, open.bot.name, open.tasks, state.threadHistory, state.approvals)
+        }
+
+    /** Pending approvals of the chat on screen: pinned above the composer until answered. */
+    fun pinned(chief: Boolean): List<Approval> =
+        Transcript.pinned(if (chief) chiefSession else state.openThreadId ?: "", state.approvals)
+
+    // ---- sending ----
+
+    private fun addLocal(vararg items: ChatItem, turnId: String = "") = set(state.copy(
+        chiefLocal = state.chiefLocal + items.map { LocalLine(it, state.chiefHistory.size, turnId) }))
+
+    private fun now() = System.currentTimeMillis() / 1000.0
+
+    /**
+     * A message typed in the chief's chat. A leading @tag sends it to one bot (the chief hands it
+     * over), to every bot of a department, or to @everyone; anything else is a turn with the chief.
+     * Throws [NeedsConfirmation] when the brain is one the owner must confirm first: nothing was sent.
+     */
+    suspend fun sendToChief(typed: String, confirmWarning: Boolean = false) {
+        val text = typed.trim()
+        if (text.isEmpty() || state.sending) return
+        val addressed = Mentions.parse(text, state.bots)
+        when (val m = addressed.mention) {
+            is Mention.Unknown -> {
+                addLocal(ChatItem.Note(key("n"), "Not sent — ${m.tag} is not a bot or a department here. Try @everyone, or a name from the team list."))
+                return
+            }
+            is Mention.Group -> return fanOut(text, addressed.body, m.bots, "the ${m.name} department", confirmWarning)
+            is Mention.Everyone -> return fanOut(text, addressed.body, m.bots, "everyone", confirmWarning)
+            else -> Unit
+        }
+        if (addressed.body.isEmpty()) return
+        // One bot: the chief hands it over (the server recognises "@<bot id> …"). The chief: just the words.
+        val wire = when (val m = addressed.mention) {
+            is Mention.One -> "@${m.bot.id} ${addressed.body}"
+            is Mention.Chief -> addressed.body
+            else -> text
+        }
+        if (!confirmWarning || pendingOwnerKey == null) {
+            pendingOwnerKey = key("me")
+            addLocal(ChatItem.Message(pendingOwnerKey!!, true, text, now()))
+        }
+        set(state.copy(sending = true))
+        try {
+            val reply = api.chat(token(), chiefSession, wire, null, confirmWarning)
+            finishTurn(reply)
+        } catch (e: ApiException) {
+            if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })
+            pendingOwnerKey = null
+            addLocal(ChatItem.Note(key("n"), "Not answered — ${e.message}"))
+            throw e
+        } finally {
+            set(state.copy(sending = false))
+        }
+    }
+
+    private suspend fun finishTurn(reply: ChatReply) {
+        val tools = reply.toolsUsed.joinToString("\n") { "${it.tool.ifBlank { "tool" }} · ${it.status} · ${it.action}" }
+        val usage = if (reply.task != null) "handed to ${reply.bot?.name ?: reply.task.botName} · no brain called"
+        else "${reply.brain} · ${reply.turn.totalTokens} tok this turn · ${reply.session.totalTokens} in session"
+        val footer = listOf(reply.note, tools, reply.reminder, usage).filter { it.isNotBlank() }.joinToString("\n")
+        reply.task?.let { awaited += it.id }
+        // The owner's own line was added before the turn id was known: tie both lines to the turn now,
+        // so they give way to the server's record once the history carries it.
+        val mine = pendingOwnerKey
+        pendingOwnerKey = null
+        val tagged = state.chiefLocal.map { if (it.item.key == mine) it.copy(turnId = reply.turnId) else it }
+        set(state.copy(
+            chiefLocal = tagged + LocalLine(ChatItem.Message(key("r"), false, reply.text.ifBlank { "(no text)" }, now(),
+                footer = footer, speaker = "TolkienAI"), state.chiefHistory.size, reply.turnId),
+            footers = state.footers + (reply.turnId to footer)))
+        // The server's record now holds this turn (and any approval asked during it, in its place).
+        runCatching { refreshApprovals() }
+        runCatching { loadChiefHistory() }
+    }
+
+    /** The owner said no to the warning: say so in the thread. Nothing was sent. */
+    fun notSent(reason: String) {
+        pendingOwnerKey = null
+        addLocal(ChatItem.Note(key("n"), "Not sent — $reason"))
+    }
+
+    /** One task per bot, each a thread of its own; every report comes back to the chief's chat. */
+    private suspend fun fanOut(typed: String, body: String, bots: List<Bot>, whom: String, confirmWarning: Boolean) {
+        if (body.isEmpty()) return
+        if (bots.isEmpty()) {
+            addLocal(ChatItem.Note(key("n"), "Not sent — there are no bots in $whom yet. Make one with + New."))
+            return
+        }
+        addLocal(ChatItem.Message(key("me"), true, typed, now()))
+        val said = mutableListOf<String>()
+        for (bot in bots) {
+            try {
+                val sent = api.assignTask(token(), bot.id, body, sessionId = chiefSession, confirmWarning = confirmWarning)
+                awaited += sent.task.id
+                said += sent.chief
+            } catch (e: ApiException) {
+                said += if (e.needsConfirmation) "${bot.name}: not sent — its brain needs your confirmation; send it to ${bot.name} alone to see the warning."
+                else "${bot.name}: not sent — ${e.message}"
+            }
+        }
+        addLocal(ChatItem.Message(key("r"), false, said.joinToString("\n"), now(),
+            footer = "sent to $whom · ${bots.size} bot(s) · no brain called yet", speaker = "TolkienAI"))
+        runCatching { refreshTeam() }
+    }
+
+    /**
+     * A message typed in a bot's chat: a task for that bot, continuing the open thread (or starting
+     * one). Returns what the chief said. Throws [NeedsConfirmation] for an unconfirmed abliterated brain.
+     */
+    suspend fun sendToBot(typed: String, confirmWarning: Boolean = false): TaskAssigned? {
+        val text = typed.trim()
+        val open = state.openBot ?: return null
+        if (text.isEmpty()) return null
+        val thread = state.openThreadId?.takeIf { it != NEW_THREAD }
+        return assign(open.bot.id, text, thread = thread, confirmWarning = confirmWarning)
+    }
+
+    /** "+ New → task": for one bot, or ([botId] null) for whichever bot the chief picks by role match. */
+    suspend fun newTask(botId: String?, text: String, confirmWarning: Boolean = false): TaskAssigned =
+        assign(botId ?: "chief", text.trim(), delegate = botId == null, confirmWarning = confirmWarning)!!
+
+    private suspend fun assign(
+        botId: String, text: String, thread: String? = null, delegate: Boolean = false, confirmWarning: Boolean = false,
+    ): TaskAssigned? {
+        val sent = try {
+            api.assignTask(token(), botId, text, thread = thread, delegate = delegate, confirmWarning = confirmWarning)
+        } catch (e: ApiException) {
+            if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })
+            throw e
+        }
+        // Show the bot the task went to (the chief may have picked another), in the task's thread.
+        val detail = api.bot(token(), sent.task.bot)
+        set(state.copy(openBot = detail, openThreadId = sent.task.thread,
+            threadHistory = if (state.openThreadId == sent.task.thread) state.threadHistory else emptyList()))
+        runCatching { refreshTeam() }
+        return sent
+    }
+
+    // ---- bots ----
+
+    suspend fun createBot(fields: BotFields): Bot {
+        val bot = api.createBot(token(), fields)
+        refreshTeam()
+        return bot
+    }
+
+    suspend fun editBot(id: String, changes: BotFields): Bot {
+        val bot = api.editBot(token(), id, changes)
+        refreshTeam()
+        if (state.openBot?.bot?.id == id) refreshOpenBot()
+        return bot
+    }
+
+    // ---- approvals ----
+
+    /** The owner's tap. One yes is for one exact action, once; the server's record is read back after. */
+    suspend fun decide(id: String, approve: Boolean): Decision {
+        try {
+            return api.decide(token(), id, approve)
+        } finally {
+            runCatching { refreshTeam(forceApprovals = true) }
+            runCatching { refreshOpenBot() }
+        }
+    }
+
+    companion object {
+        /** The open thread's id while a new thread has no task yet. */
+        const val NEW_THREAD = "(new)"
+    }
+}

@@ -2,7 +2,7 @@ package ai.tolkien.client.api
 
 import kotlinx.serialization.json.JsonObject
 
-/** Shapes from the served contract (tolkienai/docs/API-CONTRACT.md, v0.4.0). Unknown fields ignored. */
+/** Shapes from the served contract (tolkienai/docs/API-CONTRACT.md, v0.5.0; section 7 is the crew). Unknown fields ignored. */
 
 data class PairResult(val nodeId: String, val token: String, val name: String, val capabilities: List<String>)
 
@@ -30,6 +30,8 @@ data class ServiceStatus(
     val brains: List<BrainStatus>, val commandPolicy: String, val approvalsPending: Int,
     val doors: Map<String, Boolean>, val pairedNodes: Int,
     val allTime: Bucket, val sinceReset: Bucket,
+    /** The chief's tools; a bot's tools are a subset of these. */
+    val tools: List<String> = emptyList(),
 ) {
     companion object {
         fun from(o: JsonObject): ServiceStatus {
@@ -50,6 +52,7 @@ data class ServiceStatus(
                 pairedNodes = o.long("paired_nodes").toInt(),
                 allTime = Bucket.from(usage?.obj("all_time")?.obj("total")),
                 sinceReset = Bucket.from(usage?.obj("since_reset")?.obj("total")),
+                tools = o.strList("tools"),
             )
         }
     }
@@ -61,9 +64,14 @@ data class Approval(
     val createdAt: String, val expiresAt: String, val expiresEpoch: Double,
     val session: String, val door: String, val brain: String,
     val decidedBy: String, val jobId: String,
+    val createdEpoch: Double = 0.0, val turnId: String = "", val decidedAt: String = "", val decisionNote: String = "",
+    /** The bot whose task asked, when a bot's task did (GET /approvals carries the id; /review the whole bot). */
+    val botId: String = "", val taskId: String = "",
 ) {
     val pending: Boolean get() = status == "pending"
     val isBuildMerge: Boolean get() = kind == "build_merge"
+    /** Approved in any of its later states: the yes was given. */
+    val wasApproved: Boolean get() = status == "approved" || status == "running" || status == "done"
 
     companion object {
         fun from(o: JsonObject) = Approval(
@@ -72,6 +80,9 @@ data class Approval(
             o.str("created_at"), o.str("expires_at"), o.dbl("expires_epoch"),
             o.str("session"), o.str("door"), o.str("brain"),
             o.str("decided_by"), o.str("job_id"),
+            o.dbl("created_epoch"), o.str("turn_id"), o.str("decided_at"), o.str("decision_note"),
+            botId = o.obj("bot")?.str("id") ?: o.str("bot"),
+            taskId = o.obj("task")?.str("id") ?: o.str("task_id"),
         )
     }
 }
@@ -85,8 +96,151 @@ data class ChatReply(
     val turnId: String, val brain: String, val model: String, val text: String, val status: String,
     val note: String, val toolsUsed: List<ToolUse>, val turn: Bucket, val session: Bucket,
     val reminder: String,
+    /** Set when the chief handed the message to a bot instead of answering (no brain was called). */
+    val task: CrewTask? = null, val bot: Bot? = null,
 )
 
-data class HistoryMessage(val fromOwner: Boolean, val text: String, val at: String, val brain: String)
+data class HistoryMessage(
+    val fromOwner: Boolean, val text: String, val at: String, val brain: String,
+    val turnId: String = "", val status: String = "",
+    /** "crew_report" marks the chief's report on a bot's finished task; then [taskId] and [bot] are set. */
+    val kind: String = "", val taskId: String = "", val bot: String = "",
+) {
+    val isCrewReport: Boolean get() = kind == "crew_report"
+}
 
 data class NodeInfo(val id: String, val name: String, val platform: String, val capabilities: List<String>)
+
+// ---- The crew (served contract, section 7; service 0.5.0) ----
+
+/** A colour and a glyph the app draws itself. There are no image files. */
+data class Avatar(val color: String, val glyph: String) {
+    companion object {
+        fun from(o: JsonObject?) = Avatar(o?.str("color") ?: "", o?.str("glyph") ?: "")
+    }
+}
+
+data class LastActivity(val at: String, val taskId: String, val status: String, val preview: String)
+
+data class TaskCounts(val queued: Int = 0, val running: Int = 0, val waitingReview: Int = 0, val done: Int = 0, val failed: Int = 0) {
+    val open: Int get() = queued + running + waitingReview
+    val total: Int get() = open + done + failed
+
+    companion object {
+        fun from(o: JsonObject?) = if (o == null) TaskCounts() else TaskCounts(
+            o.long("queued").toInt(), o.long("running").toInt(), o.long("waiting-review").toInt(),
+            o.long("done").toInt(), o.long("failed").toInt())
+    }
+}
+
+/** One bot card. The chief is always the first one: id "chief", [isChief] true. */
+data class Bot(
+    val id: String, val name: String, val role: String, val isChief: Boolean, val group: String,
+    val avatar: Avatar,
+    /** idle | queued | working | waiting-review */
+    val status: String,
+    /** The bot's own preference; null means the chief's default brain. */
+    val brain: String?, val brainEffective: String, val brainKind: String,
+    val tools: List<String>,
+    /** Only on the detail reply (GET /bots/{id}, create, edit); empty on list cards. */
+    val personality: String,
+    val lastActivity: LastActivity?, val threadCount: Int, val tasks: TaskCounts,
+    val usageSinceReset: Bucket, val usageAllTime: Bucket,
+    val createdAt: String, val updatedAt: String,
+) {
+    companion object {
+        fun from(o: JsonObject): Bot {
+            val last = o.obj("last_activity")
+            val usage = o.obj("usage")
+            return Bot(
+                id = o.str("id"), name = o.str("name"), role = o.str("role"), isChief = o.bool("is_chief"),
+                group = o.str("group"), avatar = Avatar.from(o.obj("avatar")), status = o.str("status", "idle"),
+                brain = o.str("brain").ifEmpty { null }, brainEffective = o.str("brain_effective"),
+                brainKind = o.str("brain_kind"), tools = o.strList("tools"), personality = o.str("personality"),
+                lastActivity = last?.let { LastActivity(it.str("at"), it.str("task_id"), it.str("status"), it.str("preview")) },
+                threadCount = o.long("thread_count").toInt(), tasks = TaskCounts.from(o.obj("tasks")),
+                usageSinceReset = Bucket.from(usage?.obj("since_reset")), usageAllTime = Bucket.from(usage?.obj("all_time")),
+                createdAt = o.str("created_at"), updatedAt = o.str("updated_at"),
+            )
+        }
+
+        /** What an app shows when the service is older than 0.5.0: the chief alone. */
+        fun chiefOnly() = Bot("chief", "TolkienAI", "the chief", true, "", Avatar("#6fb39f", "T"), "idle", null, "", "",
+            emptyList(), "", null, 0, TaskCounts(), Bucket(), Bucket(), "", "")
+    }
+}
+
+/** [crewAvailable] is false when the service has no /api/v1/bots (older than 0.5.0). */
+data class BotList(val bots: List<Bot>, val reviewCount: Int, val crewAvailable: Boolean = true)
+
+data class BotThread(
+    val id: String, val title: String, val createdAt: String, val updatedAt: String,
+    val taskCount: Int, val status: String, val lastTaskId: String, val preview: String,
+)
+
+data class TaskProgress(val at: String, val note: String)
+
+data class CrewTask(
+    val id: String,
+    /** queued | running | waiting-review | done | failed */
+    val status: String,
+    val bot: String, val botName: String, val title: String, val text: String,
+    val owner: String, val by: String, val how: String, val routing: String, val door: String,
+    val thread: String, val originSession: String,
+    val createdAt: String, val startedAt: String, val finishedAt: String, val updatedAt: String,
+    val approvalId: String, val progress: List<TaskProgress>,
+    val result: String, val error: String, val note: String,
+    val brain: String, val model: String, val toolsUsed: List<ToolUse>,
+    val totalTokens: Long, val estCostUsd: Double, val report: String,
+) {
+    val open: Boolean get() = status == "queued" || status == "running" || status == "waiting-review"
+
+    companion object {
+        fun from(o: JsonObject) = CrewTask(
+            o.str("id"), o.str("status"), o.str("bot"), o.str("bot_name"), o.str("title"), o.str("text"),
+            o.str("owner"), o.str("by"), o.str("how"), o.str("routing"), o.str("door"),
+            o.str("thread"), o.str("origin_session"),
+            o.str("created_at"), o.str("started_at"), o.str("finished_at"), o.str("updated_at"),
+            o.str("approval_id"), o.objs("progress").map { TaskProgress(it.str("at"), it.str("note")) },
+            o.str("result"), o.str("error"), o.str("note"), o.str("brain"), o.str("model"),
+            o.objs("tools_used").map { ToolUse(it.str("tool"), it.str("status"), it.str("action")) },
+            o.long("total_tokens"), o.dbl("est_cost_usd"), o.str("report"),
+        )
+    }
+}
+
+/** GET /api/v1/bots/{id}: the bot with its personality, its tasks (newest first) and its threads. */
+data class BotDetail(val bot: Bot, val tasks: List<CrewTask>, val threads: List<BotThread>)
+
+/** The reply to assigning a task: queued at once, before any brain is called. [chief] names the bot. */
+data class TaskAssigned(val task: CrewTask, val chief: String, val bot: Bot)
+
+/** One item of GET /api/v1/review: a pending approval, who asked, and for which task. */
+data class ReviewItem(
+    val approval: Approval, val botId: String, val botName: String, val botAvatar: Avatar?, val botIsChief: Boolean,
+    val taskId: String, val taskTitle: String, val taskStatus: String,
+) {
+    companion object {
+        fun from(o: JsonObject): ReviewItem {
+            val bot = o.obj("bot")
+            val task = o.obj("task")
+            return ReviewItem(
+                Approval.from(o), bot?.str("id") ?: "", bot?.str("name") ?: "",
+                bot?.obj("avatar")?.let(Avatar::from), bot?.bool("is_chief") ?: false,
+                task?.str("id") ?: "", task?.str("title") ?: "", task?.str("status") ?: "",
+            )
+        }
+    }
+}
+
+/**
+ * The fields of a bot the owner can set (POST /bots, PATCH /bots/{id}). A null field is left out of
+ * the request: on create the server picks its default, on edit the field is not changed.
+ * [brain] is special: "" means "the chief's default brain" and is sent as JSON null.
+ */
+data class BotFields(
+    val name: String? = null, val role: String? = null, val avatarColor: String? = null, val avatarGlyph: String? = null,
+    val personality: String? = null, val brain: String? = null, val tools: List<String>? = null, val group: String? = null,
+) {
+    val isEmpty: Boolean get() = this == BotFields()
+}

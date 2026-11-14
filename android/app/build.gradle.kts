@@ -12,8 +12,8 @@ android {
         applicationId = "ai.tolkien.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
     buildTypes {
         debug {
@@ -32,6 +32,12 @@ android {
             // Live test is opt-in; pass the environment through untouched.
             System.getenv("TOLKIENAI_LIVE_URL")?.let { v -> it.environment("TOLKIENAI_LIVE_URL", v) }
             System.getenv("TOLKIENAI_LIVE_CODE")?.let { v -> it.environment("TOLKIENAI_LIVE_CODE", v) }
+            // The crew acceptance tests run against the scratch rig (tools/crew_rig.py); also opt-in.
+            System.getenv("TOLKIENAI_RIG_URL")?.let { v -> it.environment("TOLKIENAI_RIG_URL", v) }
+            System.getenv("TOLKIENAI_RIG_CONTROL")?.let { v -> it.environment("TOLKIENAI_RIG_CONTROL", v) }
+            // A desktop JDK refuses the PATCH verb on HttpURLConnection (Android's accepts it); the tests
+            // set it by reflection, which needs java.net opened. Test JVM only — nothing ships with this.
+            it.jvmArgs("--add-opens", "java.base/java.net=ALL-UNNAMED")
         }
     }
     compileOptions {
