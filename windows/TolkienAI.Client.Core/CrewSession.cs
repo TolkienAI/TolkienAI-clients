@@ -51,6 +51,13 @@ public sealed class CrewSession
     /// <summary>A turn with the chief is in flight (it can wait on an approval for up to ten minutes).</summary>
     public bool Sending { get; private set; }
 
+    /// <summary>The owner's custom /commands (section 10.7), as last read.</summary>
+    public IReadOnlyList<CustomCommand> Commands { get; private set; } = Array.Empty<CustomCommand>();
+    /// <summary>Private (Q&amp;A-only) mode for the chief's chat on this device: each message goes alone, nothing is kept.</summary>
+    public bool PrivateMode { get; set; }
+    /// <summary>The brain the owner picked for the chief's chat; null = the service's default.</summary>
+    public string? ChiefBrain { get; set; }
+
     /// <summary>Raised after any change, so the window can redraw.</summary>
     public event Action? Changed;
 
@@ -105,6 +112,29 @@ public sealed class CrewSession
     {
         Approvals = await _api.ApprovalsAsync(_token(), includeClosed: true);
         NoteChiefApprovals();
+        Raise();
+    }
+
+    /// <summary>The custom /commands. A service without them (404) has none.</summary>
+    public async Task RefreshCommandsAsync()
+    {
+        try { Commands = await _api.CommandsAsync(_token()); }
+        catch (ApiException e) when (e.HttpCode == 404) { Commands = Array.Empty<CustomCommand>(); }
+        Raise();
+    }
+
+    public void SetCommands(IReadOnlyList<CustomCommand> commands)
+    {
+        Commands = commands;
+        Raise();
+    }
+
+    /// <summary>The conversation's running total as the service last counted it (from /api/status at start-up).</summary>
+    public void SetSessionTotal(Bucket total)
+    {
+        if (SessionTurns > 0) return; // a reply this run already said
+        SessionTokens = total.TotalTokens;
+        SessionTurnsKnown = total.Turns;
         Raise();
     }
 
@@ -216,8 +246,15 @@ public sealed class CrewSession
     /// </summary>
     public async Task SendToChiefAsync(string typed, bool confirmWarning = false)
     {
-        var text = (typed ?? "").Trim();
-        if (text.Length == 0 || Sending) return;
+        var shown = (typed ?? "").Trim();
+        if (shown.Length == 0 || Sending) return;
+        if (Expand(shown) is not { } text) return;
+        var ran = text == shown ? "" : $"ran /{SlashCommands.NameIn(shown)}";
+        if (PrivateMode)
+        {
+            await SendPrivateAsync(shown, text, ran, confirmWarning);
+            return;
+        }
         var to = Mentions.Parse(text, Bots);
         switch (to.Kind)
         {
@@ -225,10 +262,10 @@ public sealed class CrewSession
                 Note($"Not sent — {to.Name} is not a bot or a department here. Try @everyone, or a name from the team list.");
                 return;
             case MentionKind.Group:
-                await FanOutAsync(text, to.Body, to.Bots, $"the {to.Name} department", confirmWarning);
+                await FanOutAsync(shown, to.Body, to.Bots, $"the {to.Name} department", confirmWarning);
                 return;
             case MentionKind.Everyone:
-                await FanOutAsync(text, to.Body, to.Bots, "everyone", confirmWarning);
+                await FanOutAsync(shown, to.Body, to.Bots, "everyone", confirmWarning);
                 return;
         }
         if (to.Body.Length == 0) return;
@@ -242,14 +279,84 @@ public sealed class CrewSession
         if (!confirmWarning || _pendingOwnerKey is null)
         {
             _pendingOwnerKey = Key("me");
-            AddLocal(new ChatItem(ChatItemKind.Message, _pendingOwnerKey) { FromOwner = true, Text = text, At = Now() });
+            AddLocal(new ChatItem(ChatItemKind.Message, _pendingOwnerKey) { FromOwner = true, Text = shown, At = Now() });
         }
         Sending = true;
         Raise();
         try
         {
-            var reply = await _api.ChatAsync(_token(), ChiefSession, wire, null, confirmWarning);
-            await FinishTurnAsync(reply);
+            var reply = await _api.ChatAsync(_token(), ChiefSession, wire, ChiefBrain, confirmWarning);
+            await FinishTurnAsync(reply, ran);
+        }
+        catch (ApiException e) when (e.NeedsConfirmation)
+        {
+            throw new NeedsConfirmationException(string.IsNullOrEmpty(e.Warning) ? e.Message : e.Warning);
+        }
+        catch (ApiException e)
+        {
+            _pendingOwnerKey = null;
+            Note("Not answered — " + e.Message);
+            throw;
+        }
+        finally
+        {
+            Sending = false;
+            Raise();
+        }
+    }
+
+    /// <summary>
+    /// A typed message with any custom /command expanded. Null (and a note in the chat) when it names a
+    /// /command that does not exist — it is not sent, so a typo never reaches a brain as a stray slash.
+    /// TolkienAI's own words (/task …) go through untouched.
+    /// </summary>
+    private string? Expand(string typed)
+    {
+        if (SlashCommands.Match(typed, Commands) is { } hit) return hit.Text;
+        if (!RejectUnknownCommand(typed)) return SlashCommands.Literal(typed);
+        return null;
+    }
+
+    /// <summary>
+    /// A draft naming a /command that does not exist: say so in the chat and return true (nothing is sent, so the
+    /// window can keep the draft). "//…" and paths are not commands.
+    /// </summary>
+    public bool RejectUnknownCommand(string typed)
+    {
+        if (SlashCommands.Unknown(typed, Commands) is not { } name) return false;
+        var mine = Commands.Count == 0 ? "You have no custom commands yet — make one under Custom commands in a bot's panel."
+            : "Yours: " + string.Join(", ", Commands.Select(c => "/" + c.Name)) + ".";
+        Note($"Not sent — there is no /{name} command. {mine} To send text that starts with /, begin it with //.");
+        return true;
+    }
+
+    /// <summary>
+    /// Private mode: the message alone goes to the brain (no system prompt, history, notes or tools), no @tag hands it
+    /// to a bot, and the service keeps nothing of it. Both lines stay in this window only, marked private.
+    /// </summary>
+    private async Task SendPrivateAsync(string shown, string text, string ran, bool confirmWarning)
+    {
+        if (!confirmWarning || _pendingOwnerKey is null)
+        {
+            _pendingOwnerKey = Key("me");
+            AddLocal(new ChatItem(ChatItemKind.Message, _pendingOwnerKey) { FromOwner = true, Text = shown, At = Now(), Footer = "private" });
+        }
+        Sending = true;
+        Raise();
+        try
+        {
+            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true);
+            if (!reply.Private)
+            {
+                // A service older than private mode ignores the flag: say so plainly, and let the lines give way to
+                // the server's record (it was kept) instead of pretending it was private.
+                for (var i = 0; i < _chiefLocal.Count; i++)
+                    if (_chiefLocal[i].Item.Key == _pendingOwnerKey)
+                        _chiefLocal[i] = _chiefLocal[i] with { Item = _chiefLocal[i].Item with { Footer = "" } };
+                Note("Not private: this service is older than private mode, so that message went out as an ordinary turn — "
+                     + "with the chief's instructions and the conversation — and it was kept. Restart the service on the new version to use private mode.");
+            }
+            await FinishTurnAsync(reply, ran);
         }
         catch (ApiException e) when (e.NeedsConfirmation)
         {
@@ -270,9 +377,11 @@ public sealed class CrewSession
 
     private static string Now() => DateTimeOffset.Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
 
-    private async Task FinishTurnAsync(ChatReply reply)
+    private async Task FinishTurnAsync(ChatReply reply, string ran = "")
     {
         var lines = new List<string>();
+        if (reply.Private) lines.Add("private — this exchange was not kept; the brain saw this message alone");
+        if (ran.Length > 0) lines.Add(ran);
         if (!string.IsNullOrEmpty(reply.Status) && reply.Status != "complete") lines.Add("status: " + reply.Status);
         if (!string.IsNullOrEmpty(reply.Note)) lines.Add(reply.Note!);
         foreach (var tool in reply.ToolsUsed) lines.Add($"{(tool.Tool.Length == 0 ? "tool" : tool.Tool)} · {tool.Status} · {tool.Action}");
@@ -285,6 +394,7 @@ public sealed class CrewSession
         var footer = string.Join("\n", lines);
         if (reply.Task is not null) _awaited.Add(reply.Task.Id);
         SessionTokens = reply.Counter.Session.TotalTokens;
+        LastTurnTokens = reply.Counter.Turn.TotalTokens;
         SessionTurns++;
         // The owner's own line was added before the turn id was known: tie both lines to the turn now,
         // so they give way to the server's record once the history carries it.
@@ -292,10 +402,14 @@ public sealed class CrewSession
         _pendingOwnerKey = null;
         for (var i = 0; i < _chiefLocal.Count; i++)
             if (_chiefLocal[i].Item.Key == mine) _chiefLocal[i] = _chiefLocal[i] with { TurnId = reply.TurnId };
+        // A private turn is never in the server's history, so its lines carry no turn id and stay here.
         _chiefLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Message, Key("r"))
         {
             Text = string.IsNullOrEmpty(reply.Text) ? "(no text)" : reply.Text, At = Now(), Footer = footer, Speaker = "TolkienAI",
-        }, ChiefHistory.Count, reply.TurnId));
+        }, ChiefHistory.Count, reply.Private ? "" : reply.TurnId));
+        if (reply.Private)
+            for (var i = 0; i < _chiefLocal.Count; i++)
+                if (_chiefLocal[i].Item.Key == mine) _chiefLocal[i] = _chiefLocal[i] with { TurnId = "" };
         _footers[reply.TurnId] = footer;
         // The server's record now holds this turn (and any approval asked during it, in its place).
         try { await RefreshApprovalsAsync(); } catch (ApiException) { }
@@ -304,7 +418,11 @@ public sealed class CrewSession
 
     /// <summary>Tokens and turns of the chief's conversation, as the last reply reported them.</summary>
     public long SessionTokens { get; private set; }
+    /// <summary>Replies seen in this run of the app.</summary>
     public int SessionTurns { get; private set; }
+    /// <summary>Turns the service had counted for this conversation when the app started.</summary>
+    public long SessionTurnsKnown { get; private set; }
+    public long LastTurnTokens { get; private set; }
 
     /// <summary>One task per bot, each a thread of its own; every report comes back to the chief's chat.</summary>
     private async Task FanOutAsync(string typed, string body, IReadOnlyList<Bot> bots, string whom, bool confirmWarning)
@@ -346,8 +464,13 @@ public sealed class CrewSession
     /// </summary>
     public Task<TaskAssigned?> SendToBotAsync(string typed, bool confirmWarning = false)
     {
-        var text = (typed ?? "").Trim();
-        if (OpenBot is not { } open || text.Length == 0) return Task.FromResult<TaskAssigned?>(null);
+        var shown = (typed ?? "").Trim();
+        if (OpenBot is not { } open || shown.Length == 0) return Task.FromResult<TaskAssigned?>(null);
+        if (SlashCommands.Unknown(shown, Commands) is { } name)
+            throw new ApiException(0, "not_sent", $"There is no /{name} command, so nothing was sent. "
+                + (Commands.Count == 0 ? "Make one under Custom commands in a bot's panel." : "Yours: " + string.Join(", ", Commands.Select(c => "/" + c.Name)) + ".")
+                + " To send text that starts with /, begin it with //.");
+        var text = SlashCommands.Match(shown, Commands)?.Text ?? SlashCommands.Literal(shown);
         var thread = OpenThreadId == NewThread ? null : OpenThreadId;
         return AssignAsync(open.Bot.Id, text, thread, false, confirmWarning)!;
     }

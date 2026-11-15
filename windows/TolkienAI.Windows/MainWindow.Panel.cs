@@ -8,10 +8,9 @@ using TolkienAI.Client;
 
 namespace TolkienAI.Windows;
 
-// The right-hand side: the bot detail panel (collapsible sections: Overview, Identity, Soul, Skills,
-// Model, Access, History, Usage), the "more" menu on the chat header, and find. What the panel shows
-// is read from the service; what it saves goes through PATCH /api/v1/bots/{id}.
-// Memory, Library, Routines, Permissions and Voice & alerts are later slices and are not here.
+// The right-hand side: the bot detail panel — Overview, then the settings sections (their forms are in
+// MainWindow.Settings.cs) — the "more" menu on the chat header, and find. What the panel shows is read
+// from the service; what it saves goes through PATCH and PUT /api/v1/bots/{id} and the section 10 calls.
 public partial class MainWindow
 {
     private ServiceStatus? _lastStatus;
@@ -33,7 +32,8 @@ public partial class MainWindow
             }
             else if (e.Key == Key.Escape)
             {
-                if (FindBar.Visibility == Visibility.Visible) { e.Handled = true; CloseFind(); }
+                if (ViewerOverlay.Visibility == Visibility.Visible) { e.Handled = true; ViewerOverlay.Visibility = Visibility.Collapsed; }
+                else if (FindBar.Visibility == Visibility.Visible) { e.Handled = true; CloseFind(); }
                 else if (NewOverlay.Visibility == Visibility.Visible) { e.Handled = true; NewOverlay.Visibility = Visibility.Collapsed; }
                 else if (ReviewOverlay.Visibility == Visibility.Visible) { e.Handled = true; OnReviewClose(this, e); }
             }
@@ -64,11 +64,12 @@ public partial class MainWindow
         catch (Exception ex) { ShowError(ex); return; }
         DetailPanel.Visibility = Visibility.Visible;
         BrainChipBox.Visibility = Visibility.Collapsed; // make room for the title
-        RenderPanel(refill: true);
+        RenderPanel(refill: true);                      // a bot the panel was not showing: its files load too
     }
 
     private void OnClosePanel(object sender, RoutedEventArgs e)
     {
+        _panelBotId = "";                               // opening it again reads everything afresh
         DetailPanel.Visibility = Visibility.Collapsed;
         BrainChipBox.Visibility = _view == View.Chief ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -90,19 +91,20 @@ public partial class MainWindow
     {
         if (_crew?.OpenBot is not { } detail || PanelOverview is null) return;
         var bot = detail.Bot;
-        if (bot.Id != _panelBotId) refill = true;
+        var switched = bot.Id != _panelBotId;          // another bot (or the panel just opened): its own files, freshly read
+        if (switched) refill = true;
         _panelBotId = bot.Id;
         var chief = bot.IsChief;
 
-        PanelAvatar.Source = Avatars.For(bot.Avatar, bot.Name);
+        PanelAvatar.Source = AvatarsFor.Bot(bot);
         PanelTitle.Text = bot.Name;
-        PanelSubtitle.Text = chief ? "the chief" : bot.Role.Length == 0 ? "no role yet" : bot.Role;
+        PanelSubtitle.Text = chief ? "the chief" : bot.Role.Length == 0 ? "no blurb yet" : bot.Role;
 
         // Overview
         var facts = new List<Fact>
         {
             new("Status", Transcript.StatusWord(bot.Status)),
-            new("Role", chief ? "talks with you, hands out the work, reports back" : bot.Role.Length == 0 ? "—" : bot.Role),
+            new("Blurb", chief ? "talks with you, hands out the work, reports back" : bot.Role.Length == 0 ? "—" : bot.Role),
             new("Group", bot.Group.Length > 0 ? bot.Group : chief ? Departments.Headquarters : "none yet"),
             new("Brain", (string.IsNullOrEmpty(bot.BrainEffective) ? "—" : bot.BrainEffective!) + (bot.Brain is null ? " (the chief's default)" : "")),
             new("Tools", bot.Tools.Count == 0 ? "chat-only" : $"{bot.Tools.Count} allowed"),
@@ -115,226 +117,26 @@ public partial class MainWindow
 
         // History: this bot's chats and tasks
         PanelHistory.ItemsSource = detail.Threads.Take(30).Select(t => new ThreadRow(t)).ToList();
-        PanelHistoryLine.Text = detail.Threads.Count == 0 ? "No chats or tasks yet."
+        PanelHistoryLine.Text = detail.Threads.Count == 0 ? (chief ? "Tasks the chief worked on itself show here." : "No tasks yet.")
             : $"{detail.Tasks.Count} task(s) in the last 100: {detail.Tasks.Count(t => t.Status == "done")} done, "
               + $"{detail.Tasks.Count(t => t.Status == "failed")} failed, {detail.Tasks.Count(t => t.IsOpen)} open. Click a thread to open it.";
 
         // Usage: the bot's own bucket in the token counter
         PanelUsage.ItemsSource = new[] { Tile("Since reset", bot.Usage.SinceReset), Tile("All time", bot.Usage.AllTime) };
-        PanelUsageNote.Text = chief ? "The chief's bucket is everything no bot spent."
-            : "Cost is only meaningful on metered brains; subscription and free-tier brains read $0.";
+        PanelUsageNote.Text = (chief ? "The chief's bucket is everything no bot spent. " : "")
+            + "Cost is only meaningful on metered brains; subscription and free-tier brains read $0.";
 
         DevicesLine.Text = chief && _lastStatus is { } st
             ? $"{st.PairedNodes} device(s) are paired with the chief, this PC included. Pair or remove devices on the server; this PC is under Status."
             : "";
 
         if (!refill) return;
-        _filling = true;
-        try
+        FillSettings(detail);
+        if (switched)
         {
-            // Identity
-            PanelName.Text = bot.Name;
-            PanelRole.Text = bot.Role;
-            PanelGlyph.Text = bot.Avatar.Glyph;
-            PanelGroup.Text = bot.Group;
-            _panelColor = bot.Avatar.Color;
-            PanelNameRole.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
-            PanelChiefIdentity.Visibility = chief ? Visibility.Visible : Visibility.Collapsed;
-            PanelGroups.ItemsSource = Departments.GroupNames(_crew.Bots);
-            SavedIdentity.Visibility = Visibility.Collapsed;
-
-            // Soul
-            PanelSoul.Text = bot.Personality ?? "";
-            PanelSoulForm.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
-            PanelChiefSoul.Visibility = chief ? Visibility.Visible : Visibility.Collapsed;
-            SavedSoul.Visibility = Visibility.Collapsed;
-
-            // Model: the bot's preferred brain, or the chief's default
-            var status = _lastStatus;
-            if (chief)
-            {
-                PanelBrains.ItemsSource = null;
-                PanelModelNote.Text = $"The chief runs on the default brain ({(string.IsNullOrEmpty(bot.BrainEffective) ? status?.DefaultBrain ?? "—" : bot.BrainEffective)}). "
-                                      + "Change it in the service's settings; every bot set to \"the chief's default\" follows.";
-            }
-            else
-            {
-                var brains = new List<Choice>
-                {
-                    new() { Name = "", Title = "The chief's default" + (string.IsNullOrEmpty(status?.DefaultBrain) ? "" : $" ({status!.DefaultBrain})"), On = bot.Brain is null },
-                };
-                foreach (var (name, b) in status?.Brains ?? new Dictionary<string, BrainStatus>())
-                    brains.Add(new Choice
-                    {
-                        Name = name, Title = name, On = bot.Brain == name,
-                        Detail = string.Join(" · ", new[] { b.Label, b.Model, b.Kind == "standard" ? "" : b.Kind, b.State == "ready" ? "" : b.State }.Where(x => !string.IsNullOrEmpty(x))),
-                    });
-                PanelBrains.ItemsSource = brains;
-                PanelModelNote.Text = status is null ? "The list of brains has not been read yet." : "Which brain this bot's tasks run on.";
-            }
-            PanelModelSave.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
-            SavedModel.Visibility = Visibility.Collapsed;
-
-            // Access: which of the chief's tools this bot may use
-            var all = status?.Tools.Select(ToolName).Where(n => n.Length > 0).ToList() ?? new List<string>();
-            if (all.Count == 0) all = bot.Tools.ToList();
-            if (chief)
-            {
-                PanelTools.ItemsSource = null;
-                ToolChips.ItemsSource = all;
-                ToolsLine.Text = "The chief has every tool; each bot's tools are cut from these. Every use still goes through the command policy and your approvals.";
-                PolicyLine.Text = status is null ? "" : $"Command policy {status.Policy.CommandPolicy} · command execution {(status.Policy.CommandExecutionEnabled ? "on" : "off")}. "
-                    + $"{status.Policy.AllowlistedForms} exact command form(s) run without asking; everything else asks you first, in the chat.";
-            }
-            else
-            {
-                ToolChips.ItemsSource = null;
-                PanelTools.ItemsSource = all.Select(t => new Choice { Name = t, On = bot.Tools.Contains(t) }).ToList();
-                ToolsLine.Text = "Tick the tools this bot may use. None ticked is chat-only, the default.";
-                PolicyLine.Text = "A tool here never loosens its leash: the allowlist, your approvals and the file jail still apply.";
-            }
-            PanelAccessSave.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
-            SavedAccess.Visibility = Visibility.Collapsed;
+            ClearPanelData();
+            _ = LoadPanelDataAsync(bot.Id);
         }
-        finally { _filling = false; }
-        RenderIdentity();
-        OnSoulChanged(this, null!);
-        OnBrainPicked(this, null!);
-        OnToolTicked(this, null!);
-    }
-
-    private Bot? PanelBot => _crew?.OpenBot?.Bot;
-
-    // -- Identity --
-
-    private BotFields IdentityChanges(Bot bot)
-    {
-        var name = PanelName.Text.Trim();
-        var role = PanelRole.Text.Trim();
-        var glyph = PanelGlyph.Text.Trim();
-        var group = PanelGroup.Text.Trim();
-        return new BotFields(
-            Name: !bot.IsChief && name.Length > 0 && name != bot.Name ? name : null,
-            Role: !bot.IsChief && role != bot.Role ? role : null,
-            AvatarGlyph: glyph.Length > 0 && glyph != bot.Avatar.Glyph ? glyph : null,
-            AvatarColor: !string.Equals(_panelColor, bot.Avatar.Color, StringComparison.OrdinalIgnoreCase) ? _panelColor : null,
-            Group: group != bot.Group ? group : null);
-    }
-
-    private void RenderIdentity()
-    {
-        if (PanelBot is not { } bot || PanelSwatches is null || SaveIdentity is null) return;
-        PanelSwatches.ItemsSource = Departments.AvatarPalette
-            .Select(hex => new Swatch { Hex = hex, Selected = string.Equals(hex, _panelColor, StringComparison.OrdinalIgnoreCase) }).ToList();
-        var glyph = PanelGlyph.Text.Trim();
-        PanelAvatarPreview.Source = Avatars.For(_panelColor, glyph.Length > 0 ? glyph : bot.Avatar.Glyph);
-        SaveIdentity.IsEnabled = !IdentityChanges(bot).IsEmpty && !_working;
-    }
-
-    private void OnIdentityChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_filling) return;
-        if (SavedIdentity is not null) SavedIdentity.Visibility = Visibility.Collapsed;
-        RenderIdentity();
-    }
-
-    private void OnSwatchClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { DataContext: Swatch swatch }) return;
-        _panelColor = swatch.Hex;
-        SavedIdentity.Visibility = Visibility.Collapsed;
-        RenderIdentity();
-    }
-
-    private void OnPanelGroupPick(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: string group }) PanelGroup.Text = group;
-    }
-
-    private async void OnSaveIdentity(object sender, RoutedEventArgs e)
-    {
-        if (PanelBot is { } bot) await SaveAsync(bot.Id, IdentityChanges(bot), SavedIdentity);
-    }
-
-    // -- Soul --
-
-    private void OnSoulChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_filling || PanelBot is not { } bot || SaveSoul is null) return;
-        PanelSoulCount.Text = $"{PanelSoul.Text.Length:N0} / 2,000 · added to {bot.Name}'s prompt on every task.";
-        SaveSoul.IsEnabled = PanelSoul.Text.Trim() != (bot.Personality ?? "").Trim() && !_working;
-        if (e is not null) SavedSoul.Visibility = Visibility.Collapsed;
-    }
-
-    private async void OnSaveSoul(object sender, RoutedEventArgs e)
-    {
-        if (PanelBot is { } bot) await SaveAsync(bot.Id, new BotFields(Personality: PanelSoul.Text.Trim()), SavedSoul);
-    }
-
-    // -- Model --
-
-    private string PickedBrain => (PanelBrains.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On)?.Name ?? "";
-
-    private void OnBrainPicked(object sender, RoutedEventArgs e)
-    {
-        if (_filling || PanelBot is not { } bot || SaveModel is null || PanelBrains.ItemsSource is null) return;
-        var picked = PickedBrain;
-        SaveModel.IsEnabled = picked != (bot.Brain ?? "") && !_working;
-        var abliterated = picked.Length > 0 && _lastStatus?.Brains.TryGetValue(picked, out var b) == true && b.Kind == "abliterated";
-        PanelBrainWarning.Text = abliterated
-            ? $"An abliterated brain: every task for {bot.Name} will show the warning and ask you to confirm first. Short jobs only."
-            : "";
-        PanelBrainWarning.Visibility = abliterated ? Visibility.Visible : Visibility.Collapsed;
-        if (e is not null) SavedModel.Visibility = Visibility.Collapsed;
-    }
-
-    private async void OnSaveModel(object sender, RoutedEventArgs e)
-    {
-        if (PanelBot is { } bot) await SaveAsync(bot.Id, new BotFields(Brain: PickedBrain), SavedModel);
-    }
-
-    // -- Access --
-
-    private List<string> TickedTools => (PanelTools.ItemsSource as IEnumerable<Choice>)?.Where(c => c.On).Select(c => c.Name).ToList() ?? new List<string>();
-
-    private void OnToolTicked(object sender, RoutedEventArgs e)
-    {
-        if (_filling || PanelBot is not { } bot || SaveAccess is null || PanelTools.ItemsSource is null) return;
-        SaveAccess.IsEnabled = !TickedTools.ToHashSet().SetEquals(bot.Tools) && !_working;
-        if (e is not null) SavedAccess.Visibility = Visibility.Collapsed;
-    }
-
-    private async void OnSaveAccess(object sender, RoutedEventArgs e)
-    {
-        if (PanelBot is { } bot) await SaveAsync(bot.Id, new BotFields(Tools: TickedTools), SavedAccess);
-    }
-
-    /// <summary>One section's Save: send only what changed, then refill the forms from the server's answer.</summary>
-    private async Task SaveAsync(string botId, BotFields changes, TextBlock saved)
-    {
-        if (_crew is null || _working || changes.IsEmpty) return;
-        _working = true;
-        ClearError();
-        try
-        {
-            await _crew.EditBotAsync(botId, changes);
-            _working = false;
-            RenderPanel(refill: true);
-            saved.Visibility = Visibility.Visible;
-        }
-        catch (Exception ex) { ShowError(ex); } // the server's own words: a name taken, a glyph too long, an unknown brain
-        finally
-        {
-            _working = false;
-            RenderIdentity();
-        }
-    }
-
-    // -- History --
-
-    private async void OnPanelThreadClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: ThreadRow row } && PanelBot is { } bot) await OpenThreadAsync(row.Id, bot.Id);
     }
 
     // ----- the "more" menu -----

@@ -380,39 +380,175 @@ public static class UiTest
             await UntilAsync("Wren's page", () => El<TextBlock>("ThreadsTitle").Text == "Wren" && El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
             await ClickAsync("Bot panel (threads)");
             await UntilAsync("the panel opens", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
-            var sections = Named<ToggleButton>(" section", startsWith: false).Count == 0
-                ? Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList()
-                : new List<string>();
-            Check("the panel has the eight sections of this slice", sections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Skills section",
-                "Model section", "Access section", "History section", "Usage section" }), string.Join(", ", sections));
+            var sections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
+            Check("the panel has every settings section", sections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Skills section",
+                "Memory section", "Library section", "Routines section", "Access section", "Model section", "Permissions section", "Voice section",
+                "History section", "Usage section", "Commands section" }), string.Join(", ", sections));
             Check("Overview reads from the service", Texts(El<ItemsControl>("PanelOverview")).Contains("drafts blog posts") && Texts(El<ItemsControl>("PanelOverview")).Contains("chat-only"));
             await ShotAsync("14-panel-overview");
-            foreach (var s in new[] { "Overview", "Soul", "Model", "Access" }) El<ToggleButton>("Sec" + s).IsChecked = s != "Overview";
+            foreach (var s in new[] { "Overview", "Soul", "Model", "Permissions" }) El<ToggleButton>("Sec" + s).IsChecked = s != "Overview";
             await SettleAsync();
             Check("Soul holds the persona the owner wrote", El<TextBox>("PanelSoul").Text == "Dry wit. Short sentences.");
-            Check("Model offers the chief's default and the configured brains", Named<RadioButton>("The chief's default", startsWith: true).Count == 1 && Named<RadioButton>("gemini").Count == 1);
-            Check("Access lists the chief's tools, none ticked (chat-only)", Named<CheckBox>("run_command").Count == 1 && Named<CheckBox>("run_command")[0].IsChecked == false);
+            Check("Model offers the chief's default and the configured brains", Named<RadioButton>("The chief's default", startsWith: true).Count == 1 && Named<RadioButton>("gemini", startsWith: true).Count == 1);
+            Check("…and shows Radium as unavailable, with what is missing", Named<RadioButton>("radium", startsWith: true).Any(r => !r.IsEnabled) && OnScreen("RADIUM_API_KEY"));
+            Check("Permissions lists the chief's tools, none on (chat-only)", Named<CheckBox>("run_command").Count == 1 && Named<CheckBox>("run_command")[0].IsChecked == false);
             await TypeAsync("PanelSoul", "Dry wit. Short sentences. Never uses exclamation marks.");
             Check("Save lights up once something changed", El<Button>("SaveSoul").IsEnabled);
-            await ShotAsync("15-panel-soul-model-access");
+            await ShotAsync("15-panel-soul-model-permissions");
             await ClickAsync("Save soul");
             await UntilAsync("the save lands", () => El<TextBlock>("SavedSoul").Visibility == Visibility.Visible);
             var stored = (await ControlAsync("/state")).GetProperty("bots").EnumerateArray().First(b => b.GetProperty("id").GetString() == "wren");
-            Check("the Soul edit reached the service (PATCH)", stored.GetProperty("personality").GetString() == "Dry wit. Short sentences. Never uses exclamation marks.");
+            Check("the Soul edit reached the service", stored.GetProperty("personality").GetString() == "Dry wit. Short sentences. Never uses exclamation marks.");
             var tool = Named<CheckBox>("run_command")[0];
             tool.IsChecked = true;
             tool.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, tool));
+            await ClickAsync("Save permissions");
+            await UntilAsync("the permissions save lands", () => El<TextBlock>("SavedPermissions").Visibility == Visibility.Visible);
+            stored = (await ControlAsync("/state")).GetProperty("bots").EnumerateArray().First(b => b.GetProperty("id").GetString() == "wren");
+            Check("the Permissions edit reached the service", stored.GetProperty("tools").EnumerateArray().Select(t => t.GetString()).SequenceEqual(new[] { "run_command" }));
+
+            // Identity: the mascot builder
+            foreach (var s in new[] { "Soul", "Model", "Permissions", "Identity" }) El<ToggleButton>("Sec" + s).IsChecked = s == "Identity";
+            await SettleAsync();
+            El<RadioButton>("StyleMascot").IsChecked = true;   // a raised Click does not check a radio button; a real click does
+            await SettleAsync();
+            Check("the mascot builder opens with its ten bodies and ten expressions", Named<Button>("body ", startsWith: true).Count == 10 && Named<Button>("expression ", startsWith: true).Count == 10);
+            await ClickAsync("body drop");
+            await ClickAsync("expression wink");
+            await ClickAsync("Save identity");
+            await UntilAsync("the identity save lands", () => El<TextBlock>("SavedIdentity").Visibility == Visibility.Visible);
+            var look = (await api.BotAsync(paired.Token, "wren")).Identity!.Avatar;
+            Check("the mascot reached the service", (look.Style, look.Body, look.Expression) == ("mascot", "drop", "wink"), $"{look.Style} {look.Body} {look.Expression}");
+            Check("Generate with AI is off and says why", !El<Button>("GenerateAvatar").IsEnabled && El<TextBlock>("GenerateWhy").Text.Contains("image provider"));
+            await ShotAsync("16-panel-identity-mascot");
+
+            // Memory: MEMORY.md, a topic, the change list
+            El<ToggleButton>("SecIdentity").IsChecked = false;
+            El<ToggleButton>("SecMemory").IsChecked = true;
+            await SettleAsync();
+            await TypeAsync("MemoryText", "Errin's phone is a Pixel.");
+            await ClickAsync("Save memory");
+            await UntilAsync("MEMORY.md is saved", () => El<TextBlock>("MemoryCount").Text.Contains("+1"));
+            Check("MEMORY.md reached the service", (await api.MemoryAsync(paired.Token, "wren")).Text == "Errin's phone is a Pixel.");
+            await TypeAsync("NewTopicName", "Blog Style");
+            await ClickAsync("New topic");
+            await UntilAsync("the new topic opens", () => El<Border>("TopicEditor").Visibility == Visibility.Visible && El<TextBlock>("TopicTitle").Text == "topics/blog-style.md");
+            await UntilAsync("the changes list shows both changes with Undo", () => Named<Button>("Undo ", startsWith: true).Count >= 2);
+            await ShotAsync("17-panel-memory");
+
+            // Custom commands
+            El<ToggleButton>("SecMemory").IsChecked = false;
+            El<ToggleButton>("SecCommands").IsChecked = true;
+            await SettleAsync();
+            await TypeAsync("CmdName", "/tldr");
+            await TypeAsync("CmdDescription", "Sum it up");
+            await TypeAsync("CmdPrompt", "Summarise in one line: {input}");
+            await ClickAsync("Save command");
+            await UntilAsync("the command is saved", () => Named<Button>("Edit /tldr").Count == 1);
+
+            await ShotAsync("18a-panel-commands");
+
+            // Routines: make one, it is listed with its next run
+            El<ToggleButton>("SecCommands").IsChecked = false;
+            El<ToggleButton>("SecRoutines").IsChecked = true;
+            await SettleAsync();
+            await TypeAsync("RoutineText", "Summarise my inbox");
+            await TypeAsync("RoutineAt", "08:30");
+            await ClickAsync("Add routine");
+            await UntilAsync("the routine is listed", () => Named<CheckBox>("Routine Summarise my inbox on").Count == 1);
+            var routines = await api.RoutinesAsync(paired.Token, "wren");
+            Check("the routine reached the service, with its next run", routines.Routines.Count == 1 && routines.Routines[0].When == "every day at 08:30" && routines.Routines[0].NextRunAt is not null);
+            await ShotAsync("18b-panel-routines");
+
+            // Access: the web door off
+            El<ToggleButton>("SecRoutines").IsChecked = false;
+            El<ToggleButton>("SecAccess").IsChecked = true;
+            await SettleAsync();
+            var web = El<CheckBox>("DoorWeb");
+            web.IsChecked = false;
+            web.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, web));
             await ClickAsync("Save access");
             await UntilAsync("the access save lands", () => El<TextBlock>("SavedAccess").Visibility == Visibility.Visible);
-            stored = (await ControlAsync("/state")).GetProperty("bots").EnumerateArray().First(b => b.GetProperty("id").GetString() == "wren");
-            Check("the Access edit reached the service", stored.GetProperty("tools").EnumerateArray().Select(t => t.GetString()).SequenceEqual(new[] { "run_command" }));
-            foreach (var s in new[] { "Soul", "Model", "Access", "Skills", "History", "Usage" }) El<ToggleButton>("Sec" + s).IsChecked = s is "Skills" or "History" or "Usage";
+            Check("the web door is off on the service", (await api.BotAsync(paired.Token, "wren")).Access!.Doors["web"] == false);
+            await ShotAsync("18c-panel-access");
+
+            // Voice & alerts: "task done" off
+            El<ToggleButton>("SecAccess").IsChecked = false;
+            El<ToggleButton>("SecVoice").IsChecked = true;
             await SettleAsync();
-            Check("Skills says plainly that the service has none yet", OnScreen("No skills installed.") && OnScreen("not in the service yet"));
+            var done = El<CheckBox>("AlertDone");
+            done.IsChecked = false;
+            done.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, done));
+            await ClickAsync("Save voice");
+            await UntilAsync("the voice save lands", () => El<TextBlock>("SavedVoice").Visibility == Visibility.Visible);
+            Check("the alert switch is saved on the service", (await api.BotAsync(paired.Token, "wren")).Voice!.Alert("task_done") == false);
+            Check("read-aloud says plainly it is not wired", El<TextBlock>("PlaybackWhy").Text.Contains("not built yet"));
+            await ShotAsync("18d-panel-voice");
+
+            // Library: the workspace, and a file opened read-only
+            El<ToggleButton>("SecVoice").IsChecked = false;
+            El<ToggleButton>("SecLibrary").IsChecked = true;
+            await SettleAsync();
+            await UntilAsync("the library lists the workspace", () => Named<Button>("open ", startsWith: true).Count > 0);
+            await ShotAsync("18e-panel-library");
+            await ClickAsync("open ", startsWith: true);
+            await UntilAsync("the file opens in the viewer", () => El<Grid>("ViewerOverlay").Visibility == Visibility.Visible);
+            await ShotAsync("18f-viewer");
+            await ClickAsync("Close viewer");
+            El<ToggleButton>("SecLibrary").IsChecked = false;
+
+            foreach (var s in new[] { "Commands", "Skills", "History", "Usage" }) El<ToggleButton>("Sec" + s).IsChecked = s != "Commands";
+            await SettleAsync();
+            Check("Skills says plainly that there are none yet", OnScreen("No skills yet."));
             Check("History lists the bot's threads", Named<Button>("thread ", startsWith: true).Any(b => Texts(b).Contains("draft a post about owls")));
             Check("Usage shows the bot's own token bucket", Texts(El<ItemsControl>("PanelUsage")).Any(t => t.EndsWith(" tokens") && t != "0 tokens"));
-            await ShotAsync("16-panel-skills-history-usage");
+            await ShotAsync("18-panel-skills-history-usage");
             await ClickAsync("Close panel");
+
+            // The chief's chat: a /command, then private mode
+            await ClickAsync("bot TolkienAI");
+            await TypeAsync("Draft", "/tldr owls at night");
+            await ClickAsync("Send");
+            await UntilAsync("the /command's answer", () => OnScreen("You said: Summarise in one line: owls at night"));
+            var pill = El<ToggleButton>("PrivateToggle");
+            pill.IsChecked = true;
+            pill.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, pill));
+            await SettleAsync();
+            Check("private mode says so, plainly", El<Border>("PrivateBar").Visibility == Visibility.Visible);
+            await TypeAsync("Draft", "what is 2+2? [private]");
+            await ClickAsync("Send");
+            await UntilAsync("the private answer", () => OnScreen("You said: what is 2+2? [private]"));
+            Check("…and is marked private in the chat", OnScreen("private · not kept by the service"));
+            var kept = await api.HistoryAsync(paired.Token, "windows-" + paired.NodeId, 200);
+            Check("the service kept nothing of the private exchange", kept.All(m => !m.Text.Contains("2+2")));
+            await ShotAsync("19-private-mode");
+            pill.IsChecked = false;
+            pill.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, pill));
+            await SettleAsync();
+
+            // The brain picker (a pop-up: its rows are checked as data, and a row's click is the handler's)
+            await ClickAsync("Brain picker");
+            var options = ((IEnumerable<object>)El<ItemsControl>("BrainOptions").ItemsSource).Cast<Choice>().ToList();
+            Check("the brain picker lists the service's brains, Radium unavailable with what is missing",
+                options.Any(c => c.Name == "radium" && !c.Enabled && c.Warn.Contains("RADIUM_API_KEY")) && options.Any(c => c.Name == "gemini" && c.Enabled));
+            El<System.Windows.Controls.Primitives.Popup>("BrainMenu").IsOpen = false;
+            var pick = typeof(MainWindow).GetMethod("OnBrainOption", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            pick.Invoke(_window, new object[] { new Button { DataContext = options.First(c => c.Name == "gemini") }, new RoutedEventArgs() });
+            await SettleAsync();
+            Check("the pick shows in the header", El<TextBlock>("BrainChip").Text == "brain: gemini");
+
+            // Activity: the audit log, read-only (a row of the "more" pop-up)
+            await ClickAsync(El<Button>("MenuActivity"));
+            await UntilAsync("the audit log opens", () => El<Grid>("ViewerOverlay").Visibility == Visibility.Visible && El<TextBox>("ViewerText").Text.Contains("bot_settings_changed"));
+            await ShotAsync("19b-activity");
+            await ClickAsync("Close viewer");
+
+            // Start fresh: a new conversation; the old one stays on the service
+            await ClickAsync(El<Button>("MenuFresh"));
+            await UntilAsync("the dialog asks", () => El<Grid>("DialogOverlay").Visibility == Visibility.Visible);
+            await ClickAsync(El<Button>("DialogYes"));
+            await UntilAsync("an empty chat", () => El<ItemsControl>("ChatList").Items.Count == 0);
+            Check("the old conversation is still on the service", (await api.HistoryAsync(paired.Token, "windows-" + paired.NodeId, 200)).Count > 0);
 
             // Pairing and Status stay as they were
             El<RadioButton>("NavStatus").IsChecked = true;

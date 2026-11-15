@@ -1,0 +1,14 @@
+{
+ "ok": true,
+ "logs": [
+  {
+   "date": "2026-11-15",
+   "bytes": 80,
+   "updated_at": "2026-11-15T00:35:08-0800",
+   "lines": 1,
+   "text": "- 00:35 · task t-02db9f26 — “draft it” → complete · gemini · 110 tok\n",
+   "truncated": false
+  }
+ ],
+ "how": "Written by the service: one line for each turn this bot answered. Never added to a conversation."
+}

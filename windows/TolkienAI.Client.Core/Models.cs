@@ -57,6 +57,8 @@ public sealed class UsageStatus
 {
     [JsonPropertyName("all_time")] public UsageScope AllTime { get; set; } = new();
     [JsonPropertyName("since_reset")] public UsageScope SinceReset { get; set; } = new();
+    /// <summary>Each conversation's running total, by session id.</summary>
+    [JsonPropertyName("sessions")] public Dictionary<string, Bucket> Sessions { get; set; } = new();
 }
 
 public sealed class ServiceStatus
@@ -153,6 +155,8 @@ public sealed class ChatReply
     [JsonPropertyName("counter")] public ChatCounter Counter { get; set; } = new();
     [JsonPropertyName("switched_to")] public string? SwitchedTo { get; set; }
     [JsonPropertyName("reminder")] public ChatReminder? Reminder { get; set; }
+    /// <summary>True on a private (Q&amp;A-only) turn: nothing of it was kept in the conversation.</summary>
+    [JsonPropertyName("private")] public bool Private { get; set; }
     /// <summary>Set when the chief handed the message to a bot instead of answering (no brain was called).</summary>
     [JsonPropertyName("task")] public CrewTask? Task { get; set; }
     [JsonPropertyName("bot")] public Bot? Bot { get; set; }
@@ -250,6 +254,8 @@ public sealed class Bot
     [JsonPropertyName("is_chief")] public bool IsChief { get; set; }
     [JsonPropertyName("group")] public string? GroupRaw { get; set; }
     [JsonPropertyName("avatar")] public Avatar? AvatarRaw { get; set; }
+    /// <summary>How the apps draw it (section 10): glyph, mascot or picture. Null from an older service.</summary>
+    [JsonPropertyName("look")] public Look? LookRaw { get; set; }
     /// <summary>idle | queued | working | waiting-review</summary>
     [JsonPropertyName("status")] public string Status { get; set; } = "idle";
     /// <summary>The bot's own preference; null means the chief's default brain.</summary>
@@ -268,6 +274,7 @@ public sealed class Bot
 
     [JsonIgnore] public string Group => GroupRaw ?? "";
     [JsonIgnore] public Avatar Avatar => AvatarRaw ?? new Avatar();
+    [JsonIgnore] public Look Look => LookRaw ?? new Look();
     [JsonIgnore] public TaskCounts Tasks => TasksRaw ?? new TaskCounts();
     [JsonIgnore] public BotUsage Usage => UsageRaw ?? new BotUsage();
 
@@ -336,12 +343,26 @@ public sealed class CrewTask
     [JsonIgnore] public bool IsOpen => Status is "queued" or "running" or "waiting-review";
 }
 
-/// <summary>GET /api/v1/bots/{id}: the bot with its personality, its tasks (newest first) and its threads.</summary>
+/// <summary>
+/// GET /api/v1/bots/{id}: the bot with its personality, its tasks (newest first) and its threads — and (section 10)
+/// its settings. The settings sections are null when the service is older than the bot-settings slice.
+/// </summary>
 public sealed class BotDetail
 {
     [JsonPropertyName("bot")] public Bot Bot { get; set; } = new();
     [JsonPropertyName("tasks")] public List<CrewTask> Tasks { get; set; } = new();
     [JsonPropertyName("threads")] public List<BotThread> Threads { get; set; } = new();
+    [JsonPropertyName("identity")] public IdentitySection? Identity { get; set; }
+    [JsonPropertyName("soul")] public SoulSection? Soul { get; set; }
+    [JsonPropertyName("model")] public ModelSection? Model { get; set; }
+    [JsonPropertyName("permissions")] public PermissionsSection? Permissions { get; set; }
+    [JsonPropertyName("access")] public AccessSection? Access { get; set; }
+    [JsonPropertyName("voice")] public VoiceSection? Voice { get; set; }
+    /// <summary>Only on the reply to PUT /api/v1/bots/{id}: which parts changed.</summary>
+    [JsonPropertyName("changed")] public List<string> Changed { get; set; } = new();
+
+    /// <summary>False against a service without section 10: the settings screens say so instead of guessing.</summary>
+    [JsonIgnore] public bool HasSettings => Identity is not null && Soul is not null;
 }
 
 /// <summary>The reply to assigning a task: queued at once, before any brain is called. Chief names the bot.</summary>

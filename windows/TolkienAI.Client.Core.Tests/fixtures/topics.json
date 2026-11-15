@@ -1,0 +1,11 @@
+{
+ "ok": true,
+ "topics": [
+  {
+   "name": "my-clients",
+   "file": "topics/my-clients.md",
+   "bytes": 4,
+   "updated_at": "2026-11-15T00:35:08-0800"
+  }
+ ]
+}

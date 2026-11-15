@@ -49,6 +49,112 @@ public static class Acceptance
         }
     }
 
+    /// <summary>Section 10 of the served contract, through the same ApiClient and CrewSession the panel uses.</summary>
+    private static async Task SettingsAsync(T t, ApiClient api, CrewSession crew, string token, string nodeId)
+    {
+        var detail = await api.BotAsync(token, "wren");
+        t.Check("the bot's detail carries every settings section", detail.HasSettings && detail.Model is not null && detail.Access is not null);
+        Say($"Wren: blurb \"{detail.Identity!.Blurb}\" · look {detail.Identity.Avatar.Style} · soul {detail.Soul!.Text.Length} chars · "
+            + $"brains [{string.Join(", ", detail.Model!.Choices.Select(c => c.Name + (c.Available ? "" : " (unavailable)")))}]");
+        t.Check("Radium is listed and unavailable, with what is missing", detail.Model.Choices.Any(c => c.Name == "radium" && !c.Available && c.Missing.Length > 0));
+
+        var saved = await api.SaveSettingsAsync(token, "wren", new SettingsChange
+        {
+            Blurb = "drafts and edits blog posts", Look = new Look { Style = "mascot", Shape = "rounded", Body = "drop", Expression = "wink", Features = "dark" },
+            Soul = "Dry wit. Short sentences.\nSign off with a feather.", Tools = new[] { "read_file", "write_file" }, AskFirst = new[] { "write_file" },
+            Doors = new Dictionary<string, bool> { ["web"] = false }, Alerts = new Dictionary<string, bool> { ["task_done"] = false },
+        });
+        Say("PUT settings → changed: " + string.Join(", ", saved.Changed));
+        t.Seq("the save says what changed", new[] { "access", "avatar", "blurb", "permissions", "soul", "tools", "voice" }, saved.Changed);
+        await crew.RefreshTeamAsync();
+        t.Equal("the team card now draws the mascot", ("mascot", "drop"), (crew.Bot("wren")!.Look.Style, crew.Bot("wren")!.Look.Body));
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+        var pictured = await api.UploadAvatarAsync(token, "wren", png);
+        var back = await api.AvatarImageAsync(token, "wren");
+        t.Check("a picture goes up and comes back byte for byte", pictured.Identity!.Avatar.Image is not null && back is not null && back.SequenceEqual(png));
+        await api.DeleteAvatarAsync(token, "wren");
+
+        var mem = await api.SaveMemoryAsync(token, "wren", "Errin's phone is a Pixel.\n");
+        var topic = await api.CreateTopicAsync(token, "wren", "Blog Style", "Short paragraphs.");
+        Say($"MEMORY.md saved ({mem.Change!.Action}, +{mem.Change.Added}) · topic created as \"{topic.Name}\"");
+        t.Equal("the service names the topic its own way", "blog-style", topic.Name);
+        await api.SaveMemoryAsync(token, "wren", "Errin's phone is a Pixel 9.\n");
+        var changes = await api.ChangesAsync(token, "wren");
+        var (undo, _) = await api.UndoAsync(token, "wren", changes[0].Id);
+        var restored = await api.MemoryAsync(token, "wren");
+        Say($"changes: {string.Join(" | ", changes.Select(c => Words.Change(c, "Wren")))} → undo {changes[0].Id} → MEMORY.md reads \"{restored.Text.Trim()}\"");
+        t.Equal("undo puts MEMORY.md back as it was before that change", ("undone", "Errin's phone is a Pixel.\n"), (undo!.Action, restored.Text));
+
+        await crew.OpenBotAsync("wren");
+        crew.StartThread();
+        var probe = await crew.SendToBotAsync("what do you know? [prompt]");
+        await UntilAsync("the prompt probe finishes", async () => { await crew.RefreshOpenBotAsync(); return crew.OpenBot!.Tasks.First(x => x.Id == probe!.Task.Id).Status == "done"; });
+        var seen = crew.OpenBot!.Tasks.First(x => x.Id == probe!.Task.Id).Result ?? "";
+        Say("what reached Wren's brain: soul " + (seen.Contains("Sign off with a feather.") ? "yes" : "NO") + " · MEMORY.md "
+            + (seen.Contains("Errin's phone is a Pixel.") ? "yes" : "NO") + " · topic list " + (seen.Contains("Topic notes on file: blog-style") ? "yes" : "NO"));
+        t.Check("Wren's soul, MEMORY.md and topic list reach its brain", seen.Contains("Sign off with a feather.")
+            && seen.Contains("Errin's phone is a Pixel.") && seen.Contains("Topic notes on file: blog-style."));
+
+        var commands = await api.SaveCommandAsync(token, "tldr", "Sum it up", "Summarise in one line: {input}");
+        await crew.RefreshCommandsAsync();
+        crew.PrivateMode = false;
+        crew.StartThread();                                    // a new thread with Wren, as "New thread" does
+        var sent = await crew.SendToBotAsync("/tldr the blog style topic");
+        await UntilAsync("the /command task finishes", async () => { await crew.RefreshOpenBotAsync(); return crew.OpenBot!.Tasks.First(x => x.Id == sent!.Task.Id).Status == "done"; });
+        var done = crew.OpenBot!.Tasks.First(x => x.Id == sent!.Task.Id);
+        Say($"/tldr in Wren's chat → task text \"{done.Text}\" → \"{done.Result}\"");
+        t.Equal("a /command goes out expanded", "Summarise in one line: the blog style topic", done.Text);
+        var logs = await api.LogsAsync(token, "wren");
+        t.Check("the answered task is in Wren's daily log", logs.Count > 0 && logs[0].Text.Contains("Summarise in one line"));
+        if (logs.Count > 0) Say("Wren's daily log: " + logs[0].Text.Trim().Split('\n')[^1]);
+        var usage = await api.BotUsageAsync(token, "wren");
+        t.Check("Wren's usage counts its turns", usage.AllTime.TotalTokens > 0 && usage.Recent.Count > 0);
+        var history = await api.BotHistoryAsync(token, "wren");
+        t.Check("Wren's history lists its tasks", history.Tasks.Any(x => x.Id == done.Id));
+
+        await api.SaveSettingsAsync(token, "wren", new SettingsChange { Doors = new Dictionary<string, bool> { ["app"] = false } });
+        try
+        {
+            await api.AssignTaskAsync(token, "wren", "this should not be queued");
+            t.Check("with the app door off, Wren takes no work from this PC", false);
+        }
+        catch (ApiException e)
+        {
+            Say($"app door off → {e.HttpCode} {e.Code}: {e.Message}");
+            t.Equal("with the app door off, Wren takes no work from this PC", (403, "forbidden"), (e.HttpCode, e.Code));
+        }
+        await api.SaveSettingsAsync(token, "wren", new SettingsChange { Doors = new Dictionary<string, bool> { ["app"] = true } });
+        var skills = await api.SkillsAsync(token, "wren");
+        t.Equal("a fresh bot has no skills", 0, skills.Count);
+        try { await api.ImportSkillsAsync(token, "wren", "not a repository"); t.Check("a bad repository is refused", false); }
+        catch (ApiException e) { t.Equal("a bad repository is refused before anything is fetched", 400, e.HttpCode); }
+
+        var library = await api.LibraryAsync(token);
+        Say($"library: {library.Files.Count} file(s) [{string.Join(", ", library.Files.Select(f => f.Path))}]");
+        t.Check("the library lists the workspace (the earlier approved command made a file)", library.Files.Any(f => f.Path == "win-approved.txt"));
+        var routine = await api.AddRoutineAsync(token, "wren", "Summarise my inbox", new Schedule { Kind = "weekly", At = "08:30", Days = new() { "mon", "fri" } },
+            sessionId: crew.ChiefSession);
+        var off = await api.SetRoutineAsync(token, routine.Id, false);
+        Say($"routine {routine.Id}: {routine.When}, next {routine.NextRunAt} → switched off (next: {off.NextRunAt ?? "none"})");
+        t.Equal("a routine is made, then switched off", ("Mon, Fri at 08:30", false), (routine.When, off.Enabled));
+        await api.DeleteRoutineAsync(token, routine.Id);
+        t.Equal("…and deleted", 0, (await api.RoutinesAsync(token)).Routines.Count);
+        await api.DeleteCommandAsync(token, "tldr");
+        t.Equal("the command is deleted", 0, (await api.CommandsAsync(token)).Count);
+
+        crew.PrivateMode = true;
+        await crew.LoadChiefHistoryAsync();
+        var kept = crew.ChiefHistory.Count;
+        await crew.SendToChiefAsync("what is 2+2? [private]");
+        await crew.LoadChiefHistoryAsync();
+        Say($"private: \"{crew.ChiefItems[^1].Text}\" · history kept {crew.ChiefHistory.Count - kept} new message(s)");
+        t.Equal("a private exchange is not kept by the service", kept, crew.ChiefHistory.Count);
+        t.Check("…but shows here, marked private", crew.ChiefItems[^1].Footer.Contains("private"));
+        crew.PrivateMode = false;
+        _ = commands;
+        _ = nodeId;
+    }
+
     public static async Task<int> RunAsync()
     {
         var url = Environment.GetEnvironmentVariable("TOLKIENAI_RIG_URL");
@@ -211,6 +317,11 @@ public static class Acceptance
             foreach (var a in crew.History) Say($"Approvals History  {a.Id}  \"{a.Action}\"  {Transcript.Outcome(a).Split(" · ")[0]} · by {a.DecidedBy}");
             t.Seq("past decisions live in Approvals History, newest first", new[] { "touch win-denied.txt", "touch win-approved.txt" }, crew.History.Select(a => a.Action));
             t.Equal("and nothing is left to review", 0, crew.ReviewCount);
+
+            // ------------------------------------------------------------------ 5 (flesh-desktop)
+            Say();
+            Say("=== 5. A bot's settings and files, /commands, library, routines, private chat (section 10) ===");
+            await SettingsAsync(t, api, crew, token, paired.NodeId);
         }
         catch (Exception e) when (e is ApiException or TimeoutException)
         {

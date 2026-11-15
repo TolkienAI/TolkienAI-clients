@@ -1,0 +1,124 @@
+{
+ "ok": true,
+ "bots": [
+  {
+   "id": "chief",
+   "name": "TolkienAI",
+   "role": "the chief — talks with you, hands out the work, reports back",
+   "avatar": {
+    "color": "#6fb39f",
+    "glyph": "T"
+   },
+   "look": {
+    "style": "glyph",
+    "shape": "circle",
+    "body": "pebble",
+    "expression": "calm",
+    "features": "light",
+    "image": false,
+    "image_updated_at": null
+   },
+   "group": "",
+   "is_chief": true,
+   "status": "idle",
+   "brain": null,
+   "brain_effective": "gemini",
+   "brain_kind": "standard",
+   "tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_command",
+    "web_fetch"
+   ],
+   "created_at": null,
+   "updated_at": null,
+   "last_activity": null,
+   "thread_count": 0,
+   "tasks": {
+    "queued": 0,
+    "running": 0,
+    "waiting-review": 0,
+    "done": 0,
+    "failed": 0
+   },
+   "usage": {
+    "since_reset": {
+     "turns": 0,
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "total_tokens": 0,
+     "est_cost_usd": 0.0,
+     "turns_usage_unknown": 0
+    },
+    "all_time": {
+     "turns": 0,
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "total_tokens": 0,
+     "est_cost_usd": 0.0,
+     "turns_usage_unknown": 0
+    }
+   }
+  },
+  {
+   "id": "wren",
+   "name": "Wren",
+   "role": "drafts blog posts",
+   "avatar": {
+    "color": "#d98c5f",
+    "glyph": "W"
+   },
+   "look": {
+    "style": "mascot",
+    "shape": "circle",
+    "body": "drop",
+    "expression": "wink",
+    "features": "light",
+    "image": false,
+    "image_updated_at": null
+   },
+   "group": "",
+   "is_chief": false,
+   "status": "idle",
+   "brain": null,
+   "brain_effective": "gemini",
+   "brain_kind": "standard",
+   "tools": [
+    "list_files",
+    "read_file",
+    "write_file"
+   ],
+   "created_at": "2026-11-15T00:35:08-0800",
+   "updated_at": "2026-11-15T00:35:08-0800",
+   "last_activity": null,
+   "thread_count": 0,
+   "tasks": {
+    "queued": 0,
+    "running": 0,
+    "waiting-review": 0,
+    "done": 0,
+    "failed": 0
+   },
+   "usage": {
+    "since_reset": {
+     "turns": 0,
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "total_tokens": 0,
+     "est_cost_usd": 0.0,
+     "turns_usage_unknown": 0
+    },
+    "all_time": {
+     "turns": 0,
+     "input_tokens": 0,
+     "output_tokens": 0,
+     "total_tokens": 0,
+     "est_cost_usd": 0.0,
+     "turns_usage_unknown": 0
+    }
+   }
+  }
+ ],
+ "review_count": 0
+}

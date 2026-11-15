@@ -28,7 +28,7 @@ public sealed class ApiException : Exception
 /// The one client for docs/API-CONTRACT.md. The token is passed per call,
 /// sent only as an Authorization header, and never logged or put in a URL.
 /// </summary>
-public sealed class ApiClient : IDisposable
+public sealed partial class ApiClient : IDisposable
 {
     /// <summary>A turn can wait up to 600 s on an approval; see the contract.</summary>
     public static readonly TimeSpan ChatTimeout = TimeSpan.FromSeconds(660);
@@ -76,13 +76,16 @@ public sealed class ApiClient : IDisposable
     /// <summary>
     /// <paramref name="confirmWarning"/> is sent only after the owner said yes to a
     /// brain_blocked + needs_confirmation answer; it goes out as JSON true.
+    /// <paramref name="privateMode"/> is the Q&amp;A-only switch (section 10.10): the brain gets this message
+    /// alone — no system prompt, history, notes or tools — and the exchange is not kept.
     /// </summary>
     public Task<ChatReply> ChatAsync(string token, string sessionId, string text, string? brain = null,
-        bool confirmWarning = false, CancellationToken ct = default)
+        bool confirmWarning = false, bool privateMode = false, CancellationToken ct = default)
     {
         var body = new Dictionary<string, object> { ["session_id"] = sessionId, ["text"] = text };
         if (!string.IsNullOrEmpty(brain)) body["brain"] = brain;
         if (confirmWarning) body["confirm_warning"] = true;
+        if (privateMode) body["private"] = true;
         return SendAsync<ChatReply>(HttpMethod.Post, "/api/v1/chat", token, body, ChatTimeout, ct);
     }
 

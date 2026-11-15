@@ -1,0 +1,56 @@
+{
+ "ok": true,
+ "bot": "wren",
+ "file": "/tmp/tmp51bo1nw9/tmpvj7y3hgh/usage.json",
+ "since_reset": {
+  "turns": 1,
+  "input_tokens": 100,
+  "output_tokens": 10,
+  "total_tokens": 110,
+  "est_cost_usd": 0.0,
+  "turns_usage_unknown": 0
+ },
+ "since_reset_by_brain": {
+  "gemini": {
+   "turns": 1,
+   "input_tokens": 100,
+   "output_tokens": 10,
+   "total_tokens": 110,
+   "est_cost_usd": 0.0,
+   "turns_usage_unknown": 0
+  }
+ },
+ "all_time": {
+  "turns": 1,
+  "input_tokens": 100,
+  "output_tokens": 10,
+  "total_tokens": 110,
+  "est_cost_usd": 0.0,
+  "turns_usage_unknown": 0
+ },
+ "all_time_by_brain": {
+  "gemini": {
+   "turns": 1,
+   "input_tokens": 100,
+   "output_tokens": 10,
+   "total_tokens": 110,
+   "est_cost_usd": 0.0,
+   "turns_usage_unknown": 0
+  }
+ },
+ "since_reset_at": null,
+ "recent": [
+  {
+   "at": "2026-11-15T00:35:08-0800",
+   "session": "crew-wren-t-02db9f26",
+   "turn_id": "task-t-02db9f26",
+   "brain": "gemini",
+   "model": "fake-1",
+   "input_tokens": 100,
+   "output_tokens": 10,
+   "total_tokens": 110,
+   "est_cost_usd": 0.0,
+   "usage_known": true
+  }
+ ]
+}

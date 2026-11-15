@@ -12,8 +12,9 @@ public partial class MainWindow : Window
 {
     // The team view. What is shown comes from one CrewSession (TolkienAI.Client.Core), the same class
     // the acceptance tests drive: this file draws its state and passes the owner's clicks to it.
-    //   MainWindow.Team.cs   the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
-    //   MainWindow.Panel.cs  the bot detail panel on the right, the "more" menu and find
+    //   MainWindow.Team.cs      the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
+    //   MainWindow.Panel.cs     the bot detail panel on the right, the "more" menu and find
+    //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
     private enum View { Chief, Threads, Thread, Team, History, Status }
 
     private readonly ITokenStore _store = new CredentialTokenStore();
@@ -31,6 +32,12 @@ public partial class MainWindow : Window
     private List<ApprovalCard> _pinned = new();
     private string _chatSignature = "";
     private string _pinnedSignature = "";
+    private LocalPrefs _prefs = LocalPrefs.Load();
+    private BotDetail? _chiefDetail;                 // the chief's settings: the brain list (with what is missing) for the picker
+    private readonly Dictionary<string, VoiceSection> _alertPrefs = new();
+    private HashSet<string> _seenReview = new();
+    private Dictionary<string, (int Done, int Failed)> _seenTasks = new();
+    private bool _alertsPrimed;
 
     public MainWindow()
     {
@@ -48,7 +55,9 @@ public partial class MainWindow : Window
         };
     }
 
-    private string SessionId => "windows-" + (string.IsNullOrEmpty(_pairing?.NodeId) ? "unpaired" : _pairing!.NodeId);
+    /// <summary>This PC's conversation with the chief: windows-&lt;node id&gt;, or the newer one "Start fresh" made.</summary>
+    private string SessionId => _prefs.ChiefSession is { Length: > 0 } fresh && _pairing is not null && fresh.StartsWith("windows-" + _pairing.NodeId, StringComparison.Ordinal)
+        ? fresh : "windows-" + (string.IsNullOrEmpty(_pairing?.NodeId) ? "unpaired" : _pairing!.NodeId);
 
     // ----- window chrome: a dark title bar to match -----
 
@@ -88,20 +97,57 @@ public partial class MainWindow : Window
         var paired = _pairing is not null && _client is not null;
         if (paired)
         {
-            _crew = new CrewSession(_client!, () => _pairing!.Token, SessionId);
+            _crew = new CrewSession(_client!, () => _pairing!.Token, SessionId)
+            {
+                PrivateMode = _prefs.PrivateMode, ChiefBrain = _prefs.ChiefBrain,
+            };
             _crew.Changed += Render;
         }
         ShowPaired(paired);
         if (!paired) return;
+        ApplyPrivate();
         await RefreshChiefAsync();
         try { await _crew!.LoadChiefHistoryAsync(); } catch (ApiException) { /* an empty chat is fine */ }
         try { await _crew!.RefreshTeamAsync(); } catch (ApiException ex) { ShowError(ex); }
+        try { await _crew!.RefreshCommandsAsync(); } catch (ApiException) { /* an older service has no commands */ }
         Render();
+        EnsurePictures();
+        await LoadSettingsForAlertsAsync();
+    }
+
+    /// <summary>
+    /// The chief's settings (its brain list, with what each brain is missing) and every bot's alert switches,
+    /// read once at start-up and again whenever a panel saves. Quiet on failure: alerts then default to on.
+    /// </summary>
+    private async Task LoadSettingsForAlertsAsync()
+    {
+        if (_client is null || _crew is null) return;
+        foreach (var bot in _crew.Bots)
+        {
+            try
+            {
+                var detail = await _client.BotAsync(Token, bot.Id);
+                if (detail.Voice is { } voice) _alertPrefs[bot.Id] = voice;
+                if (bot.IsChief) _chiefDetail = detail;
+            }
+            catch (ApiException) { }
+        }
+        UpdateChiefLine();
+        if (_chiefDetail is { HasSettings: false } && _crew is not null)
+        {
+            // The service ignores "private" until it is on the new version: never show a switch that would not keep its word.
+            PrivateToggle.IsEnabled = false;
+            PrivateToggle.ToolTip = "Private mode needs the updated service (restart it on the new version).";
+            ToolTipService.SetShowOnDisabled(PrivateToggle, true);
+            if (_crew.PrivateMode) { _crew.PrivateMode = false; ApplyPrivate(); }
+        }
     }
 
     /// <summary>For the headless self-test: run the window against a given client, with no Credential Manager and no timers.</summary>
     internal async Task StartForTestAsync(ApiClient client, Pairing pairing)
     {
+        LocalPrefs.InMemoryOnly = true;                // never the owner's own preferences file
+        _prefs = new LocalPrefs();
         _client = client;
         _pairing = pairing;
         await StartAsync();
@@ -193,6 +239,8 @@ public partial class MainWindow : Window
         _client?.Dispose();
         _client = null;
         _pairing = null;
+        _prefs.ChiefSession = null;
+        _prefs.Save();
         if (_crew is not null) _crew.Changed -= Render;
         _crew = null;
         _rows = new List<object>();
@@ -282,6 +330,9 @@ public partial class MainWindow : Window
         }
         if (FindBar.Visibility == Visibility.Visible && !chat) CloseFind();
         NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
+        var privateHere = _crew?.PrivateMode == true && view == View.Chief;
+        PrivateBar.Visibility = privateHere ? Visibility.Visible : Visibility.Collapsed;
+        ComposerBox.BorderBrush = (System.Windows.Media.Brush)FindResource(privateHere ? "Gold" : "Line");
         _chatSignature = "";
         Render();
     }
@@ -311,6 +362,8 @@ public partial class MainWindow : Window
         {
             await _crew.RefreshTeamAsync();
             if (_view is View.Threads or View.Thread || DetailPanel.Visibility == Visibility.Visible) await _crew.RefreshOpenBotAsync();
+            CheckAlerts();
+            EnsurePictures();
         }
         catch (ApiException) { /* quiet: the next poll tries again */ }
         finally { _polling = false; }
@@ -321,8 +374,14 @@ public partial class MainWindow : Window
         if (_crew is null || _view != View.Chief) return;
         var waiting = _pinned.Count;
         ChatSubtitle.Text = "chief · " + (waiting > 0 ? $"waiting for your yes ({waiting})" : _crew.Sending ? "thinking…" : _readyLine);
-        ChatBusyText.Text = waiting > 0 ? "waiting for your answer below…" : "thinking…";
+        ChatBusyText.Text = waiting > 0 ? "waiting for your answer below…" : _crew.PrivateMode ? "thinking (private)…" : "thinking…";
         ChatBusy.Visibility = _crew.Sending ? Visibility.Visible : Visibility.Collapsed;
+        var turns = _crew.SessionTurns > 0 ? _crew.SessionTurnsKnown + _crew.SessionTurns : _crew.SessionTurnsKnown;
+        TokenText.Text = $"{_crew.SessionTokens:N0} tok" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
+        TokenChip.ToolTip = $"This conversation: {_crew.SessionTokens:N0} tokens over {turns:N0} turn(s), as the service's token counter has them"
+                            + (_crew.LastTurnTokens > 0 ? $"; the last reply used {_crew.LastTurnTokens:N0}." : ".");
+        var brain = _crew.ChiefBrain ?? _lastStatus?.DefaultBrain ?? "—";
+        BrainChip.Text = _crew.ChiefBrain is null ? $"brain: {brain} (default)" : $"brain: {brain}";
     }
 
     /// <summary>Fills the chief's status line and the brain chip from /api/status. Quiet on failure.</summary>
@@ -340,15 +399,8 @@ public partial class MainWindow : Window
     private void ApplyChief(ServiceStatus s)
     {
         _lastStatus = s;
-        if (s.Brains.TryGetValue(s.DefaultBrain, out var brain))
-        {
-            _readyLine = $"{brain.State} · {s.DefaultBrain}";
-            BrainChip.Text = $"brain: {s.DefaultBrain} · {brain.Model}";
-        }
-        else
-        {
-            _readyLine = "paired";
-        }
+        _readyLine = s.Brains.TryGetValue(s.DefaultBrain, out var brain) ? $"{brain.State} · {s.DefaultBrain}" : "paired";
+        if (_crew is not null && s.Usage.Sessions.TryGetValue(_crew.ChiefSession, out var total)) _crew.SetSessionTotal(total);
         UpdateChiefLine();
         if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: false);
     }
@@ -373,7 +425,7 @@ public partial class MainWindow : Window
     private ApprovalCard Card(Approval a, string who = "")
     {
         var bot = _crew?.Bot(a.BotId.Length == 0 ? "chief" : a.BotId);
-        var card = new ApprovalCard(a, who) { Avatar = Avatars.For(a.BotAvatar ?? bot?.Avatar, bot?.Name ?? "T") };
+        var card = new ApprovalCard(a, who) { Avatar = bot is not null ? AvatarsFor.Bot(bot) : Avatars.For(a.BotAvatar, "T") };
         card.Tick(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
         return card;
     }
@@ -383,7 +435,8 @@ public partial class MainWindow : Window
         if (_crew is null) return;
         var chief = _view == View.Chief;
         var bot = chief ? _crew.Chief : _crew.OpenBot?.Bot;
-        var avatar = bot is null ? Avatars.Chief : Avatars.For(bot.Avatar, bot.Name);
+        var avatar = AvatarsFor.Bot(bot);
+        var chiefAvatar = AvatarsFor.Bot(_crew.Chief);
         var items = chief ? _crew.ChiefItems : _crew.ThreadItems;
         var pinned = _crew.Pinned(chief);
 
@@ -395,8 +448,10 @@ public partial class MainWindow : Window
         if (chief)
         {
             ChatTitle.Text = "TolkienAI";
-            Draft.Tag = "Message the chief — tag a bot with @";
-            ComposerHint.Text = "Tag with @ — one bot, a department, or @everyone.  ·  Enter sends, Shift+Enter adds a line.";
+            Draft.Tag = _crew.PrivateMode ? "A private question — answered alone, kept nowhere" : "Message the chief — tag a bot with @, or type / for a command";
+            ComposerHint.Text = _crew.PrivateMode
+                ? "Private: no instructions, history, notes or tools go with it; @tags are not handed to bots.  ·  Enter sends."
+                : "Tag with @ — one bot, a department, or @everyone. Type / for your commands.  ·  Enter sends, Shift+Enter adds a line.";
             ChatEmptyTitle.Text = "Say something to the chief.";
             ChatEmptyText.Text = "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.";
         }
@@ -406,8 +461,8 @@ public partial class MainWindow : Window
             ChatTitle.Text = bot.Name;
             ChatSubtitle.Text = thread?.Title ?? "new thread";
             ChatBusy.Visibility = Visibility.Collapsed;
-            Draft.Tag = $"Message {bot.Name}";
-            ComposerHint.Text = $"This goes to {bot.Name} as a task. To tag a department or @everyone, use the chief's chat.  ·  Enter sends.";
+            Draft.Tag = $"Message {bot.Name} — or type / for a command";
+            ComposerHint.Text = $"This goes to {bot.Name} as a task. To tag a department or @everyone, use the chief's chat. Private mode is for the chief's chat only.  ·  Enter sends.";
             ChatEmptyTitle.Text = $"A new thread with {bot.Name}";
             ChatEmptyText.Text = $"Say what you need done. {bot.Name} works one task at a time and the chief reports back when it is finished.";
         }
@@ -434,7 +489,8 @@ public partial class MainWindow : Window
             ChatItemKind.Working => new WorkingRow { Avatar = avatar, Status = Transcript.StatusWord(i.Status), Note = i.Text },
             _ => new ChatMessage
             {
-                IsMine = i.FromOwner, Text = i.Text, Meta = i.Footer, Time = Times.Short(i.At), Avatar = i.IsReport || chief ? Avatars.Chief : avatar,
+                IsMine = i.FromOwner, Text = i.Text, Meta = i.Footer, Time = Times.Short(i.At), Avatar = i.IsReport || chief ? chiefAvatar : avatar,
+                IsPrivate = i.FromOwner && i.Footer == "private",
                 Tag = i.IsReport ? (i.Speaker.Contains("· ") ? i.Speaker[(i.Speaker.IndexOf("· ", StringComparison.Ordinal) + 2)..] : "report") : "",
                 IsError = i.IsError,
             },
@@ -458,15 +514,24 @@ public partial class MainWindow : Window
     /// <summary>While a tag is being typed in the chief's chat: offer the bots, the departments and @everyone.</summary>
     private void OnDraftChanged(object sender, TextChangedEventArgs e)
     {
-        if (MentionHints is null) return; // still loading the XAML
-        MentionHints.ItemsSource = _crew is not null && _view == View.Chief
-            ? Mentions.Hints(Draft.Text, _crew.Bots).Select(h => new HintRow(h.Tag, h.Label)).ToList()
+        if (MentionHints is null || _crew is null) return; // still loading the XAML
+        var draft = Draft.Text;
+        if (draft.StartsWith('/'))
+        {
+            var hints = SlashCommands.Hints(draft, _crew.Commands).Select(c => new HintRow("/" + c.Name, c.Description.Length > 0 ? c.Description : c.Prompt)).ToList();
+            if (hints.Count == 0 && !draft.Any(char.IsWhiteSpace))
+                hints.Add(new HintRow("/", _crew.Commands.Count == 0 ? "no commands yet — make one under Custom commands in a bot's panel" : "no command starts like that"));
+            MentionHints.ItemsSource = hints;
+            return;
+        }
+        MentionHints.ItemsSource = _view == View.Chief && !_crew.PrivateMode
+            ? Mentions.Hints(draft, _crew.Bots).Select(h => new HintRow(h.Tag, h.Label)).ToList()
             : null;
     }
 
     private void OnHintClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: HintRow hint }) return;
+        if (sender is not FrameworkElement { DataContext: HintRow hint } || hint.Tag == "/") return;
         Draft.Text = hint.Tag + " ";
         Draft.CaretIndex = Draft.Text.Length;
         Draft.Focus();
@@ -478,6 +543,7 @@ public partial class MainWindow : Window
         if (typed.Length == 0 || _crew is null) return;
         if (_view == View.Thread) { await SendToBotAsync(typed); return; }
         if (_view != View.Chief || _crew.Sending) return;
+        if (_crew.RejectUnknownCommand(typed)) { Draft.Focus(); return; } // not sent: the chat says why, the draft stays
         Draft.Clear();
         ClearError();
         SendButton.IsEnabled = false;
@@ -644,5 +710,176 @@ public partial class MainWindow : Window
         _clock.Stop();
         _client?.Dispose();
         base.OnClosed(e);
+    }
+}
+
+public partial class MainWindow
+{
+    // ----- the chief's chat: private mode, the brain picker -----
+
+    private void ApplyPrivate()
+    {
+        var on = _crew?.PrivateMode == true;
+        PrivateToggle.IsChecked = on;
+        PrivateBar.Visibility = on && _view == View.Chief ? Visibility.Visible : Visibility.Collapsed;
+        ComposerBox.BorderBrush = (System.Windows.Media.Brush)FindResource(on && _view == View.Chief ? "Gold" : "Line");
+        _chatSignature = "";
+        if (_crew is not null && MainPanel.Visibility == Visibility.Visible) Render();
+    }
+
+    private void OnPrivateToggle(object sender, RoutedEventArgs e)
+    {
+        if (_crew is null) return;
+        _crew.PrivateMode = PrivateToggle.IsChecked == true;
+        _prefs.PrivateMode = _crew.PrivateMode;
+        _prefs.Save();
+        ApplyPrivate();
+        OnDraftChanged(sender, null!);
+        Draft.Focus();
+    }
+
+    private void OnBrainButton(object sender, RoutedEventArgs e)
+    {
+        if (_crew is null) return;
+        var picked = _crew.ChiefBrain;
+        var def = _lastStatus?.DefaultBrain ?? "";
+        var options = new List<Choice>
+        {
+            new() { Name = "", Title = "The service's default" + (def.Length > 0 ? $" ({def})" : ""), On = picked is null, Detail = "Whatever the server's settings say." },
+        };
+        if (_chiefDetail?.Model?.Choices is { Count: > 0 } choices)
+            options.AddRange(choices.Select(c => new Choice
+            {
+                Name = c.Name, On = picked == c.Name, Enabled = c.Available,
+                Title = c.Label.Length > 0 && c.Label != c.Name ? $"{c.Name} — {c.Label}" : c.Name,
+                Detail = c.Model, Warn = c.Available ? "" : (c.Configured ? "Not ready: " : "Unavailable: ") + c.Missing,
+            }));
+        else
+            options.AddRange((_lastStatus?.Brains ?? new Dictionary<string, BrainStatus>()).Select(b => new Choice
+            {
+                Name = b.Key, On = picked == b.Key, Enabled = b.Value.State == "ready",
+                Title = $"{b.Key} — {b.Value.Label}", Detail = b.Value.Model,
+                Warn = b.Value.State == "ready" ? "" : $"Not ready: {b.Value.OwnerAction ?? b.Value.Detail ?? b.Value.State}",
+            }));
+        BrainOptions.ItemsSource = options;
+        BrainMenu.IsOpen = true;
+    }
+
+    private void OnBrainOption(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: Choice choice } || _crew is null) return;
+        BrainMenu.IsOpen = false;
+        _crew.ChiefBrain = choice.Name.Length == 0 ? null : choice.Name;
+        _prefs.ChiefBrain = _crew.ChiefBrain;
+        _prefs.Save();
+        UpdateChiefLine();
+    }
+
+    // ----- the "more" menu: start fresh, activity -----
+
+    private async void OnStartFresh(object sender, RoutedEventArgs e)
+    {
+        MoreMenu.IsOpen = false;
+        if (_crew is null || _client is null || _pairing is null) return;
+        if (_view != View.Chief)
+        {
+            await AskAsync("Start fresh", "A bot's chat is a thread: start a new one with New thread on its page. Start fresh is for the chief's chat.", "OK");
+            return;
+        }
+        if (!await AskAsync("Start a new conversation with the chief?",
+                "This conversation stays on the service: open the chief's panel and find it under History. The chief starts the new one with no memory of this chat (its Soul and MEMORY.md still apply).",
+                "Start fresh", "Keep this one"))
+            return;
+        _prefs.ChiefSession = $"windows-{_pairing.NodeId}-{DateTime.Now:yyyyMMddHHmmss}";
+        _prefs.Save();
+        var old = _crew;
+        old.Changed -= Render;
+        _crew = new CrewSession(_client, () => _pairing!.Token, SessionId) { PrivateMode = old.PrivateMode, ChiefBrain = old.ChiefBrain };
+        _crew.Changed += Render;
+        _chatSignature = _pinnedSignature = "";
+        try
+        {
+            await _crew.RefreshTeamAsync();
+            await _crew.RefreshCommandsAsync();
+        }
+        catch (ApiException ex) { ShowError(ex); }
+        Go(View.Chief);
+    }
+
+    private async void OnActivity(object sender, RoutedEventArgs e)
+    {
+        MoreMenu.IsOpen = false;
+        if (_client is null) return;
+        try
+        {
+            var records = await _client.AuditAsync(Token, 200);
+            var lines = records.AsEnumerable().Reverse().Select(r =>
+            {
+                string Get(string key) => r.TryGetProperty(key, out var v) ? v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : v.ToString() : "";
+                var at = Times.Short(Get("at") is { Length: > 0 } a ? a : Get("ts"));
+                var extra = string.Join(" · ", new[] { "action", "bot", "decided_by", "status", "door", "approval_id", "task_id", "tool" }
+                    .Select(k => (k, v: Get(k))).Where(p => p.v.Length > 0 && p.v != "null").Select(p => $"{p.k} {p.v}"));
+                return $"{at}  {Get("event")}" + (extra.Length > 0 ? "\n      " + extra : "");
+            });
+            ShowViewer("Activity — the audit log", $"The latest {records.Count} records, newest first. Every tool call, approval and settings change is written here; nothing can run unlogged.",
+                records.Count == 0 ? "(no records yet)" : string.Join("\n", lines));
+        }
+        catch (ApiException ex) when (ex.HttpCode == 403)
+        {
+            await AskAsync("Activity", "This PC was not given the status capability, so it cannot read the audit log. Pair it again with that capability to see it.", "OK");
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    // ----- alerts: a sound and a taskbar flash, by each bot's own switches -----
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FlashInfo
+    {
+        public uint Size;
+        public IntPtr Window;
+        public uint Flags;
+        public uint Count;
+        public uint Timeout;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool FlashWindowEx(ref FlashInfo info);
+
+    private bool AlertOn(string botId, string alert) => !_alertPrefs.TryGetValue(botId, out var voice) || voice.Alert(alert);
+
+    /// <summary>After a poll: a new approval waiting, a task done, a task failed — each alerts if that bot's switch is on.</summary>
+    private void CheckAlerts()
+    {
+        if (_crew is null) return;
+        var review = _crew.Review.ToDictionary(a => a.Id, a => a.BotId.Length == 0 ? "chief" : a.BotId);
+        var tasks = _crew.Bots.ToDictionary(b => b.Id, b => (b.Tasks.Done, b.Tasks.Failed));
+        if (_alertsPrimed)
+        {
+            var alert = review.Where(a => !_seenReview.Contains(a.Key)).Any(a => AlertOn(a.Value, "approval_needed"));
+            foreach (var (id, now) in tasks)
+            {
+                if (!_seenTasks.TryGetValue(id, out var before)) continue;
+                if (now.Done > before.Done && AlertOn(id, "task_done")) alert = true;
+                if (now.Failed > before.Failed && AlertOn(id, "task_failed")) alert = true;
+            }
+            if (alert) Alert();
+        }
+        _seenReview = review.Keys.ToHashSet();
+        _seenTasks = tasks;
+        _alertsPrimed = true;
+    }
+
+    private void Alert(bool force = false)
+    {
+        System.Media.SystemSounds.Asterisk.Play();
+        if (IsActive && !force) return;
+        var info = new FlashInfo
+        {
+            Size = (uint)Marshal.SizeOf<FlashInfo>(), Window = new WindowInteropHelper(this).Handle,
+            Flags = 0x3 | 0xC, // the caption and the taskbar button, until the window comes to the front
+            Count = 3, Timeout = 0,
+        };
+        if (info.Window != IntPtr.Zero) FlashWindowEx(ref info);
     }
 }

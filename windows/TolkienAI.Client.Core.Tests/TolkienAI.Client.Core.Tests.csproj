@@ -11,4 +11,8 @@
   <ItemGroup>
     <ProjectReference Include="..\TolkienAI.Client.Core\TolkienAI.Client.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Replies captured from the real service (tests/test_bot_settings.py's rig, branch api-bot-settings). -->
+    <None Include="fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

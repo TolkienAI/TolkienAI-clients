@@ -80,6 +80,8 @@ public sealed class ChatMessage
     public string Tag { get; init; } = "";
     public bool HasTag => Tag.Length > 0;
     public bool IsError { get; init; }
+    /// <summary>The owner's line of a private (Q&amp;A-only) exchange: kept in this window only.</summary>
+    public bool IsPrivate { get; init; }
     public Brush BubbleBrush => (Brush)Application.Current.Resources[IsError ? "BadSurface" : "Surface"];
 }
 
@@ -305,6 +307,8 @@ public sealed class CounterTile
 /// <summary>A bot in the sidebar inbox: avatar, name, role tag, last-activity preview, thread count.</summary>
 public sealed class BotRow
 {
+    public BotRow(TeamCard card, bool selected, ImageSource? avatar = null) : this(card, selected) => Avatar = avatar ?? Avatar;
+
     public BotRow(TeamCard card, bool selected)
     {
         Id = card.Id;
@@ -330,7 +334,7 @@ public sealed class BotRow
     public bool NeedsYou { get; }
     public bool IsSelected { get; }
     public string Status { get; }
-    public ImageSource Avatar { get; }
+    public ImageSource Avatar { get; private set; }
     public Brush PreviewBrush => (Brush)Application.Current.Resources[NeedsYou ? "Warn" : "TextDim"];
     public Brush TagBrush => (Brush)Application.Current.Resources[IsChief ? "AccentHi" : "TextDim"];
     public Brush TagBack => (Brush)Application.Current.Resources[IsChief ? "AccentDim" : "SurfaceHi"];
@@ -377,7 +381,7 @@ public sealed class MapBot
         Role = bot.Role.Length == 0 ? "no role yet" : bot.Role;
         Model = (string.IsNullOrEmpty(bot.BrainEffective) ? "default brain" : bot.BrainEffective!)
                 + (bot.BrainKind == "abliterated" ? " · abliterated" : "");
-        Avatar = Avatars.For(bot.Avatar, bot.Name);
+        Avatar = AvatarsFor.Bot(bot);
         Status = Transcript.StatusWord(bot.Status);
         NeedsYou = bot.Status == "waiting-review";
     }
@@ -414,6 +418,10 @@ public sealed class Choice : Observable
     public string Title { get; init; } = "";
     public string Detail { get; init; } = "";
     public bool HasDetail => Detail.Length > 0;
+    /// <summary>False for a choice that cannot be made now (a brain with no key); <see cref="Warn"/> says why.</summary>
+    public bool Enabled { get; init; } = true;
+    public string Warn { get; init; } = "";
+    public bool HasWarn => Warn.Length > 0;
     public bool On
     {
         get => _on;
@@ -433,3 +441,117 @@ public sealed class Swatch
 
 /// <summary>A row of the @ hint above the composer.</summary>
 public sealed record HintRow(string Tag, string Label);
+
+// ---- the bot panel's settings sections (MainWindow.Settings.cs) ----
+
+/// <summary>One tile in the mascot builder: an expression or a body, drawn in the bot's colour.</summary>
+public sealed class LookTile
+{
+    /// <summary>"expression" or "body": which part of the look this tile sets.</summary>
+    public string Kind { get; init; } = "";
+    public string Name { get; init; } = "";
+    public ImageSource Image { get; init; } = Avatars.Chief;
+    public bool Selected { get; init; }
+    public Brush Ring => Selected ? (Brush)Application.Current.Resources["Gold"] : Brushes.Transparent;
+    public string AutomationName { get; init; } = "";
+}
+
+public sealed class SkillRow : Observable
+{
+    private bool _enabled;
+    public string Name { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string Source { get; init; } = "";
+    public bool Enabled
+    {
+        get => _enabled;
+        set { if (_enabled == value) return; _enabled = value; Changed(); }
+    }
+    public string SwitchName => $"Skill {Name} on";
+    public string DeleteName => $"Delete skill {Name}";
+    public string ViewName => $"View skill {Name}";
+}
+
+/// <summary>A file-like row: a topic file, a daily log, a library file, a past conversation.</summary>
+public sealed class FileRow
+{
+    public string Key { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Line { get; init; } = "";
+    public string Preview { get; init; } = "";
+    public string Text { get; init; } = "";
+    public string OpenName => "open " + Name;
+    public string DeleteName => "delete " + Name;
+}
+
+public sealed class ChangeRow
+{
+    public string Id { get; init; } = "";
+    public string Text { get; init; } = "";
+    public string Counts { get; init; } = "";
+    public string Diff { get; init; } = "";
+    public string File { get; init; } = "";
+    public bool HasDiff => Diff.Length > 0;
+    public bool CanUndo { get; init; } = true;
+    public string Undone { get; init; } = "";
+    public string UndoTip => CanUndo ? "Put the file back as it was before this change" : "Already undone";
+    public string UndoName => "Undo " + Id;
+}
+
+public sealed class RoutineRow : Observable
+{
+    private bool _enabled;
+    public string Id { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string When { get; init; } = "";
+    public string Next { get; init; } = "";
+    public string Last { get; init; } = "";
+    public bool LastIsError { get; init; }
+    public Brush LastBrush => (Brush)Application.Current.Resources[LastIsError ? "Warn" : "TextFaint"];
+    public bool Enabled
+    {
+        get => _enabled;
+        set { if (_enabled == value) return; _enabled = value; Changed(); }
+    }
+    public string SwitchName => $"Routine {Title} on";
+    public string DeleteName => $"Delete routine {Title}";
+}
+
+/// <summary>A tool on the Permissions list: on or off, and whether every use asks first.</summary>
+public sealed class PermRow : Observable
+{
+    private bool _on;
+    private bool _ask;
+    public string Name { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string Policy { get; init; } = "";
+    public bool Editable { get; init; } = true;
+    public bool On
+    {
+        get => _on;
+        set
+        {
+            if (_on == value) return;
+            _on = value;
+            if (!value) _ask = false;
+            Changed(); Changed(nameof(CanAsk)); Changed(nameof(AskFirst));
+        }
+    }
+    public bool AskFirst
+    {
+        get => _ask;
+        set { if (_ask == value) return; _ask = value; Changed(); }
+    }
+    public bool CanAsk => Editable && _on;
+    public string AskName => $"Ask before {Name}";
+}
+
+public sealed class CommandRow
+{
+    public string Name { get; init; } = "";
+    public string Slash => "/" + Name;
+    public string Description { get; init; } = "";
+    public string Prompt { get; init; } = "";
+    public string EditName => $"Edit /{Name}";
+    public string DeleteName => $"Delete /{Name}";
+}

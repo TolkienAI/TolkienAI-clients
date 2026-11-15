@@ -1,0 +1,1311 @@
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using TolkienAI.Client;
+
+namespace TolkienAI.Windows;
+
+// The bot panel's settings sections: Identity (with the mascot builder and the picture), Soul, Skills,
+// Memory (MEMORY.md, topic files, daily logs, changes with undo), Library, Routines, Access, Model,
+// Permissions, Voice & alerts, History, Usage and Custom commands. Each one reads from the service and
+// saves through it (section 10 of the served contract); nothing here is invented. Against a service
+// without section 10 only what PATCH can do is offered, and the panel says why the rest is missing.
+public partial class MainWindow
+{
+    private Look _look = new();                      // the avatar look being edited (saved with Identity's Save)
+    private int _panelLoad;                          // drops the answers of an older panel load
+    private string _memoryLoaded = "";
+    private string _memoryBot = "";                  // whose MEMORY.md the editor holds: a save goes to that bot only
+    private string _topicBot = "";
+    private bool _addingRoutine;
+    private string? _topicOpen;
+    private string _topicLoaded = "";
+    private List<DailyLog> _logs = new();
+    private List<MemoryChange> _changes = new();
+    private List<NodeInfo>? _nodes;
+    private string _nodesProblem = "";
+    private string _voiceLoaded = "";
+
+    private string Token => _pairing?.Token ?? "";
+    private Bot? PanelBot => _crew?.OpenBot?.Bot;
+    private BotDetail? PanelDetail => _crew?.OpenBot;
+    private bool HasSettings => PanelDetail?.HasSettings == true;
+
+    /// <summary>Sections that need section 10 of the contract: hidden (with a note) against an older service.</summary>
+    private IEnumerable<Border> NewSections => new[] { CardSkills, CardMemory, CardLibrary, CardRoutines, CardAccess, CardVoice, CardCommands };
+
+    // ================================================================== filling the forms from the bot
+
+    private void FillSettings(BotDetail detail)
+    {
+        var bot = detail.Bot;
+        var chief = bot.IsChief;
+        if (chief) _chiefDetail = detail;
+        _filling = true;
+        try
+        {
+            PanelOlder.Visibility = detail.HasSettings ? Visibility.Collapsed : Visibility.Visible;
+            ApplyPanelSearch();
+
+            FillIdentity(detail);
+            FillSoul(detail);
+            FillModel(detail);
+            FillPermissions(detail);
+            FillAccess(detail);
+            FillVoice(detail);
+            FillCommands();
+            ConversationsBlock.Visibility = chief ? Visibility.Visible : Visibility.Collapsed;
+            SkillsNote.Visibility = Visibility.Collapsed;
+            TopicEditor.Visibility = Visibility.Collapsed;
+            _topicOpen = null;
+            foreach (var saved in new[] { SavedIdentity, SavedSoul, SavedModel, SavedAccess, SavedPermissions, SavedVoice, SavedCommand })
+                saved.Visibility = Visibility.Collapsed;
+        }
+        finally { _filling = false; }
+        RenderIdentity();
+        UpdateSoulSave();
+        UpdateModelSave();
+        UpdatePermissionsSave();
+        UpdateAccessSave();
+        UpdateVoiceSave();
+        UpdateCommandSave();
+        UpdateRoutineForm();
+    }
+
+    /// <summary>Everything the sections read besides the bot itself, in parallel. Each fills its own section when it lands.</summary>
+    private async Task LoadPanelDataAsync(string botId)
+    {
+        if (_client is null || _crew is null || PanelDetail is not { } detail || detail.Bot.Id != botId) return;
+        var gen = ++_panelLoad;
+        bool Current() => gen == _panelLoad && PanelBot?.Id == botId;
+        var work = new List<Task> { LoadCommandsAsync() };
+        if (detail.HasSettings)
+        {
+            work.Add(Load(() => _client.MemoryAsync(Token, botId), m => { if (Current()) FillMemory(m, botId); }, e => MemoryCount.Text = "Could not read MEMORY.md: " + e.Message));
+            work.Add(Load(() => _client.TopicsAsync(Token, botId), t => { if (Current()) FillTopics(t); }));
+            work.Add(Load(() => _client.LogsAsync(Token, botId), l => { if (Current()) FillLogs(l); }));
+            work.Add(Load(() => _client.ChangesAsync(Token, botId), c => { if (Current()) FillChanges(c); }));
+            work.Add(Load(() => _client.SkillsAsync(Token, botId), s => { if (Current()) FillSkills(s); }, e => Note(SkillsNote, "Could not read the skills: " + e.Message, bad: true)));
+            work.Add(Load(() => _client.RoutinesAsync(Token, botId), r => { if (Current()) FillRoutines(r); }, e => RoutineEngine.Text = "Could not read the routines: " + e.Message));
+            work.Add(Load(() => _client.BotUsageAsync(Token, botId), u => { if (Current()) FillUsage(u); }));
+            work.Add(Load(() => _client.LibraryAsync(Token), l => { if (Current()) FillLibrary(l); }, e => LibraryHow.Text = "Could not read the library: " + e.Message));
+            if (detail.Bot.IsChief)
+                work.Add(Load(() => _client.BotHistoryAsync(Token, botId), h => { if (Current()) FillConversations(h); }));
+            if (_nodes is null && !detail.Bot.IsChief)
+                work.Add(Load(() => _client.NodesAsync(Token), n => { _nodes = n; if (Current()) { _filling = true; try { FillAccess(PanelDetail!); } finally { _filling = false; } UpdateAccessSave(); } },
+                    e => { _nodesProblem = e.HttpCode == 403 ? "This PC was not given the status capability, so it cannot list the paired devices." : e.Message; if (Current()) FillAccess(PanelDetail!); }));
+        }
+        await Task.WhenAll(work);
+    }
+
+    private static async Task Load<T>(Func<Task<T>> get, Action<T> fill, Action<ApiException>? failed = null)
+    {
+        try { fill(await get()); }
+        catch (ApiException e) { failed?.Invoke(e); }
+    }
+
+    private static void Note(TextBlock line, string text, bool bad = false)
+    {
+        line.Text = text;
+        line.Foreground = (Brush)Application.Current.Resources[bad ? "Bad" : "Accent"];
+        line.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// A save: the server's own words on failure; on success only the saved section is filled again from the
+    /// server's answer, so what is being typed in the other sections is left alone.
+    /// </summary>
+    private async Task<bool> SaveStepAsync(Func<Task> work, TextBlock? saved, Action<BotDetail> fill, Action update)
+    {
+        if (_crew is null || _working) return false;
+        _working = true;
+        ClearError();
+        try
+        {
+            await work();
+            await _crew.RefreshTeamAsync();
+            await _crew.RefreshOpenBotAsync();
+            _working = false;
+            RenderPanel(refill: false);
+            if (PanelDetail is { } detail)
+            {
+                _filling = true;
+                try { fill(detail); }
+                finally { _filling = false; }
+            }
+            update();
+            if (saved is not null) saved.Visibility = Visibility.Visible;
+            return true;
+        }
+        catch (Exception ex) { ShowError(ex); return false; }
+        finally { _working = false; }
+    }
+
+    /// <summary>A bot's lists and editors are emptied when the panel moves to another bot, until that bot's are read.</summary>
+    private void ClearPanelData()
+    {
+        _memoryBot = _topicBot = "";
+        _memoryLoaded = "";
+        _filling = true;
+        try { MemoryText.Text = ""; TopicText.Text = ""; }
+        finally { _filling = false; }
+        SaveMemory.IsEnabled = false;
+        MemoryCount.Text = "reading…";
+        _topicOpen = null;
+        TopicEditor.Visibility = Visibility.Collapsed;
+        foreach (var list in new ItemsControl[] { TopicList, LogList, ChangeList, SkillList, RoutineList, LibraryList, PanelConversations, UsageByBrain, UsageRecent })
+            list.ItemsSource = null;
+        foreach (var empty in new UIElement[] { TopicsEmpty, LogsEmpty, ChangesEmpty, SkillsEmpty, RoutinesEmpty, LibraryEmpty })
+            empty.Visibility = Visibility.Collapsed;
+        RoutineEngine.Text = LibraryHow.Text = LibraryNote.Text = ConversationsLine.Text = "";
+    }
+
+    // ================================================================== search
+
+    private void OnPanelSearch(object sender, TextChangedEventArgs e) => ApplyPanelSearch();
+
+    private void ApplyPanelSearch()
+    {
+        if (PanelSections is null || PanelSearch is null) return;
+        var q = PanelSearch.Text.Trim();
+        var any = false;
+        foreach (var card in PanelSections.Children.OfType<Border>())
+        {
+            var needsNew = NewSections.Contains(card);
+            var allowed = !needsNew || HasSettings;
+            var head = card.Child is StackPanel { Children.Count: > 0 } sp && sp.Children[0] is ToggleButton t ? HeadName(t) : "";
+            var match = q.Length == 0 || head.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || (card.Tag as string ?? "").Contains(q, StringComparison.OrdinalIgnoreCase);
+            card.Visibility = allowed && match ? Visibility.Visible : Visibility.Collapsed;
+            if (allowed && match) any = true;
+            // a search opens what it found
+            if (q.Length > 0 && allowed && match && card.Child is StackPanel { Children.Count: > 0 } open && open.Children[0] is ToggleButton toggle)
+                toggle.IsChecked = true;
+        }
+        PanelNoMatch.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static string HeadName(ToggleButton t) => System.Windows.Automation.AutomationProperties.GetName(t).Replace(" section", "");
+
+    // ================================================================== Identity
+
+    private static readonly string[] Shapes = { "mascot", "circle", "rounded", "square" };
+
+    private void FillIdentity(BotDetail detail)
+    {
+        var bot = detail.Bot;
+        var chief = bot.IsChief;
+        _panelColor = bot.Avatar.Color;
+        _look = detail.Identity?.Avatar.ToLook() ?? bot.Look.Copy();
+        PanelName.Text = bot.Name;
+        PanelRole.Text = bot.Role;
+        PanelGlyph.Text = bot.Avatar.Glyph;
+        PanelGroup.Text = bot.Group;
+        PanelNameRole.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
+        PanelChiefIdentity.Visibility = chief ? Visibility.Visible : Visibility.Collapsed;
+        PanelGroups.ItemsSource = Departments.GroupNames(_crew!.Bots);
+        var hasImage = detail.Identity?.Avatar.Image is not null;
+        StyleMascot.IsEnabled = detail.HasSettings;
+        StyleImage.IsEnabled = hasImage;
+        StyleImage.ToolTip = hasImage ? null : "Upload a picture first";
+        ToolTipService.SetShowOnDisabled(StyleImage, true);
+        UploadPicture.IsEnabled = detail.HasSettings;
+        RemovePicture.IsEnabled = hasImage;
+        ResetMascot.IsEnabled = detail.HasSettings;
+        PictureNote.Text = !detail.HasSettings ? "Pictures and mascots need the updated service (see the note at the top)."
+            : hasImage ? $"Uploaded: {Words.Bytes(detail.Identity!.Avatar.Image!.Bytes)}, {Words.Ago(detail.Identity.Avatar.Image.UpdatedAt)}. Kept in the bot's own folder on the server."
+            : "PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the server.";
+        var why = detail.Identity?.Generate.Why ?? "Generating an avatar needs the updated service and an image provider; neither is here.";
+        GenerateWhy.Text = why;
+        GenerateAvatar.ToolTip = why;
+        if (hasImage && Mascot.Picture(bot.Id, detail.Identity!.Avatar.Image!.UpdatedAt) is null) _ = FetchPictureAsync(bot.Id, detail.Identity.Avatar.Image.UpdatedAt);
+    }
+
+    private void RenderIdentity()
+    {
+        if (PanelBot is not { } bot || PanelSwatches is null || SaveIdentity is null) return;
+        _filling = true;
+        try
+        {
+            StyleGlyph.IsChecked = _look.Style == "glyph";
+            StyleMascot.IsChecked = _look.Style == "mascot";
+            StyleImage.IsChecked = _look.Style == "image";
+            foreach (var (radio, shape) in new[] { (ShapeMascot, "mascot"), (ShapeCircle, "circle"), (ShapeRounded, "rounded"), (ShapeSquare, "square") })
+                radio.IsChecked = _look.Shape == shape;
+            FeaturesLight.IsChecked = _look.Features != "dark";
+            FeaturesDark.IsChecked = _look.Features == "dark";
+        }
+        finally { _filling = false; }
+        GlyphRow.Visibility = _look.Style == "glyph" ? Visibility.Visible : Visibility.Collapsed;
+        MascotBuilder.Visibility = _look.Style == "mascot" ? Visibility.Visible : Visibility.Collapsed;
+        var colors = PanelDetail?.Identity?.Options.Colors is { Count: > 0 } offered ? offered.ToArray() : Departments.AvatarPalette;
+        PanelSwatches.ItemsSource = colors.Select(hex => new Swatch { Hex = hex, Selected = string.Equals(hex, _panelColor, StringComparison.OrdinalIgnoreCase) }).ToList();
+        if (_look.Style == "mascot")
+        {
+            ExpressionGrid.ItemsSource = Mascot.ExpressionNames.Select(name => new LookTile
+            {
+                Kind = "expression", Name = name, Selected = name == _look.Expression, AutomationName = "expression " + name,
+                Image = Mascot.Draw(_panelColor, Copy(_look, expression: name, shape: "mascot")),
+            }).ToList();
+            BodyGrid.ItemsSource = Mascot.BodyNames.Select(name => new LookTile
+            {
+                Kind = "body", Name = name, Selected = name == _look.Body, AutomationName = "body " + name,
+                Image = Mascot.Draw(_panelColor, Copy(_look, body: name, shape: "mascot")),
+            }).ToList();
+        }
+        var glyph = PanelGlyph.Text.Trim();
+        PanelAvatarPreview.Source = _look.Style switch
+        {
+            "image" => Mascot.Picture(bot.Id, PanelDetail?.Identity?.Avatar.Image?.UpdatedAt) ?? Mascot.Draw(_panelColor, _look),
+            "mascot" => Mascot.Draw(_panelColor, _look),
+            _ => Avatars.For(_panelColor, glyph.Length > 0 ? glyph : bot.Avatar.Glyph),
+        };
+        SaveIdentity.IsEnabled = !_working && (!IdentityChanges(bot).IsEmpty || LookChanged());
+    }
+
+    private static Look Copy(Look l, string? expression = null, string? body = null, string? shape = null) => new()
+    {
+        Style = "mascot", Shape = shape ?? l.Shape, Body = body ?? l.Body, Expression = expression ?? l.Expression, Features = l.Features,
+    };
+
+    private bool LookChanged()
+    {
+        if (!HasSettings || PanelDetail?.Identity?.Avatar is not { } a) return false;
+        return a.Style != _look.Style || a.Shape != _look.Shape || a.Body != _look.Body || a.Expression != _look.Expression || a.Features != _look.Features;
+    }
+
+    private BotFields IdentityChanges(Bot bot)
+    {
+        var name = PanelName.Text.Trim();
+        var role = PanelRole.Text.Trim();
+        var glyph = PanelGlyph.Text.Trim();
+        var group = PanelGroup.Text.Trim();
+        return new BotFields(
+            Name: !bot.IsChief && name.Length > 0 && name != bot.Name ? name : null,
+            Role: !bot.IsChief && role != bot.Role ? role : null,
+            AvatarGlyph: glyph.Length > 0 && glyph != bot.Avatar.Glyph ? glyph : null,
+            AvatarColor: !string.Equals(_panelColor, bot.Avatar.Color, StringComparison.OrdinalIgnoreCase) ? _panelColor : null,
+            Group: group != bot.Group ? group : null);
+    }
+
+    private void IdentityEdited()
+    {
+        if (_filling) return;
+        SavedIdentity.Visibility = Visibility.Collapsed;
+        RenderIdentity();
+    }
+
+    private void OnIdentityChanged(object sender, TextChangedEventArgs e) => IdentityEdited();
+
+    private void OnStylePicked(object sender, RoutedEventArgs e)
+    {
+        if (_filling || sender is not RadioButton { IsChecked: true } r) return;
+        _look.Style = r == StyleGlyph ? "glyph" : r == StyleImage ? "image" : "mascot";
+        IdentityEdited();
+    }
+
+    private void OnShapePicked(object sender, RoutedEventArgs e)
+    {
+        if (_filling || sender is not RadioButton { IsChecked: true, Tag: string shape }) return;
+        _look.Shape = shape;
+        IdentityEdited();
+    }
+
+    private void OnFeaturesPicked(object sender, RoutedEventArgs e)
+    {
+        if (_filling || sender is not RadioButton { IsChecked: true, Tag: string features }) return;
+        _look.Features = features;
+        IdentityEdited();
+    }
+
+    private void OnLookTile(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: LookTile tile }) return;
+        if (tile.Kind == "body") _look.Body = tile.Name; else _look.Expression = tile.Name;
+        IdentityEdited();
+    }
+
+    private void OnResetMascot(object sender, RoutedEventArgs e)
+    {
+        _look = new Look { Style = "mascot", Shape = "circle", Body = "pebble", Expression = "calm", Features = "light" };
+        IdentityEdited();
+    }
+
+    private void OnSwatchClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: Swatch swatch }) return;
+        _panelColor = swatch.Hex;
+        IdentityEdited();
+    }
+
+    private void OnPanelGroupPick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: string group }) PanelGroup.Text = group;
+    }
+
+    private async void OnSaveIdentity(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null || _crew is null) return;
+        var fields = IdentityChanges(bot);
+        var look = LookChanged() ? _look.Copy() : null;
+        await SaveStepAsync(async () =>
+        {
+            if (!fields.IsEmpty) await _crew.EditBotAsync(bot.Id, fields);
+            if (look is not null) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Look = look });
+        }, SavedIdentity, FillIdentity, RenderIdentity);
+    }
+
+    private async void OnUploadPicture(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = $"A picture for {bot.Name}",
+            Filter = "Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.webp",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        var max = PanelDetail?.Identity?.Options.ImageMaxBytes is > 0 and var m ? m : 196_608;
+        var (data, why) = Mascot.Shrink(dialog.FileName, max);
+        if (data is null) { await AskAsync("Not uploaded", why, "OK"); return; }
+        await SaveStepAsync(async () =>
+        {
+            var detail = await _client.UploadAvatarAsync(Token, bot.Id, data);
+            Mascot.Remember(bot.Id, detail.Identity?.Avatar.Image?.UpdatedAt, data);
+        }, null, FillIdentity, RenderIdentity);
+    }
+
+    private async void OnRemovePicture(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null) return;
+        if (!await AskAsync($"Remove {bot.Name}'s picture?", "It is deleted from the bot's folder on the server; the bot is drawn as its mascot again.", "Remove", "Keep it")) return;
+        await SaveStepAsync(() => _client.DeleteAvatarAsync(Token, bot.Id), null, FillIdentity, RenderIdentity);
+    }
+
+    // ================================================================== pictures in every list
+
+    private readonly HashSet<string> _picturesInFlight = new();
+
+    /// <summary>Fetches each uploaded picture once per version, then redraws.</summary>
+    private void EnsurePictures()
+    {
+        if (_crew is null) return;
+        foreach (var bot in _crew.Bots.Where(b => b.Look.Style == "image" && b.Look.HasImage && Mascot.Picture(b.Id, b.Look.ImageUpdatedAt) is null))
+            _ = FetchPictureAsync(bot.Id, bot.Look.ImageUpdatedAt);
+    }
+
+    private async Task FetchPictureAsync(string botId, string? version)
+    {
+        if (_client is null || !_picturesInFlight.Add($"{botId}|{version}")) return;
+        try
+        {
+            if (await _client.AvatarImageAsync(Token, botId) is { } data && Mascot.Remember(botId, version, data) is not null)
+            {
+                _chatSignature = "";
+                Render();
+                if (PanelBot?.Id == botId) RenderIdentity();
+            }
+        }
+        catch (ApiException) { /* the drawn look stays; the next poll tries again */ }
+        finally { _picturesInFlight.Remove($"{botId}|{version}"); }
+    }
+
+    // ================================================================== Soul
+
+    private void FillSoul(BotDetail detail)
+    {
+        var chief = detail.Bot.IsChief;
+        PanelSoul.Text = detail.Soul?.Text ?? detail.Bot.Personality ?? "";
+        PanelSoul.MaxLength = detail.Soul?.MaxChars ?? (chief ? 0 : 2000);
+        PanelSoul.IsReadOnly = chief && !detail.HasSettings;
+        PanelSoulWhere.Text = chief && !detail.HasSettings
+            ? "The chief's soul needs the updated service (see the note at the top)."
+            : "Standing instructions in your own words: how it should sound and work — "
+              + (detail.Soul?.Where is { Length: > 0 } where ? where : "added to this bot's prompt on every task") + ". They never override its rules.";
+    }
+
+    private void UpdateSoulSave()
+    {
+        if (PanelBot is not { } bot || SaveSoul is null) return;
+        var max = PanelSoul.MaxLength > 0 ? PanelSoul.MaxLength : 20000;
+        PanelSoulCount.Text = $"{PanelSoul.Text.Length:N0} / {max:N0} characters";
+        SaveSoul.IsEnabled = !_working && !PanelSoul.IsReadOnly && PanelSoul.Text.Trim() != ((PanelDetail?.Soul?.Text ?? bot.Personality) ?? "").Trim();
+    }
+
+    private void OnSoulChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_filling) return;
+        SavedSoul.Visibility = Visibility.Collapsed;
+        UpdateSoulSave();
+    }
+
+    private async void OnSaveSoul(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is { } bot && _crew is not null)
+            await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Personality: PanelSoul.Text.Trim())), SavedSoul, FillSoul, UpdateSoulSave);
+    }
+
+    // ================================================================== Skills
+
+    private void FillSkills(List<Skill> skills)
+    {
+        SkillList.ItemsSource = skills.Select(s => new SkillRow
+        {
+            Name = s.Name, Description = s.Description.Length > 0 ? s.Description : "(no description)",
+            Source = "Source: " + (s.Source.Length > 0 ? s.Source : "added by hand") + $" · {Words.Bytes(s.Bytes)}", Enabled = s.Enabled,
+        }).ToList();
+        SkillsEmpty.Visibility = skills.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnSkillRepoKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OnImportSkills(sender, e);
+    }
+
+    private async void OnImportSkills(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null || _working) return;
+        var repo = SkillRepo.Text.Trim();
+        if (repo.Length == 0) { Note(SkillsNote, "Say which repository: owner/repo, or its github.com address.", bad: true); return; }
+        _working = true;
+        ImportSkill.IsEnabled = false;
+        Note(SkillsNote, $"Reading {repo} on GitHub…");
+        try
+        {
+            var done = await _client.ImportSkillsAsync(Token, bot.Id, repo);
+            FillSkills(done.Skills);
+            var parts = new List<string>();
+            if (done.Imported.Count > 0) parts.Add($"imported {done.Imported.Count}: {string.Join(", ", done.Imported.Select(s => s.Name))}");
+            if (done.Updated.Count > 0) parts.Add($"updated {done.Updated.Count}: {string.Join(", ", done.Updated.Select(s => s.Name))}");
+            Note(SkillsNote, $"From {done.Repo} — {string.Join("; ", parts)}.");
+            SkillRepo.Clear();
+        }
+        catch (ApiException ex) { Note(SkillsNote, ex.Message, bad: true); }
+        finally { _working = false; ImportSkill.IsEnabled = true; }
+    }
+
+    private async void OnSkillToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SkillRow row } || PanelBot is not { } bot || _client is null) return;
+        try
+        {
+            var skill = await _client.SetSkillAsync(Token, bot.Id, row.Name, row.Enabled);
+            row.Enabled = skill.Enabled;
+            Note(SkillsNote, $"{row.Name} is {(skill.Enabled ? "on" : "off")}.");
+        }
+        catch (ApiException ex) { row.Enabled = !row.Enabled; Note(SkillsNote, ex.Message, bad: true); }
+    }
+
+    private async void OnDeleteSkill(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SkillRow row } || PanelBot is not { } bot || _client is null) return;
+        if (!await AskAsync($"Delete the skill {row.Name}?", $"Its SKILL.md is removed from {bot.Name}'s folder. Import it again to get it back.", "Delete", "Keep it")) return;
+        try { FillSkills(await _client.DeleteSkillAsync(Token, bot.Id, row.Name)); Note(SkillsNote, $"{row.Name} deleted."); }
+        catch (ApiException ex) { Note(SkillsNote, ex.Message, bad: true); }
+    }
+
+    private async void OnViewSkill(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SkillRow row } || PanelBot is not { } bot || _client is null) return;
+        try
+        {
+            var skill = await _client.SkillAsync(Token, bot.Id, row.Name);
+            ShowViewer($"{row.Name} — SKILL.md", $"{skill.Source} · {(skill.Enabled ? "on" : "off")} · {Words.Bytes(skill.Bytes)}", skill.Text ?? "");
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    // ================================================================== Memory
+
+    private void FillMemory(MemoryFile m, string botId)
+    {
+        _memoryBot = botId;
+        _memoryLoaded = m.Text;
+        _filling = true;
+        try { MemoryText.Text = m.Text; MemoryText.MaxLength = m.MaxChars; }
+        finally { _filling = false; }
+        UpdateMemorySave(m.UpdatedAt);
+    }
+
+    private void UpdateMemorySave(string? updatedAt = null)
+    {
+        SaveMemory.IsEnabled = !_working && _memoryBot.Length > 0 && _memoryBot == PanelBot?.Id && MemoryText.Text != _memoryLoaded;
+        MemoryCount.Text = $"{MemoryText.Text.Length:N0} / {MemoryText.MaxLength:N0}" + (SaveMemory.IsEnabled ? " · not saved" : updatedAt is null ? "" : " · saved " + Words.Ago(updatedAt));
+    }
+
+    private void OnMemoryChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_filling) UpdateMemorySave();
+    }
+
+    private async void OnSaveMemory(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null || _working || _memoryBot != bot.Id) return;
+        _working = true;
+        try
+        {
+            var saved = await _client.SaveMemoryAsync(Token, bot.Id, MemoryText.Text);
+            _working = false;
+            FillMemory(saved, bot.Id);
+            MemoryCount.Text += saved.Change is { } c ? $" · {Words.Counts(c)}" : " · nothing changed";
+            FillChanges(await _client.ChangesAsync(Token, bot.Id));
+        }
+        catch (ApiException ex) { ShowError(ex); }
+        finally { _working = false; }
+    }
+
+    private void FillTopics(List<TopicInfo> topics)
+    {
+        TopicList.ItemsSource = topics.Select(t => new FileRow { Key = t.Name, Name = t.Name + ".md", Line = $"{Words.Bytes(t.Bytes)} · {Words.Ago(t.UpdatedAt)}" }).ToList();
+        TopicsEmpty.Visibility = topics.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async Task RefreshMemoryListsAsync(string botId)
+    {
+        if (_client is null) return;
+        try { FillTopics(await _client.TopicsAsync(Token, botId)); } catch (ApiException) { }
+        try { FillChanges(await _client.ChangesAsync(Token, botId)); } catch (ApiException) { }
+    }
+
+    private async void OnOpenTopic(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FileRow row } || PanelBot is not { } bot) return;
+        await OpenTopicAsync(bot.Id, row.Key);
+    }
+
+    private async Task OpenTopicAsync(string botId, string name)
+    {
+        if (_client is null) return;
+        try
+        {
+            var topic = await _client.TopicAsync(Token, botId, name);
+            if (PanelBot?.Id != botId) return;
+            _topicBot = botId;
+            _topicOpen = topic.Name;
+            _topicLoaded = topic.Text;
+            _filling = true;
+            try { TopicText.Text = topic.Text; TopicText.MaxLength = topic.MaxChars; }
+            finally { _filling = false; }
+            TopicTitle.Text = topic.File;
+            TopicEditor.Visibility = Visibility.Visible;
+            UpdateTopicSave();
+            TopicText.Focus();
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    private void UpdateTopicSave()
+    {
+        SaveTopic.IsEnabled = !_working && _topicOpen is not null && TopicText.Text != _topicLoaded;
+        TopicCount.Text = $"{TopicText.Text.Length:N0} / {TopicText.MaxLength:N0}" + (SaveTopic.IsEnabled ? " · not saved" : "");
+    }
+
+    private void OnTopicChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_filling) UpdateTopicSave();
+    }
+
+    private void OnCloseTopic(object sender, RoutedEventArgs e)
+    {
+        TopicEditor.Visibility = Visibility.Collapsed;
+        _topicOpen = null;
+    }
+
+    private async void OnSaveTopic(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null || _topicOpen is null || _working || _topicBot != bot.Id) return;
+        _working = true;
+        try
+        {
+            var (topic, change) = await _client.SaveTopicAsync(Token, bot.Id, _topicOpen, TopicText.Text);
+            _topicLoaded = topic.Text;
+            _working = false;
+            UpdateTopicSave();
+            TopicCount.Text += change is { } c ? $" · saved, {Words.Counts(c)}" : " · nothing changed";
+            await RefreshMemoryListsAsync(bot.Id);
+        }
+        catch (ApiException ex) { ShowError(ex); }
+        finally { _working = false; }
+    }
+
+    private async void OnDeleteTopic(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FileRow row } || PanelBot is not { } bot || _client is null) return;
+        if (!await AskAsync($"Delete {row.Name}?", "The change is recorded under Changes, where Undo puts it back.", "Delete", "Keep it")) return;
+        try
+        {
+            FillTopics(await _client.DeleteTopicAsync(Token, bot.Id, row.Key));
+            if (_topicOpen == row.Key) OnCloseTopic(sender, e);
+            FillChanges(await _client.ChangesAsync(Token, bot.Id));
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    private void OnNewTopicChanged(object sender, TextChangedEventArgs e)
+    {
+        var name = TopicNames.Normalize(NewTopicName.Text);
+        NewTopic.IsEnabled = name.Length > 0;
+        NewTopic.ToolTip = name.Length > 0 ? $"Creates {name}.md" : null;
+    }
+
+    private void OnNewTopicKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !NewTopic.IsEnabled) return;
+        e.Handled = true;
+        OnNewTopic(sender, e);
+    }
+
+    private async void OnNewTopic(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null) return;
+        try
+        {
+            var topic = await _client.CreateTopicAsync(Token, bot.Id, NewTopicName.Text.Trim());
+            NewTopicName.Clear();
+            await RefreshMemoryListsAsync(bot.Id);
+            await OpenTopicAsync(bot.Id, topic.Name);
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    private void FillLogs(List<DailyLog> logs)
+    {
+        _logs = logs;
+        LogList.ItemsSource = logs.Select(l => new FileRow
+        {
+            Key = l.Date, Name = l.Date + ".md", Text = l.Text,
+            Line = $"{l.Lines} line{(l.Lines == 1 ? "" : "s")} · {Words.Bytes(l.Bytes)} · {Words.Ago(l.UpdatedAt)}",
+        }).ToList();
+        LogsEmpty.Visibility = logs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnOpenLog(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FileRow row }) return;
+        var log = _logs.FirstOrDefault(l => l.Date == row.Key);
+        ShowViewer($"{PanelBot?.Name} — {row.Name}", row.Line + (log?.Truncated == true ? " · showing the first 64 KB" : "") + " · written by the service, never added to a conversation",
+            row.Text.Length == 0 ? "(empty)" : row.Text);
+    }
+
+    private void FillChanges(List<MemoryChange> changes)
+    {
+        _changes = changes;
+        var name = PanelBot?.Name ?? "the bot";
+        ChangeList.ItemsSource = changes.Select(c => new ChangeRow
+        {
+            Id = c.Id, Text = Words.Change(c, name), Counts = Words.Counts(c), Diff = c.Diff, File = c.File,
+            CanUndo = c.UndoneBy is null, Undone = c.UndoneBy is null ? "" : $"· undone by {c.UndoneBy}",
+        }).ToList();
+        ChangesEmpty.Visibility = changes.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnShowChange(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ChangeRow row })
+            ShowViewer($"{row.File} — {row.Id}", row.Text + " · " + row.Counts, row.Diff);
+    }
+
+    private async void OnUndoChange(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ChangeRow row } || PanelBot is not { } bot || _client is null) return;
+        try
+        {
+            (MemoryChange? Undo, List<MemoryChange> Changes) done;
+            try { done = await _client.UndoAsync(Token, bot.Id, row.Id); }
+            catch (ApiException ex) when (ex.HttpCode == 409 && ex.Message.Contains("has changed since", StringComparison.Ordinal))
+            {
+                // Undoing an older change also throws away the later ones to that file: only on the owner's word.
+                var later = _changes.TakeWhile(c => c.Id != row.Id).Where(c => c.File == row.File).ToList();
+                var what = later.Count == 0 ? "it was changed again since" : $"it was changed {later.Count} more time(s) since ({string.Join(", ", later.Select(c => c.Id))})";
+                if (!await AskAsync($"Undo {row.Id} too?",
+                        $"{row.File}: {what}. Undoing this change puts the file back as it was before it, so those later changes are lost as well. Each one stays in the list and can be brought back with its own Undo.",
+                        "Undo anyway", "Cancel"))
+                    return;
+                done = await _client.UndoAsync(Token, bot.Id, row.Id, force: true);
+            }
+            var open = _topicOpen;
+            FillChanges(done.Changes);
+            try { FillMemory(await _client.MemoryAsync(Token, bot.Id), bot.Id); } catch (ApiException) { }
+            try { FillTopics(await _client.TopicsAsync(Token, bot.Id)); } catch (ApiException) { }
+            if (open is not null && done.Undo?.File == $"topics/{open}.md")
+            {
+                OnCloseTopic(sender, e);
+                if (TopicList.ItemsSource is IEnumerable<FileRow> rows && rows.Any(r => r.Key == open)) await OpenTopicAsync(bot.Id, open);
+            }
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    // ================================================================== Library
+
+    private void FillLibrary(LibraryListing listing)
+    {
+        LibraryHow.Text = listing.How;
+        LibraryNote.Text = $"{listing.Files.Count} file(s) in {listing.Folders.Count + 1} folder(s)" + (listing.Truncated ? " — more than shown; the list stops at 500" : "") + ". Click one to read it.";
+        LibraryList.ItemsSource = listing.Files.Select(f => new FileRow { Key = f.Path, Name = f.Path, Line = $"{Words.Bytes(f.Bytes)} · {Words.Ago(f.UpdatedAt)}" }).ToList();
+        LibraryEmpty.Visibility = listing.Files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnRefreshLibrary(object sender, RoutedEventArgs e)
+    {
+        if (_client is null) return;
+        try { FillLibrary(await _client.LibraryAsync(Token)); }
+        catch (ApiException ex) { LibraryHow.Text = "Could not read the library: " + ex.Message; }
+    }
+
+    private async void OnOpenLibraryFile(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FileRow row } || _client is null) return;
+        try
+        {
+            var file = await _client.LibraryFileAsync(Token, row.Key);
+            ShowViewer(file.Path, $"{Words.Bytes(file.Bytes)} · workspace" + (file.Truncated ? " · showing the first part only" : ""),
+                file.Readable ? file.Text ?? "" : (file.Note.Length > 0 ? file.Note : "This file is not plain text, so it is not shown."));
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    // ================================================================== Routines
+
+    private static readonly string[] DayKeys = { "mon", "tue", "wed", "thu", "fri", "sat", "sun" };
+
+    private void FillRoutines(RoutineList list)
+    {
+        RoutineEngine.Text = list.Engine.How;
+        RoutineList.ItemsSource = list.Routines.Select(r => new RoutineRow
+        {
+            Id = r.Id, Title = r.Title, When = r.When, Enabled = r.Enabled,
+            Next = r.Enabled ? $"next: {Times.Short(r.NextRunAt)}" : "switched off — it will not run",
+            Last = Words.LastRun(r), LastIsError = !string.IsNullOrEmpty(r.LastError),
+        }).ToList();
+        RoutinesEmpty.Visibility = list.Routines.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (RoutineDays.ItemsSource is null)
+            RoutineDays.ItemsSource = DayKeys.Select(d => new Choice { Name = d, Title = char.ToUpperInvariant(d[0]) + d[1..], On = d is "mon" or "wed" or "fri" }).ToList();
+    }
+
+    private async Task ReloadRoutinesAsync()
+    {
+        if (PanelBot is not { } bot || _client is null) return;
+        try { FillRoutines(await _client.RoutinesAsync(Token, bot.Id)); }
+        catch (ApiException ex) { RoutineEngine.Text = "Could not read the routines: " + ex.Message; }
+    }
+
+    private void OnRoutineKind(object sender, RoutedEventArgs e) => UpdateRoutineForm();
+
+    private void OnRoutineDay(object sender, RoutedEventArgs e) => UpdateRoutineForm();
+
+    private void OnRoutineFormChanged(object sender, TextChangedEventArgs e) => UpdateRoutineForm();
+
+    private Schedule? RoutineSchedule(out string problem)
+    {
+        problem = "";
+        if (RoutineHourly?.IsChecked == true)
+        {
+            if (int.TryParse(RoutineHours.Text.Trim(), out var hours) && hours is >= 1 and <= 24) return new Schedule { Kind = "hourly", Hours = hours };
+            problem = "Every 1 to 24 hours.";
+            return null;
+        }
+        var at = RoutineAt?.Text.Trim() ?? "";
+        if (!Regex.IsMatch(at, @"^([01]?\d|2[0-3]):[0-5]\d$")) { problem = "Give the time as HH:MM, e.g. 08:30."; return null; }
+        if (RoutineWeekly?.IsChecked == true)
+        {
+            var days = (RoutineDays.ItemsSource as IEnumerable<Choice>)?.Where(c => c.On).Select(c => c.Name).ToList() ?? new List<string>();
+            if (days.Count == 0) { problem = "Pick at least one day."; return null; }
+            return new Schedule { Kind = "weekly", At = at, Days = days };
+        }
+        return new Schedule { Kind = "daily", At = at };
+    }
+
+    private void UpdateRoutineForm()
+    {
+        if (AddRoutine is null || RoutineDays is null) return;
+        var hourly = RoutineHourly.IsChecked == true;
+        RoutineDays.Visibility = RoutineWeekly.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var el in new FrameworkElement[] { RoutineAtLabel, RoutineAt }) el.Visibility = hourly ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var el in new FrameworkElement[] { RoutineHoursLabel, RoutineHours, RoutineHoursUnit }) el.Visibility = hourly ? Visibility.Visible : Visibility.Collapsed;
+        var ok = RoutineSchedule(out var problem) is not null && RoutineText.Text.Trim().Length > 0;
+        AddRoutine.IsEnabled = ok && !_working;
+        RoutineError.Visibility = problem.Length > 0 && RoutineText.Text.Trim().Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RoutineError.Text = problem;
+    }
+
+    private async void OnAddRoutine(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null || _crew is null || _addingRoutine || RoutineSchedule(out _) is not { } schedule) return;
+        _addingRoutine = true;
+        AddRoutine.IsEnabled = false;
+        try
+        {
+            await _client.AddRoutineAsync(Token, bot.Id, RoutineText.Text.Trim(), schedule,
+                sessionId: RoutineReportHere.IsChecked == true ? _crew.ChiefSession : null);
+            RoutineText.Clear();
+            await ReloadRoutinesAsync();
+        }
+        catch (ApiException ex) { RoutineError.Text = ex.Message; RoutineError.Visibility = Visibility.Visible; }
+        finally
+        {
+            _addingRoutine = false;
+            UpdateRoutineForm();
+        }
+    }
+
+    private async void OnRoutineToggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: RoutineRow row } || _client is null) return;
+        try { await _client.SetRoutineAsync(Token, row.Id, row.Enabled); }
+        catch (ApiException ex) { ShowError(ex); }
+        await ReloadRoutinesAsync();
+    }
+
+    private async void OnDeleteRoutine(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: RoutineRow row } || _client is null) return;
+        if (!await AskAsync($"Delete the routine “{row.Title}”?", $"{row.When}. Tasks it already handed out are not affected.", "Delete", "Keep it")) return;
+        try { await _client.DeleteRoutineAsync(Token, row.Id); }
+        catch (ApiException ex) { ShowError(ex); }
+        await ReloadRoutinesAsync();
+    }
+
+    // ================================================================== Access
+
+    private void FillAccess(BotDetail detail)
+    {
+        var chief = detail.Bot.IsChief;
+        var access = detail.Access;
+        var editable = access?.Editable == true;
+        DoorApp.IsChecked = access is null || !access.Doors.TryGetValue("app", out var app) || app;
+        DoorWeb.IsChecked = access is null || !access.Doors.TryGetValue("web", out var web) || web;
+        DoorApp.IsEnabled = DoorWeb.IsEnabled = editable;
+        DoorTelegram.IsChecked = chief && access?.ServiceDoors.TryGetValue("telegram", out var tg) == true && tg;
+        TelegramWhy.Text = access?.Telegram.Why ?? "";
+        DevicesAll.IsChecked = access?.Devices is null;
+        DevicesSome.IsChecked = access?.Devices is not null;
+        DevicesAll.IsEnabled = DevicesSome.IsEnabled = editable;
+        DeviceList.ItemsSource = DeviceRows(access?.Devices ?? new List<string>(), access?.Devices is not null, editable);
+        PanelAccessSave.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        AccessNote.Text = chief
+            ? "The chief is reached through every door switched on in the service's settings: "
+              + string.Join(", ", (access?.ServiceDoors ?? _lastStatus?.Doors ?? new Dictionary<string, bool>()).Select(d => $"{d.Key} {(d.Value ? "on" : "off")}"))
+              + ". Doors are changed on the server, not from here."
+            : _nodesProblem.Length > 0 ? _nodesProblem
+            : "The terminal on the server can always give it work.";
+    }
+
+    private void OnAccessChanged(object sender, RoutedEventArgs e)
+    {
+        if (_filling) return;
+        SavedAccess.Visibility = Visibility.Collapsed;
+        if (sender == DevicesAll || sender == DevicesSome) RebuildDevices();
+        UpdateAccessSave();
+    }
+
+    /// <summary>The device ticks follow "only these devices"; switching to it ticks this PC to start with.</summary>
+    private void RebuildDevices()
+    {
+        var some = DevicesSome.IsChecked == true;
+        var editable = PanelDetail?.Access?.Editable == true;
+        var ticked = (DeviceList.ItemsSource as IEnumerable<Choice>)?.Where(c => c.On).Select(c => c.Name).ToHashSet() ?? new HashSet<string>();
+        var me = _pairing?.NodeId ?? "";
+        if (some && ticked.Count == 0 && me.Length > 0) ticked.Add(me);
+        DeviceList.ItemsSource = DeviceRows(ticked, some, editable);
+    }
+
+    /// <summary>
+    /// The paired devices to tick, plus any device id the bot's list names that the device list does not (no longer
+    /// paired, or the list could not be read) — kept ticked, so saving never drops a device nobody unticked.
+    /// </summary>
+    private List<Choice> DeviceRows(IEnumerable<string> ticked, bool some, bool editable)
+    {
+        var me = _pairing?.NodeId ?? "";
+        var on = ticked.ToHashSet();
+        var known = _nodes ?? new List<NodeInfo>();
+        var rows = known.Select(n => new Choice
+        {
+            Name = n.Id, Title = n.Name + (n.Id == me ? " (this PC)" : ""), Detail = $"{n.Platform} · {n.Id}",
+            On = some && on.Contains(n.Id), Enabled = editable && some,
+        }).ToList();
+        foreach (var id in on.Where(id => known.All(n => n.Id != id)))
+            rows.Add(new Choice
+            {
+                Name = id, Title = id == me ? $"{id} (this PC)" : id, On = some, Enabled = editable && some,
+                Detail = _nodes is null ? "the device list could not be read; kept as it is" : "not paired any more",
+            });
+        return rows;
+    }
+
+    /// <summary>The access settings as the form has them now.</summary>
+    private AccessSection PendingAccess()
+    {
+        var current = PanelDetail?.Access ?? new AccessSection();
+        var ticked = (DeviceList.ItemsSource as IEnumerable<Choice>)?.Where(c => c.On).Select(c => c.Name).ToList() ?? new List<string>();
+        return new AccessSection
+        {
+            Doors = new Dictionary<string, bool> { ["app"] = DoorApp.IsChecked == true, ["web"] = DoorWeb.IsChecked == true },
+            Devices = DevicesSome.IsChecked == true ? ticked : null,
+            Editable = current.Editable, ServiceDoors = current.ServiceDoors, Telegram = current.Telegram,
+        };
+    }
+
+    private void UpdateAccessSave()
+    {
+        if (SaveAccess is null || PanelDetail?.Access is not { } now) return;
+        var next = PendingAccess();
+        var changed = next.Doors.Any(d => !now.Doors.TryGetValue(d.Key, out var v) || v != d.Value)
+                      || (next.Devices is null) != (now.Devices is null)
+                      || (next.Devices is not null && now.Devices is not null && !next.Devices.ToHashSet().SetEquals(now.Devices));
+        SaveAccess.IsEnabled = now.Editable && changed && !_working;
+        var me = _pairing?.NodeId ?? "";
+        if (now.Editable && next.Devices is not null)
+            AccessNote.Text = next.Devices.Count == 0 ? "No device ticked: no app could give it work (the terminal still can)."
+                : !next.Devices.Contains(me) ? "This PC is not ticked: once saved, this PC cannot give it work."
+                : "Only the ticked devices can give it work. The terminal on the server always can.";
+        else if (now.Editable && !next.Doors.Values.Any(v => v))
+            AccessNote.Text = "Both doors off: no app or browser can give it work (the terminal and its routines still can).";
+    }
+
+    private async void OnSaveAccess(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null) return;
+        var next = PendingAccess();
+        await SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
+        {
+            Doors = next.Doors, Devices = next.Devices, SetDevices = true,
+        }), SavedAccess, FillAccess, UpdateAccessSave);
+    }
+
+    // ================================================================== Model
+
+    private void FillModel(BotDetail detail)
+    {
+        var bot = detail.Bot;
+        var chief = bot.IsChief;
+        var status = _lastStatus;
+        var choices = new List<Choice>();
+        if (!chief)
+            choices.Add(new Choice
+            {
+                Name = "", On = bot.Brain is null,
+                Title = "The chief's default" + (string.IsNullOrEmpty(status?.DefaultBrain) ? "" : $" ({status!.DefaultBrain})"),
+                Detail = "Follows the service's default brain, whatever it is that day.",
+            });
+        if (detail.Model is { } model)
+        {
+            foreach (var c in model.Choices)
+                choices.Add(new Choice
+                {
+                    Name = c.Name, On = !chief && bot.Brain == c.Name || chief && c.Name == bot.BrainEffective,
+                    Title = c.Label.Length > 0 && c.Label != c.Name ? $"{c.Name} — {c.Label}" : c.Name,
+                    Detail = string.Join(" · ", new[] { c.Model, c.Kind == "standard" ? "" : c.Kind, c.Available ? "ready" : "" }.Where(x => x.Length > 0)),
+                    Warn = c.Available ? "" : (c.Configured ? "Not ready: " : "Unavailable: ") + c.Missing,
+                    Enabled = !chief && (c.Available || bot.Brain == c.Name),
+                });
+        }
+        else
+        {
+            foreach (var (name, b) in status?.Brains ?? new Dictionary<string, BrainStatus>())
+                choices.Add(new Choice
+                {
+                    Name = name, Title = name, On = !chief && bot.Brain == name, Enabled = !chief,
+                    Detail = string.Join(" · ", new[] { b.Label, b.Model, b.Kind == "standard" ? "" : b.Kind }.Where(x => !string.IsNullOrEmpty(x))),
+                    Warn = b.State == "ready" ? "" : $"Not ready: {b.OwnerAction ?? b.Detail ?? b.State}",
+                });
+        }
+        PanelBrains.ItemsSource = choices;
+        PanelModelNote.Text = chief
+            ? (detail.Model?.Note is { Length: > 0 } note ? note : "The chief runs on the default brain set in the service's settings.") + " The chat's own brain picker (in its header) can pick another for your messages."
+            : "Which brain this bot's tasks run on. A brain that cannot answer now is shown with what it needs.";
+        PanelModelSave.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private string PickedBrain => (PanelBrains.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On)?.Name ?? "";
+
+    private void UpdateModelSave()
+    {
+        if (PanelBot is not { } bot || SaveModel is null || PanelBrains.ItemsSource is null) return;
+        var picked = PickedBrain;
+        SaveModel.IsEnabled = !bot.IsChief && picked != (bot.Brain ?? "") && !_working;
+        var abliterated = picked.Length > 0 && (PanelDetail?.Model?.Choices.FirstOrDefault(c => c.Name == picked)?.Kind == "abliterated"
+                                                || _lastStatus?.Brains.TryGetValue(picked, out var b) == true && b.Kind == "abliterated");
+        PanelBrainWarning.Text = abliterated
+            ? $"An abliterated brain: every task for {bot.Name} will show the warning and ask you to confirm first, and routines cannot run it. Short jobs only."
+            : "";
+        PanelBrainWarning.Visibility = abliterated ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnBrainPicked(object sender, RoutedEventArgs e)
+    {
+        if (_filling) return;
+        SavedModel.Visibility = Visibility.Collapsed;
+        UpdateModelSave();
+    }
+
+    private async void OnSaveModel(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is { } bot && _crew is not null)
+            await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Brain: PickedBrain)), SavedModel, FillModel, UpdateModelSave);
+    }
+
+    // ================================================================== Permissions
+
+    private void FillPermissions(BotDetail detail)
+    {
+        var bot = detail.Bot;
+        var chief = bot.IsChief;
+        var perms = detail.Permissions;
+        var editable = !chief;
+        IEnumerable<ToolInfo> tools = perms?.Available is { Count: > 0 } offered ? offered
+            : (_lastStatus?.Tools.Select(ToolName).Where(n => n.Length > 0) ?? bot.Tools).Select(n => new ToolInfo { Name = n });
+        var ask = perms?.AskFirst ?? new List<string>();
+        PanelTools.ItemsSource = tools.Select(t => new PermRow
+        {
+            Name = t.Name, Description = t.Description, Policy = t.Policy, Editable = editable,
+            On = chief || bot.Tools.Contains(t.Name), AskFirst = ask.Contains(t.Name),
+        }).ToList();
+        ToolsLine.Text = chief
+            ? "The chief has every tool; each bot's tools are cut from these. What runs without asking is the command policy's call, and anything else asks you in the chat."
+            : "Switch on the tools this bot may use (none is chat-only, the default). \"Ask me before every use\" puts each use in front of you as an approval, on top of the command policy.";
+        var policy = perms?.Policy ?? _lastStatus?.Policy;
+        PolicyLine.Text = policy is null ? ""
+            : $"Command policy {policy.CommandPolicy} · command execution {(policy.CommandExecutionEnabled ? "on" : "off")} · {policy.AllowlistedForms} exact command form(s) run without asking. A tool here never loosens that: the allowlist, your approvals and the file jail still apply.";
+        PanelPermissionsSave.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private List<PermRow> PermRows => (PanelTools.ItemsSource as IEnumerable<PermRow>)?.ToList() ?? new List<PermRow>();
+
+    private void UpdatePermissionsSave()
+    {
+        if (PanelBot is not { } bot || SavePermissions is null) return;
+        var on = PermRows.Where(r => r.On).Select(r => r.Name).ToHashSet();
+        var ask = PermRows.Where(r => r.On && r.AskFirst).Select(r => r.Name).ToHashSet();
+        var askBefore = (PanelDetail?.Permissions?.AskFirst ?? new List<string>()).ToHashSet();
+        SavePermissions.IsEnabled = !bot.IsChief && !_working && (!on.SetEquals(bot.Tools) || !ask.SetEquals(askBefore));
+    }
+
+    private void OnToolTicked(object sender, RoutedEventArgs e)
+    {
+        if (_filling) return;
+        SavedPermissions.Visibility = Visibility.Collapsed;
+        UpdatePermissionsSave();
+    }
+
+    private async void OnSavePermissions(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null || _crew is null) return;
+        var on = PermRows.Where(r => r.On).Select(r => r.Name).ToList();
+        var ask = PermRows.Where(r => r.On && r.AskFirst).Select(r => r.Name).ToList();
+        await SaveStepAsync(async () =>
+        {
+            if (HasSettings) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Tools = on, AskFirst = ask });
+            else await _crew.EditBotAsync(bot.Id, new BotFields(Tools: on));
+        }, SavedPermissions, FillPermissions, UpdatePermissionsSave);
+    }
+
+    // ================================================================== Voice & alerts
+
+    /// <summary>The voices installed on this PC (Windows' own list). Nothing is invented: none found means none shown.</summary>
+    private static List<string> InstalledVoices()
+    {
+        var names = new List<string>();
+        foreach (var key in new[] { @"SOFTWARE\Microsoft\Speech\Voices\Tokens", @"SOFTWARE\Microsoft\Speech_OneCore\Voices\Tokens" })
+        {
+            try
+            {
+                using var root = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key);
+                if (root is null) continue;
+                foreach (var sub in root.GetSubKeyNames())
+                {
+                    using var token = root.OpenSubKey(sub);
+                    if (token?.GetValue("") is string name && name.Length > 0 && !names.Contains(name)) names.Add(name);
+                }
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or System.IO.IOException) { }
+        }
+        return names;
+    }
+
+    private void FillVoice(BotDetail detail)
+    {
+        var voice = detail.Voice ?? new VoiceSection();
+        ReadAloud.IsChecked = voice.ReadAloud;
+        PlaybackWhy.Text = voice.Playback.Why.Length > 0 ? voice.Playback.Why
+            : "Read-aloud is not built yet: no speech is wired into TolkienAI. The choice is kept for when it is.";
+        var installed = InstalledVoices();
+        var list = new List<Choice> { new() { Name = "", Title = "Windows' default voice", On = voice.Voice.Length == 0 } };
+        list.AddRange(installed.Select(v => new Choice { Name = v, Title = v, On = v == voice.Voice }));
+        if (voice.Voice.Length > 0 && !installed.Contains(voice.Voice))
+            list.Add(new Choice { Name = voice.Voice, Title = voice.Voice + " (saved, not installed on this PC)", On = true });
+        VoiceList.ItemsSource = list;
+        VoicesNote.Text = installed.Count == 0 ? "No voices are installed on this PC that TolkienAI can see." : $"{installed.Count} voice(s) installed on this PC.";
+        AlertApproval.IsChecked = voice.Alert("approval_needed");
+        AlertDone.IsChecked = voice.Alert("task_done");
+        AlertFailed.IsChecked = voice.Alert("task_failed");
+        _voiceLoaded = VoiceSignature();
+        _alertPrefs[detail.Bot.Id] = voice;
+    }
+
+    private string PickedVoice => (VoiceList.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On)?.Name ?? "";
+
+    private string VoiceSignature() => $"{ReadAloud.IsChecked}|{PickedVoice}|{AlertApproval.IsChecked}|{AlertDone.IsChecked}|{AlertFailed.IsChecked}";
+
+    private void UpdateVoiceSave()
+    {
+        if (SaveVoice is null) return;
+        SaveVoice.IsEnabled = HasSettings && !_working && VoiceSignature() != _voiceLoaded;
+    }
+
+    private void OnVoiceChanged(object sender, RoutedEventArgs e)
+    {
+        if (_filling) return;
+        SavedVoice.Visibility = Visibility.Collapsed;
+        UpdateVoiceSave();
+    }
+
+    private async void OnSaveVoice(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null) return;
+        await SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
+        {
+            ReadAloud = ReadAloud.IsChecked == true, Voice = PickedVoice,
+            Alerts = new Dictionary<string, bool>
+            {
+                ["approval_needed"] = AlertApproval.IsChecked == true, ["task_done"] = AlertDone.IsChecked == true, ["task_failed"] = AlertFailed.IsChecked == true,
+            },
+        }), SavedVoice, FillVoice, UpdateVoiceSave);
+    }
+
+    private void OnTestAlert(object sender, RoutedEventArgs e) => Alert(force: true);
+
+    // ================================================================== History
+
+    private void FillConversations(BotHistory history)
+    {
+        var mine = _crew?.ChiefSession ?? "";
+        PanelConversations.ItemsSource = history.Conversations.Take(30).Select(c => new FileRow
+        {
+            Key = c.Id, Name = c.Id == mine ? "This PC's current chat" : c.Id,
+            Line = $"{c.Door} · {c.Messages} message(s) · {Words.Ago(c.UpdatedAt)}", Preview = c.Preview,
+        }).ToList();
+        ConversationsLine.Text = history.Conversations.Count == 0 ? "No conversations yet."
+            : $"{history.Conversations.Count} conversation(s) through every door. Click one to read it.";
+    }
+
+    private async void OnOpenConversation(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FileRow row } || _client is null) return;
+        try
+        {
+            var messages = await _client.HistoryAsync(Token, row.Key, 200);
+            var text = string.Join("\n\n", messages.Select(m =>
+                $"{(m.FromOwner ? "You" : m.IsCrewReport ? "TolkienAI (report)" : "TolkienAI")} · {Times.Short(m.At)}{(string.IsNullOrEmpty(m.Brain) || m.FromOwner ? "" : " · " + m.Brain)}\n{m.Text}"));
+            ShowViewer(row.Name, $"{row.Line} · read-only — the latest 200 messages", text.Length == 0 ? "(no messages)" : text);
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    private async void OnPanelThreadClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ThreadRow row } && PanelBot is { } bot) await OpenThreadAsync(row.Id, bot.Id);
+    }
+
+    // ================================================================== Usage
+
+    private void FillUsage(BotUsageReport report)
+    {
+        PanelUsage.ItemsSource = new[] { Tile("Since reset", report.SinceReset), Tile("All time", report.AllTime) };
+        UsageByBrain.ItemsSource = report.AllTimeByBrain.Where(b => b.Value.Turns > 0)
+            .Select(b => new Fact(b.Key, $"{b.Value.TotalTokens:N0} tok · {b.Value.Turns:N0} turn(s) · ${b.Value.EstCostUsd:0.0000}")).ToList();
+        UsageByBrainLabel.Visibility = report.AllTimeByBrain.Any(b => b.Value.Turns > 0) ? Visibility.Visible : Visibility.Collapsed;
+        UsageRecent.ItemsSource = report.Recent.Take(10)
+            .Select(t => new Fact(Times.Short(t.At), $"{t.TotalTokens:N0} tok · {t.Brain}" + (t.UsageKnown ? "" : " (usage unknown)"))).ToList();
+        UsageRecentLabel.Visibility = report.Recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (report.SinceResetAt is { Length: > 0 } reset) PanelUsageNote.Text = $"Since reset counts from {Times.Short(reset)}. " + PanelUsageNote.Text;
+    }
+
+    // ================================================================== Custom commands
+
+    private async Task LoadCommandsAsync()
+    {
+        if (_crew is null) return;
+        try { await _crew.RefreshCommandsAsync(); }
+        catch (ApiException) { /* an older service: no commands, the section says so */ }
+        FillCommands();
+    }
+
+    private void FillCommands()
+    {
+        if (_crew is null || CommandList is null) return;
+        CommandList.ItemsSource = _crew.Commands.Select(c => new CommandRow { Name = c.Name, Description = c.Description, Prompt = c.Prompt.Replace('\n', ' ') }).ToList();
+        CommandsEmpty.Visibility = _crew.Commands.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateCommandSave()
+    {
+        if (SaveCommand is null) return;
+        var name = CmdName.Text.Trim().TrimStart('/');
+        SaveCommand.IsEnabled = name.Length > 0 && CmdPrompt.Text.Trim().Length > 0 && !_working;
+        SaveCommand.Content = _crew?.Commands.Any(c => c.Name == name.ToLowerInvariant()) == true ? $"Replace /{name.ToLowerInvariant()}" : "Save command";
+    }
+
+    private void OnCommandFormChanged(object sender, TextChangedEventArgs e)
+    {
+        SavedCommand.Visibility = Visibility.Collapsed;
+        CommandError.Visibility = Visibility.Collapsed;
+        UpdateCommandSave();
+    }
+
+    private void OnEditCommand(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: CommandRow row } || _crew?.Commands.FirstOrDefault(c => c.Name == row.Name) is not { } cmd) return;
+        CmdName.Text = "/" + cmd.Name;
+        CmdDescription.Text = cmd.Description;
+        CmdPrompt.Text = cmd.Prompt;
+        CmdPrompt.Focus();
+    }
+
+    private async void OnSaveCommand(object sender, RoutedEventArgs e)
+    {
+        if (_client is null || _crew is null) return;
+        try
+        {
+            var list = await _client.SaveCommandAsync(Token, CmdName.Text.Trim().TrimStart('/'), CmdDescription.Text.Trim(), CmdPrompt.Text.Trim());
+            _crew.SetCommands(list);
+            FillCommands();
+            CmdName.Clear();
+            CmdDescription.Clear();
+            CmdPrompt.Clear();
+            SavedCommand.Visibility = Visibility.Visible;
+        }
+        catch (ApiException ex) { CommandError.Text = ex.Message; CommandError.Visibility = Visibility.Visible; }
+    }
+
+    private async void OnDeleteCommand(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: CommandRow row } || _client is null || _crew is null) return;
+        if (!await AskAsync($"Delete /{row.Name}?", "Typing it in a chat will no longer do anything.", "Delete", "Keep it")) return;
+        try { await _client.DeleteCommandAsync(Token, row.Name); }
+        catch (ApiException ex) { ShowError(ex); }
+        await LoadCommandsAsync();
+    }
+
+    // ================================================================== the viewer
+
+    private void ShowViewer(string title, string sub, string text)
+    {
+        ViewerTitle.Text = title;
+        ViewerSub.Text = sub;
+        ViewerText.Text = text;
+        ViewerOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void OnViewerClose(object sender, RoutedEventArgs e) => ViewerOverlay.Visibility = Visibility.Collapsed;
+
+    private async void OnViewerCopy(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(ViewerText.Text); }
+        catch (System.Runtime.InteropServices.ExternalException) { await AskAsync("Not copied", "Windows would not open the clipboard just now. Try again.", "OK"); }
+    }
+}
