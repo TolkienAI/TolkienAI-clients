@@ -1,0 +1,56 @@
+# XcodeGen spec — generates TolkienAI.xcodeproj on a Mac:   brew install xcodegen && xcodegen generate
+# NEVER RUN (written on Linux). A hand-written .pbxproj would be unreviewable guesswork; this spec is the
+# reviewable source of truth for the two app targets. See LAYOUT.md "Needs a Mac".
+name: TolkienAI
+options:
+  bundleIdPrefix: ai.tolkien
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+packages:
+  TolkienKit:
+    path: TolkienKit
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # DEVELOPMENT_TEAM: <your team id>      # signing — set in Xcode, not here
+targets:
+  TolkienAI-iOS:
+    type: application
+    platform: iOS
+    sources: [iOS]
+    dependencies:
+      - package: TolkienKit
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleDisplayName: TolkienAI
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: true }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.tolkien.client
+        TARGETED_DEVICE_FAMILY: "1,2"      # iPhone + iPad
+        CODE_SIGN_ENTITLEMENTS: iOS/TolkienAI-iOS.entitlements
+  TolkienAI-macOS:
+    type: application
+    platform: macOS
+    sources: [macOS]
+    dependencies:
+      - package: TolkienKit
+    info:
+      path: macOS/Info.plist
+      properties:
+        CFBundleDisplayName: TolkienAI
+        LSApplicationCategoryType: public.app-category.productivity
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.tolkien.client.mac
+        CODE_SIGN_ENTITLEMENTS: macOS/TolkienAI-macOS.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+schemes:
+  TolkienAI-iOS: { build: { targets: { TolkienAI-iOS: all } } }
+  TolkienAI-macOS: { build: { targets: { TolkienAI-macOS: all } } }
