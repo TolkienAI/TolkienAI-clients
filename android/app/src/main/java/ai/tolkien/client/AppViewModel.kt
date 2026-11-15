@@ -107,6 +107,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The brains as the service lists them for the chief (model.choices): configured ones, and the ones not set up, with why. */
     var chiefChoices by mutableStateOf<List<ai.tolkien.client.api.BrainChoice>>(emptyList()); private set
 
+    /** Whether the service has the bot-settings endpoints (read from the chief's settings); null = not known yet. */
+    var settingsService by mutableStateOf<Boolean?>(null); private set
+
     /** Uploaded avatar pictures fetched so far, by [Avatar.imageKey]. */
     val avatarImages = mutableStateMapOf<String, ImageBitmap>()
     private val fetching = mutableSetOf<String>()
@@ -166,7 +169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client = null
         controller = null
         settingsCtl = null
-        avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList()
+        avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
         crew = CrewState(); screen = Screen.Team; reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
         privateMode = false; chatBrain = ""
@@ -219,7 +222,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun learn(s: BotSettings) {
-        if (s.bot.isChief) s.model?.let { chiefChoices = it.choices }
+        if (s.bot.isChief) { settingsService = s.modern; s.model?.let { chiefChoices = it.choices } }
         controller?.setLook(s.bot.id, s.look.takeIf { it.style.isNotBlank() } ?: s.look.copy(style = "glyph"))
         s.voice?.let { alertFlags[s.bot.id] = it.alerts }
     }
@@ -426,6 +429,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendChief(text: String, confirmWarning: Boolean = false) {
         val wire = expand(text)
         val brain = chatBrain.ifBlank { null }
+        if (privateMode && settingsService == false) {
+            // An older service would ignore the flag and answer with its full prompt, memory and tools: do not send.
+            controller?.notSent("private mode needs the service's bot-settings version, which this one is not on yet. Switch private mode off to send it normally.")
+            return
+        }
         if (privateMode) {
             run(onNeedsConfirmation = { warning ->
                 PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true) }, cancelled = { controller?.notSent(warning) })

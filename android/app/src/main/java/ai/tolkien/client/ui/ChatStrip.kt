@@ -101,7 +101,7 @@ fun ChiefStrip(vm: AppViewModel) {
                 Icon(Ico.Lock, null, tint = if (vm.privateMode) cs.tertiary else cs.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 Text("private", color = if (vm.privateMode) cs.tertiary else cs.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                 Switch(vm.privateMode, vm::setPrivate, Modifier.size(width = 44.dp, height = 28.dp).padding(start = 2.dp)
-                    .semantics { contentDescription = "Private mode on or off" })
+                    .semantics { contentDescription = "Private mode on or off" }, enabled = vm.settingsService != false || vm.privateMode)
             }
         }
         val chat = vm.chiefTokens
@@ -109,7 +109,9 @@ fun ChiefStrip(vm: AppViewModel) {
         StripChip(Ico.Bars, listOfNotNull(chat?.let { "${compact(it)} tok this chat" }, since?.let { "${compact(it)} since reset" })
             .joinToString(" · ").ifBlank { "tokens: reading…" }, Tone.Neutral, "Token counter", onClick = null)
     }
-    if (vm.privateMode) Text("Private mode: plain Q&A — no tools, no memory, no hand-offs. Answers stay on this phone and are gone when the app closes.",
+    if (vm.settingsService == false) Text("Private mode needs the service's bot-settings version; this service would ignore it, so it is off here.",
+        Modifier.padding(horizontal = 16.dp), color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    else if (vm.privateMode) Text("Private mode: plain Q&A — no tools, no memory, no hand-offs. Answers stay on this phone and are gone when the app closes.",
         Modifier.padding(horizontal = 16.dp), color = cs.tertiary, style = MaterialTheme.typography.labelSmall)
 }
 
