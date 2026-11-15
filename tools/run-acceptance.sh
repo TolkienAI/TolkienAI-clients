@@ -32,7 +32,7 @@ export TOLKIENAI_RIG_URL="http://127.0.0.1:$PORT" TOLKIENAI_RIG_CONTROL="http://
 if [ "$WHAT" = android ] || [ "$WHAT" = both ]; then
     start_rig || exit 1
     echo "### Android (JVM): the app's ApiClient + CrewController against $(head -1 /tmp/crew-rig-acceptance.log)"
-    (cd android && JAVA_HOME=${JAVA_HOME:-$HOME/toolchain/jdk} ./gradlew --console=plain testDebugUnitTest \
+    (cd android && JAVA_HOME=${JAVA_HOME:-$HOME/toolchain/jdk} ./gradlew --console=plain testDebugUnitTest --rerun \
         --tests 'ai.tolkien.client.crew.CrewAcceptanceTest' --tests 'ai.tolkien.client.settings.SettingsAcceptanceTest' \
         > /tmp/crew-acceptance-android.log 2>&1)
     [ $? = 0 ] || fail=1
