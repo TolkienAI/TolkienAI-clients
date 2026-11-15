@@ -125,6 +125,15 @@ class ApiClientSettingsTest {
         assertEquals("""{"role":"drafts posts","personality":"Short.","brain":"chatgpt","tools":[]}""", s.seen.single { it.method == "PATCH" }.body)
     }
 
+    @Test fun aServiceWithNoPutHandlerAtAll501IsTheSameFallback() = withServer { s, c ->
+        // service 0.5.0's HTTP layer has no do_PUT: Python's http.server answers 501 with an HTML page
+        s.on("PUT /api/v1/bots/wren", 501, "<html><body>Unsupported method ('PUT')</body></html>")
+        s.on("PATCH /api/v1/bots/wren", 200, """{"ok":true,"changed":["personality"],"bot":$card}""")
+        s.on("GET /api/v1/bots/wren", 200, """{"ok":true,"bot":$card,"tasks":[],"threads":[]}""")
+        runBlocking { c.saveBot("T", "wren", BotUpdate(soul = "Plain words.")) }
+        assertEquals("""{"personality":"Plain words."}""", s.seen.single { it.method == "PATCH" }.body)
+    }
+
     @Test fun anOlderServiceRefusesWhatOnlyPutCanStoreAndWritesNothing() = withServer { s, c ->
         s.on("PUT /api/v1/bots/wren", 405, """{"ok":false,"error":"PUT is not supported on /api/v1/bots/wren.","code":"bad_request"}""")
         val e = assertFailsWith<ApiException> { runBlocking { c.saveBot("T", "wren", BotUpdate(alerts = mapOf("task_done" to true))) } }

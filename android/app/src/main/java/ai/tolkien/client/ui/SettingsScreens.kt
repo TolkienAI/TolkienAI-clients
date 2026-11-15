@@ -653,6 +653,11 @@ private fun ModelSection(vm: AppViewModel) {
             BrainChoice(title, detail, if (bot.isChief) name == (m?.effective ?: status?.defaultBrain) else choice == name, editable && name in available) { choice = name }
         }
         if (rows.isEmpty()) Faint("The list of brains has not been read yet — open Status once, or wait a moment.")
+        // An older service lists only the brains it has configured: say plainly which of the expected ones are not.
+        val absent = listOf("chatgpt" to "ChatGPT", "gemini" to "Gemini", "radium" to "Radium").filter { (n, _) -> rows.none { it.first == n } }
+        if (m == null && rows.isNotEmpty() && absent.isNotEmpty()) Faint("Not set up on your service: ${absent.joinToString(", ") { it.second }} — " +
+            "the service does not list ${if (absent.size == 1) "it" else "them"}, so ${if (absent.size == 1) "it" else "they"} cannot be picked. " +
+            "A brain needs its entry in the service's config and its key in secrets.env on the server.")
         m?.note?.takeIf { it.isNotBlank() }?.let { Faint(it) }
         val kind = m?.choices?.firstOrNull { it.name == choice }?.kind ?: status?.brains?.firstOrNull { it.name == choice }?.kind
         if (kind == "abliterated") Text("An abliterated brain: every task for ${bot.name} will show its warning and wait for you to confirm. Short jobs only.",

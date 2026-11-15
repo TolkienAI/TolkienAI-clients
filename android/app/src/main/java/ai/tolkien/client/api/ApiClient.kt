@@ -26,11 +26,12 @@ class ApiException(
 
     /**
      * The service has no such endpoint at all (it is older than the call): it answers an unknown path
-     * with 404 "No such page or endpoint." and a known path with an unknown verb with 405. A 404 for
+     * with 404 "No such page or endpoint.", a known path with an unknown verb with 405, and a verb its
+     * HTTP layer has no handler for at all (PUT, before the bot-settings version) with 501. A 404 for
      * a missing *thing* (a bot, a topic) carries other words and is not this.
      */
     val isMissingEndpoint: Boolean
-        get() = httpCode == 405 || (httpCode == 404 && (message ?: "").startsWith("No such page or endpoint"))
+        get() = httpCode == 405 || httpCode == 501 || (httpCode == 404 && (message ?: "").startsWith("No such page or endpoint"))
 }
 
 /**
