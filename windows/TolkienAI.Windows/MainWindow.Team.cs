@@ -27,7 +27,7 @@ public partial class MainWindow
         BotGroups.ItemsSource = Departments.Of(shown).Select(d => new GroupRow
         {
             Title = d.Title.ToUpperInvariant(),
-            Bots = d.Bots.Select(b => new BotRow(cards[b.Id], b.Id == openId)).ToList(),
+            Bots = d.Bots.Select(b => new BotRow(cards[b.Id], b.Id == openId, AvatarsFor.Bot(b))).ToList(),
         }).ToList();
         NoBotMatch.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var note = !_crew.Loaded ? ""
@@ -71,7 +71,7 @@ public partial class MainWindow
     {
         if (_crew?.OpenBot is not { } open) return;
         var bot = open.Bot;
-        ThreadsAvatar.Source = Avatars.For(bot.Avatar, bot.Name);
+        ThreadsAvatar.Source = AvatarsFor.Bot(bot);
         ThreadsTitle.Text = bot.Name;
         ThreadsSubtitle.Text = $"{(bot.Role.Length == 0 ? "bot" : bot.Role)} · {Transcript.StatusWord(bot.Status)}";
         ThreadsLine.Text = $"{bot.Tasks.Open} open · {bot.Tasks.Done} done" + (bot.Tasks.Failed > 0 ? $" · {bot.Tasks.Failed} failed" : "")
@@ -122,7 +122,7 @@ public partial class MainWindow
     {
         if (_crew is null) return;
         var chief = _crew.Chief;
-        MapChiefAvatar.Source = chief is null ? Avatars.Chief : Avatars.For(chief.Avatar, chief.Name);
+        MapChiefAvatar.Source = AvatarsFor.Bot(chief);
         MapChiefModel.Text = string.IsNullOrEmpty(chief?.BrainEffective) ? "default brain" : chief!.BrainEffective!;
         var cards = _crew.Departments
             .Where(d => d.Bots.Any(b => !b.IsChief) || d.Group.Length > 0)

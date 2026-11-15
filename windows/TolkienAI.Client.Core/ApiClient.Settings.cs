@@ -162,6 +162,12 @@ public sealed partial class ApiClient
     public Task DeleteRoutineAsync(string token, string routineId, CancellationToken ct = default) =>
         SendAsync<System.Text.Json.JsonElement>(HttpMethod.Delete, "/api/v1/routines/" + Uri.EscapeDataString(routineId), token, null, DefaultTimeout, ct);
 
+    // -- the audit log (the "Activity" menu) --
+
+    /// <summary>GET /api/v1/audit (needs the status capability): the latest records, oldest first.</summary>
+    public async Task<List<System.Text.Json.JsonElement>> AuditAsync(string token, int limit = 200, CancellationToken ct = default) =>
+        (await SendAsync<AuditEnvelope>(HttpMethod.Get, "/api/v1/audit?limit=" + limit, token, null, DefaultTimeout, ct)).Records;
+
     // -- paired devices (Access: who may give a bot work) --
 
     /// <summary>GET /api/v1/nodes (needs the status capability).</summary>

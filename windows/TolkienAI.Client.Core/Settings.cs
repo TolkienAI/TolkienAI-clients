@@ -438,6 +438,7 @@ internal sealed class SkillsEnvelope { [JsonPropertyName("skills")] public List<
 internal sealed class CommandsEnvelope { [JsonPropertyName("commands")] public List<CustomCommand> Commands { get; set; } = new(); }
 internal sealed class RoutineEnvelope { [JsonPropertyName("routine")] public Routine Routine { get; set; } = new(); }
 internal sealed class NodesEnvelope { [JsonPropertyName("nodes")] public List<NodeInfo> Nodes { get; set; } = new(); }
+internal sealed class AuditEnvelope { [JsonPropertyName("records")] public List<JsonElement> Records { get; set; } = new(); }
 
 // ---- rules the screens follow (no UI, no network: tested off-Windows) ----
 
