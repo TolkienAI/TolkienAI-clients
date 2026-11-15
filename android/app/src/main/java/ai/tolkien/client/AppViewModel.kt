@@ -1,18 +1,39 @@
 package ai.tolkien.client
 
 import ai.tolkien.client.api.ApiClient
+import ai.tolkien.client.api.Avatar
+import ai.tolkien.client.api.BotSettings
+import ai.tolkien.client.api.HistoryEntry
+import ai.tolkien.client.api.MemoryFile
+import ai.tolkien.client.api.avatarBytes
+import ai.tolkien.client.api.botSettings
+import ai.tolkien.client.api.isUndoConflict
 import ai.tolkien.client.api.ApiException
 import ai.tolkien.client.api.Approval
 import ai.tolkien.client.api.BotFields
+import ai.tolkien.client.api.BotUpdate
+import ai.tolkien.client.api.Routine
 import ai.tolkien.client.api.ServiceStatus
 import ai.tolkien.client.auth.TokenStore
 import ai.tolkien.client.crew.ChatItem
 import ai.tolkien.client.crew.CrewController
 import ai.tolkien.client.crew.CrewState
 import ai.tolkien.client.crew.NeedsConfirmation
+import ai.tolkien.client.settings.AlertKind
+import ai.tolkien.client.settings.AlertWatcher
+import ai.tolkien.client.settings.DevicePrefs
+import ai.tolkien.client.settings.Load
+import ai.tolkien.client.settings.Notifier
+import ai.tolkien.client.settings.SettingsController
+import ai.tolkien.client.settings.SettingsState
+import ai.tolkien.client.settings.SlashCommands
 import android.app.Application
 import android.os.Build
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -22,7 +43,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Where the owner is. The team list is home once paired; Back walks towards it. */
-enum class Screen { Team, Chief, Bot, Thread, TeamMap, History, Status }
+enum class Screen { Team, Chief, Bot, Thread, TeamMap, History, Status, Settings, Commands, Library, Routines }
+
+/** One page of a bot's settings. */
+enum class Section(val title: String) {
+    Identity("Identity"), Soul("Soul"), Skills("Skills"), Memory("Memory"), Library("Library"), Routines("Routines"),
+    Commands("Commands"), Access("Access"), Model("Model"), Permissions("Permissions"), Voice("Voice & alerts"),
+    History("History"), Usage("Usage"),
+}
 
 /** What "+ New" is showing: the choice, the new-bot form, or the new-task form. */
 sealed class NewSheet {
@@ -37,9 +65,12 @@ sealed class NewSheet {
  */
 class PendingConfirm(val warning: String, val retry: () -> Unit, val cancelled: () -> Unit = {})
 
-/** One view-model for the whole app: pairing state plus the three screens' data. */
+/** One view-model for the whole app: pairing state, the team, and a bot's settings. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = TokenStore(app)
+    val prefs = DevicePrefs(app)
+    private val notifier = Notifier(app)
+    private val watcher = AlertWatcher()
     private var client: ApiClient? = store.baseUrl?.let { runCatching { newClient(it) }.getOrNull() }
 
     var paired by mutableStateOf(store.isPaired && client != null); private set
@@ -49,18 +80,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The team: bots, threads, approvals, the chief's chat. Mirrored from [controller] on every change. */
     var crew by mutableStateOf(CrewState()); private set
     var screen by mutableStateOf(Screen.Team); private set
-    /** The bot whose detail panel is open on the right, if any. */
-    var panelBotId by mutableStateOf<String?>(null); private set
     var reviewOpen by mutableStateOf(false); private set
     var newSheet by mutableStateOf<NewSheet?>(null); private set
     /** The chief's words about the last task handed over ("Handing this to Wren…"), shown once. */
     var notice by mutableStateOf<String?>(null); private set
+    /** A short "Saved." / "Deleted." line after an action in the settings. */
+    var flash by mutableStateOf<String?>(null); private set
     /** A save or an assignment is on its way. */
     var working by mutableStateOf(false); private set
     var confirm by mutableStateOf<PendingConfirm?>(null); private set
     var status by mutableStateOf<ServiceStatus?>(null); private set
     var statusError by mutableStateOf<String?>(null); private set
     var reachable by mutableStateOf<Boolean?>(null); private set
+
+    /** A bot's settings, and the owner's commands, library and routines. */
+    var settings by mutableStateOf(SettingsState()); private set
+    /** The settings page open, when [screen] is [Screen.Settings]; null is the list of sections. */
+    var section by mutableStateOf<Section?>(null); private set
+    private var settingsFrom = Screen.Team
+
+    /** Private mode (this phone only): the chief answers as plain Q&A. */
+    var privateMode by mutableStateOf(prefs.privateMode); private set
+    /** The brain this phone asks for in the chief's chat; "" = the service's default. */
+    var chatBrain by mutableStateOf(prefs.chatBrain); private set
+
+    /** The brains as the service lists them for the chief (model.choices): configured ones, and the ones not set up, with why. */
+    var chiefChoices by mutableStateOf<List<ai.tolkien.client.api.BrainChoice>>(emptyList()); private set
+
+    /** Whether the service has the bot-settings endpoints (read from the chief's settings); null = not known yet. */
+    var settingsService by mutableStateOf<Boolean?>(null); private set
+
+    /** Uploaded avatar pictures fetched so far, by [Avatar.imageKey]. */
+    val avatarImages = mutableStateMapOf<String, ImageBitmap>()
+    private val fetching = mutableSetOf<String>()
+    /** Each bot's alert switches as the service keeps them (voice.alerts); absent = this phone's own switches. */
+    private val alertFlags = mutableMapOf<String, Map<String, Boolean>>()
+
     val baseUrl: String get() = store.baseUrl ?: ""
     val nodeId: String get() = store.nodeId ?: ""
     val sending: Boolean get() = crew.sending
@@ -70,6 +125,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val sessionId: String get() = "android-" + (store.nodeId ?: "unpaired")
     private var controller: CrewController? = null
+    private var settingsCtl: SettingsController? = null
     private var pollJob: kotlinx.coroutines.Job? = null
 
     init { if (paired) startSession() }
@@ -79,10 +135,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val threadItems: List<ChatItem> get() = crew.let { controller?.threadItems ?: emptyList() }
     fun pinned(chief: Boolean): List<Approval> = crew.let { controller?.pinned(chief) ?: emptyList() }
 
+    /** Tokens of this phone's conversation with the chief: the last reply's count, else the service's own. */
+    val chiefTokens: Long? get() = crew.chatTokens ?: status?.sessions?.get(sessionId)?.totalTokens
+
     private fun newClient(url: String) = ApiClient(url, allowLoopback = BuildConfig.ALLOW_LOOPBACK)
 
     fun clearError() { error = null }
     fun clearStatusError() { statusError = null }
+    fun clearFlash() { flash = null }
 
     fun pair(url: String, code: String) = run(setBusy = true, isPairing = true) {
         val c = try { newClient(url) } catch (e: IllegalArgumentException) {
@@ -105,9 +165,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun forgetPairing() {
         pollJob?.cancel()
         store.clear()
+        prefs.clear()
         client = null
         controller = null
-        crew = CrewState(); screen = Screen.Team; panelBotId = null; reviewOpen = false; newSheet = null; notice = null
+        settingsCtl = null
+        avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
+        crew = CrewState(); screen = Screen.Team; reviewOpen = false; newSheet = null; notice = null; flash = null
+        settings = SettingsState(); section = null
+        privateMode = false; chatBrain = ""
         status = null; statusError = null; confirm = null; working = false; reachable = null
         paired = false
     }
@@ -115,9 +180,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun startSession() {
         val c = client ?: return
         controller = CrewController(c, ::token, sessionId) { crew = it }
+        settingsCtl = SettingsController(c, ::token) { settings = it }
         screen = Screen.Team
         run(quiet = true) { ctl().loadChiefHistory() }
-        refreshTeam()
+        run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts() }
+        run(quiet = true) { sctl().loadCommands() }
         refreshStatus(quiet = true)
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
@@ -125,8 +192,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(5_000) // the contract's poll interval
                 if (foreground && paired) {
-                    refreshTeam(quiet = true)
-                    if (screen == Screen.Bot || screen == Screen.Thread || panelBotId != null) run(quiet = true) { ctl().refreshOpenBot() }
+                    run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts() }
+                    if (screen == Screen.Bot || screen == Screen.Thread) run(quiet = true) { ctl().refreshOpenBot() }
                     if (tick % 3 == 0) refreshStatus(quiet = true)
                     tick++
                 }
@@ -134,7 +201,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The alerts the owner switched on (Voice & alerts), for what changed since the last poll. */
+    private fun checkAlerts() {
+        for (e in watcher.next(crew.bots, crew.review)) if (alertOn(e.botId, e.kind)) notifier.post(e)
+    }
+
+    /** The service's switch for this bot when it keeps one; else this phone's (off until switched on). */
+    fun alertOn(botId: String, kind: AlertKind): Boolean = alertFlags[botId]?.get(kind.key) ?: prefs.alert(botId, kind)
+
+    /**
+     * Each bot's look and alert switches live in GET /bots/{id}, not in the list: read them once for every
+     * bot the app has not seen yet (a handful of calls at start, one per new bot after).
+     */
+    private suspend fun learnBots() {
+        val c = client ?: return
+        for (id in ctl().unknownLooks()) {
+            val s = runCatching { c.botSettings(token(), id) }.getOrNull() ?: continue
+            learn(s)
+        }
+    }
+
+    private fun learn(s: BotSettings) {
+        if (s.bot.isChief) { settingsService = s.modern; s.model?.let { chiefChoices = it.choices } }
+        controller?.setLook(s.bot.id, s.look.takeIf { it.style.isNotBlank() } ?: s.look.copy(style = "glyph"))
+        s.voice?.let { alertFlags[s.bot.id] = it.alerts }
+    }
+
+    /** Fetch an uploaded picture once (with the token) and keep it for every place the bot is drawn. */
+    fun requestAvatar(a: Avatar) {
+        if (!a.hasImage || a.imageKey in avatarImages || !fetching.add(a.imageKey)) return
+        val c = client ?: return
+        viewModelScope.launch {
+            try {
+                val bytes = c.avatarBytes(token(), a.imageUrl)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { avatarImages[a.imageKey] = it.asImageBitmap() }
+            } catch (e: Exception) {
+                // Leave the letter tile showing; it is tried again the next time the app opens.
+            }
+        }
+    }
+
     private fun ctl(): CrewController = controller ?: throw ApiException(0, "not_paired", "This phone is not paired.")
+    private fun sctl(): SettingsController = settingsCtl ?: throw ApiException(0, "not_paired", "This phone is not paired.")
 
     // ---- the team ----
 
@@ -144,7 +252,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- getting around ----
 
-    fun go(to: Screen) { screen = to; if (to == Screen.History) refreshApprovals(quiet = true) }
+    fun go(to: Screen) {
+        screen = to
+        when (to) {
+            Screen.History -> refreshApprovals(quiet = true)
+            Screen.Commands -> run(quiet = true) { sctl().loadCommands() }
+            Screen.Library -> run(quiet = true) { sctl().loadLibrary() }
+            Screen.Routines -> run(quiet = true) { sctl().loadRoutines() }
+            else -> Unit
+        }
+    }
 
     /** Tap the chief: straight into its chat. */
     fun openChief() { screen = Screen.Chief }
@@ -159,16 +276,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openThread(threadId: String, botId: String? = null) = run {
         if (botId != null && crew.openBot?.bot?.id != botId) ctl().openBot(botId)
         ctl().openThread(threadId)
-        panelBotId = null
+        section = null
         screen = Screen.Thread
     }
 
     fun newThread() { controller?.startThread(); screen = Screen.Thread }
 
-    /** Back: thread → the bot's threads → the team. False when already home (the activity then leaves). */
+    /** Back: one step towards the team list. False when already home (the activity then leaves). */
     fun back(): Boolean {
         when {
-            panelBotId != null -> panelBotId = null
+            screen == Screen.Settings && section == Section.Memory && settings.topic !is Load.Idle -> settingsCtl?.closeTopic()
+            screen == Screen.Settings && section != null -> section = null
+            screen == Screen.Settings -> screen = settingsFrom.takeIf { it != Screen.Settings } ?: Screen.Team
             screen == Screen.Thread -> { controller?.closeThread(); screen = Screen.Bot }
             screen == Screen.Bot -> { controller?.closeBot(); screen = Screen.Team }
             screen != Screen.Team -> screen = Screen.Team
@@ -177,16 +296,123 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** The right-hand panel for one bot: its card with the personality, tasks and threads. */
-    fun openPanel(botId: String) = run {
-        if (crew.openBot?.bot?.id != botId) {
-            ctl().openBot(botId)
-            if (screen == Screen.Bot || screen == Screen.Thread) screen = Screen.Team // the page under the panel was another bot's
+    // ---- a bot's settings ----
+
+    /** The settings of one bot: a page of sections, each with a one-line summary of where it stands. */
+    fun openSettings(botId: String) {
+        if (screen != Screen.Settings) settingsFrom = screen
+        section = null
+        screen = Screen.Settings
+        run {
+            sctl().open(botId)
+            settings.settings.valueOrNull?.let(::learn)
+            // The summaries on the list: read each part once; a missing endpoint just says so.
+            sctl().loadSkills(); sctl().loadMemory(); sctl().loadUsage(crew.bot(botId)); sctl().loadHistory()
+            sctl().loadCommands(); sctl().loadLibrary(); sctl().loadRoutines()
         }
-        panelBotId = botId
     }
 
-    fun closePanel() { panelBotId = null }
+    fun openSection(s: Section) {
+        section = s
+        val id = settings.botId
+        run(quiet = true) {
+            when (s) {
+                Section.Identity, Section.Soul, Section.Model, Section.Permissions, Section.Voice -> sctl().reloadSettings()
+                Section.Access -> { sctl().reloadSettings(); sctl().loadDevices() }
+                Section.Skills -> sctl().loadSkills()
+                Section.Memory -> sctl().loadMemory()
+                Section.Library -> sctl().loadLibrary()
+                Section.Routines -> sctl().loadRoutines()
+                Section.Commands -> sctl().loadCommands()
+                Section.History -> sctl().loadHistory()
+                Section.Usage -> sctl().loadUsage(crew.bot(id))
+            }
+        }
+    }
+
+    /** Run a settings action: one at a time, with a short "done" line, and the service's words if refused. */
+    private fun act(done: String, block: suspend () -> Unit) {
+        if (working) return
+        working = true
+        run(onDone = { working = false }) { block(); flash = done }
+    }
+
+    fun saveBot(update: BotUpdate, done: String = "Saved.") {
+        if (update.isEmpty) return
+        act(done) { learn(sctl().save(update)); runCatching { ctl().refreshTeam() } }
+    }
+
+    /** A picture from this phone, already cropped and shrunk: it goes to the service, which shows it everywhere. */
+    fun uploadPicture(bytes: ByteArray, preview: ImageBitmap?, maxBytes: Long) = act("Picture saved.") {
+        val saved = sctl().uploadPicture(bytes, maxBytes)
+        if (preview != null && saved.look.hasImage) avatarImages[saved.look.imageKey] = preview
+        learn(saved)
+    }
+
+    fun removePicture() = act("Picture removed.") { learn(sctl().removePicture()) }
+
+    fun setSkill(name: String, on: Boolean) = act(if (on) "$name is on." else "$name is off.") { sctl().setSkill(name, on) }
+    fun deleteSkill(name: String) = act("$name deleted.") { sctl().deleteSkill(name) }
+    fun importSkills(repo: String) = act("Imported.") {
+        val r = sctl().importSkills(repo)
+        flash = listOfNotNull(r.imported.takeIf { it.isNotEmpty() }?.let { "Imported: ${it.joinToString(", ")}" },
+            r.updated.takeIf { it.isNotEmpty() }?.let { "Updated: ${it.joinToString(", ")}" }).joinToString(". ").ifBlank { "Nothing new in that repository." }
+    }
+    fun viewSkill(name: String) = run { sctl().viewSkill(name) }
+
+    fun saveMemory(text: String) = act("MEMORY.md saved.") { sctl().saveMemory(text) }
+    fun openTopic(name: String) = run { sctl().openTopic(name) }
+    fun closeTopic() { settingsCtl?.closeTopic() }
+    fun saveTopic(name: String, text: String) = act("$name saved.") { sctl().saveTopic(name, text) }
+    fun createTopic(name: String) = act("Topic made.") { sctl().createTopic(name) }
+    fun deleteTopic(name: String) = act("$name deleted.") { sctl().deleteTopic(name) }
+    /** An undo the service refused because the file changed again since: (change id, the service's words). */
+    var undoConflict by mutableStateOf<Pair<String, String>?>(null); private set
+    fun clearUndoConflict() { undoConflict = null }
+
+    fun undoChange(id: String, force: Boolean = false) {
+        if (working) return
+        working = true
+        undoConflict = null
+        run(onDone = { working = false }, onError = { e ->
+            if (e.isUndoConflict && !force) { undoConflict = id to (e.message ?: ""); true } else false
+        }) {
+            sctl().undo(id, force)
+            flash = "Undone — the file is back as it was before that change."
+        }
+    }
+    fun viewLog(log: MemoryFile) { settingsCtl?.viewLog(log) }
+    fun viewFile(path: String) = run { sctl().viewFile(path) }
+    fun viewConversation(entry: HistoryEntry) = run { sctl().viewConversation(entry) }
+    fun closeViewer() { settingsCtl?.closeViewer() }
+
+    fun saveCommand(name: String, description: String, prompt: String, done: () -> Unit = {}) =
+        act("/${name.trim().removePrefix("/")} saved — type it in any chat.") { sctl().saveCommand(name, description, prompt); done() }
+    fun deleteCommand(name: String) = act("/$name deleted.") { sctl().deleteCommand(name) }
+
+    /** A new routine; its reports come back to this phone's chat with the chief. */
+    fun createRoutine(r: Routine, done: () -> Unit = {}) = act("Routine saved.") {
+        sctl().createRoutine(r.copy(sessionId = r.sessionId.ifBlank { sessionId })); done()
+    }
+    fun setRoutine(r: Routine, on: Boolean) = act(if (on) "${r.title.ifBlank { "Routine" }} is on." else "${r.title.ifBlank { "Routine" }} is off.") {
+        sctl().setRoutine(r.id, on)
+    }
+    fun deleteRoutine(r: Routine) = act("Routine deleted.") { sctl().deleteRoutine(r.id) }
+    fun reloadLibrary() = run { sctl().loadLibrary() }
+    fun loadDevices() = run(quiet = true) { sctl().loadDevices() }
+    fun reloadSection() = section?.let { openSection(it) }
+
+    // ---- this phone's own settings ----
+
+    fun setPrivate(on: Boolean) { prefs.privateMode = on; privateMode = on }
+    fun pickChatBrain(name: String) { prefs.chatBrain = name; chatBrain = name }
+    /** An alert switch: kept on the service when it keeps them (shared with the desktop), else on this phone. */
+    fun setAlert(botId: String, kind: AlertKind, on: Boolean) {
+        val keeps = settings.settings.valueOrNull?.takeIf { it.bot.id == botId }?.voice
+        if (keeps != null) saveBot(BotUpdate(alerts = mapOf(kind.key to on)), if (on) "Alert on." else "Alert off.")
+        else { prefs.setAlert(botId, kind, on); flash = if (on) "Alert on (this phone)." else "Alert off (this phone)." }
+    }
+    fun notificationsAllowed(): Boolean = notifier.allowed()
 
     fun showReview(open: Boolean) { reviewOpen = open; if (open) refreshTeam(quiet = true) }
     fun showNew(sheet: NewSheet?) { newSheet = sheet }
@@ -194,21 +420,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- sending ----
 
-    /** A message in the chief's chat. A leading @tag hands it to a bot, a department or @everyone. */
+    private fun expand(text: String) = SlashCommands.expand(text, settings.commands.valueOrNull ?: emptyList()).text
+
+    /**
+     * A message in the chief's chat. A /command is expanded first; a leading @tag hands it to a bot, a
+     * department or @everyone. In private mode it is plain Q&A with no hand-offs.
+     */
     fun sendChief(text: String, confirmWarning: Boolean = false) {
+        val wire = expand(text)
+        val brain = chatBrain.ifBlank { null }
+        if (privateMode && settingsService == false) {
+            // An older service would ignore the flag and answer with its full prompt, memory and tools: do not send.
+            controller?.notSent("private mode needs the service's bot-settings version, which this one is not on yet. Switch private mode off to send it normally.")
+            return
+        }
+        if (privateMode) {
+            run(onNeedsConfirmation = { warning ->
+                PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true) }, cancelled = { controller?.notSent(warning) })
+            }) { ctl().sendPrivate(wire, brain, confirmWarning) }
+            return
+        }
         run(onNeedsConfirmation = { warning ->
             PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true) }, cancelled = { controller?.notSent(warning) })
-        }) { ctl().sendToChief(text, confirmWarning) }
+        }) { ctl().sendToChief(wire, confirmWarning, brain) }
     }
 
     /** A message in a bot's chat: a task for that bot, continuing the open thread or starting one. */
     fun sendBot(text: String, confirmWarning: Boolean = false) {
         if (text.isBlank() || working) return
         working = true
+        val wire = expand(text)
         run(onDone = { working = false }, onNeedsConfirmation = { warning ->
             PendingConfirm(warning, retry = { sendBot(text, confirmWarning = true) })
         }) {
-            val sent = ctl().sendToBot(text, confirmWarning)
+            val sent = ctl().sendToBot(wire, confirmWarning)
             if (sent != null) { notice = sent.chief; screen = Screen.Thread }
         }
     }
@@ -220,8 +465,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         run(onDone = { working = false }, onNeedsConfirmation = { warning ->
             PendingConfirm(warning, retry = { newTask(botId, text, confirmWarning = true) })
         }) {
-            val sent = ctl().newTask(botId, text, confirmWarning)
-            newSheet = null; notice = sent.chief; panelBotId = null; screen = Screen.Thread
+            val sent = ctl().newTask(botId, expand(text), confirmWarning)
+            newSheet = null; notice = sent.chief; screen = Screen.Thread
         }
     }
 
@@ -234,13 +479,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             newSheet = null
             ctl().openBot(bot.id); screen = Screen.Bot
         }
-    }
-
-    /** Save changes from the bot panel. [done] runs after the server has taken them. */
-    fun editBot(id: String, changes: BotFields, done: () -> Unit = {}) {
-        if (working || changes.isEmpty) return
-        working = true
-        run(onDone = { working = false }) { ctl().editBot(id, changes); done() }
     }
 
     fun answerConfirm(yes: Boolean) {
@@ -258,7 +496,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshStatus(quiet: Boolean = false) = run(setBusy = !quiet, quiet = quiet, onError = { e ->
         if (e.isUnauthorized) false else { statusError = e.message; reachable = e.code != "unreachable"; true }
     }) {
-        status = (client ?: throw ApiException(0, "not_paired", "This phone is not paired.")).status(token()); statusError = null; reachable = true
+        val s = (client ?: throw ApiException(0, "not_paired", "This phone is not paired.")).status(token())
+        status = s; statusError = null; reachable = true
+        controller?.setBrains(s)
     }
 
     private fun token(): String = store.token()
@@ -269,6 +509,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * default handling. A 401 on an ordinary call means the owner unpaired this phone (or the token died):
      * forget it locally and go back to the pairing screen. During pairing a 401 just means a bad code.
      * [onNeedsConfirmation] turns the abliterated-brain warning into a dialog; without it the warning is an error.
+     * An IllegalArgumentException is a form the app refused before sending; its message says why.
      */
     private fun run(
         setBusy: Boolean = false, quiet: Boolean = false, isPairing: Boolean = false,
@@ -291,6 +532,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     !quiet -> error = listOf(e.message ?: "Failed.", e.ownerAction).filter { it.isNotBlank() }.joinToString("\n")
                 }
+            } catch (e: IllegalArgumentException) {
+                if (!quiet) error = e.message ?: "That cannot be saved."
             } catch (e: Exception) {
                 if (!quiet) error = "Unexpected error: ${e.javaClass.simpleName}"
             } finally {

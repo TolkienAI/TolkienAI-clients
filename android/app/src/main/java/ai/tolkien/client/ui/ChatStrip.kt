@@ -1,0 +1,130 @@
+package ai.tolkien.client.ui
+
+import ai.tolkien.client.AppViewModel
+import ai.tolkien.client.Section
+import ai.tolkien.client.api.Bot
+import ai.tolkien.client.settings.Brains
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+/** A small tappable chip in the strip above the composer. */
+@Composable
+private fun StripChip(icon: ImageVector, text: String, tone: Tone = Tone.Neutral, description: String, onClick: (() -> Unit)?) {
+    val cs = MaterialTheme.colorScheme
+    val (bg, fg) = when (tone) {
+        Tone.Warn -> cs.tertiaryContainer to cs.tertiary
+        Tone.Accent -> cs.primaryContainer to cs.primary
+        else -> cs.surfaceContainerHigh to cs.onSurfaceVariant
+    }
+    Surface(color = bg, shape = RoundedCornerShape(50), border = BorderStroke(1.dp, cs.outlineVariant),
+        modifier = Modifier.clip(RoundedCornerShape(50)).let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .semantics { contentDescription = description }) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(14.dp))
+            Text(text, color = fg, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
+
+/** Above the chief's composer: which brain answers, private mode, and the token counter. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChiefStrip(vm: AppViewModel) {
+    val cs = MaterialTheme.colorScheme
+    var picking by remember { mutableStateOf(false) }
+    val status = vm.status
+    val default = status?.defaultBrain.orEmpty()
+    val picked = vm.chatBrain
+    val pickedStatus = status?.brains?.firstOrNull { it.name == picked }
+    if (picking) ModalBottomSheet(onDismissRequest = { picking = false }, containerColor = cs.surfaceContainerLow,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Brain for this chat", style = MaterialTheme.typography.titleLarge)
+            Faint("Which brain the chief uses for your messages from this phone. Hand-offs to bots use each bot's own brain (its Model setting).")
+            BrainChoice("The service's default" + (default.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""), "what the chief uses unless you pick",
+                picked.isBlank(), true) { vm.pickChatBrain(""); picking = false }
+            val served = vm.chiefChoices
+            if (served.isNotEmpty()) served.forEach { c ->
+                // the service's own list: what is set up, and what is not, with what is missing
+                BrainChoice(c.label.ifBlank { c.name }, if (c.available) listOf(c.name, c.model).filter { it.isNotBlank() }.joinToString(" · ")
+                    else "unavailable — ${c.missing.ifBlank { c.state }}", picked == c.name, c.available) { vm.pickChatBrain(c.name); picking = false }
+            } else Brains.options(status?.brains ?: emptyList()).forEach { o ->
+                BrainChoice(o.title, if (o.available) o.detail else "${o.detail} — unavailable: ${o.why}", picked == o.name, o.available) {
+                    vm.pickChatBrain(o.name); picking = false
+                }
+            }
+            if (status == null) Faint("The service's brains have not been read yet. Open Status, or wait a moment.")
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val brainText = if (picked.isBlank()) "brain: ${default.ifBlank { "default" }}" else "brain: $picked"
+        StripChip(Ico.Chip, brainText + if (pickedStatus != null && !pickedStatus.ready) " · not ready" else "",
+            if (pickedStatus != null && !pickedStatus.ready) Tone.Warn else Tone.Neutral, "Pick the brain for this chat") { picking = true }
+        Surface(color = if (vm.privateMode) cs.tertiaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, if (vm.privateMode) cs.tertiary else cs.outlineVariant)) {
+            Row(Modifier.padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Ico.Lock, null, tint = if (vm.privateMode) cs.tertiary else cs.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                Text("private", color = if (vm.privateMode) cs.tertiary else cs.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Switch(vm.privateMode, vm::setPrivate, Modifier.size(width = 44.dp, height = 28.dp).padding(start = 2.dp)
+                    .semantics { contentDescription = "Private mode on or off" }, enabled = vm.settingsService != false || vm.privateMode)
+            }
+        }
+        val chat = vm.chiefTokens
+        val since = status?.sinceReset?.totalTokens
+        StripChip(Ico.Bars, listOfNotNull(chat?.let { "${compact(it)} tok this chat" }, since?.let { "${compact(it)} since reset" })
+            .joinToString(" · ").ifBlank { "tokens: reading…" }, Tone.Neutral, "Token counter", onClick = null)
+    }
+    if (vm.settingsService == false) Text("Private mode needs the service's bot-settings version; this service would ignore it, so it is off here.",
+        Modifier.padding(horizontal = 16.dp), color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    else if (vm.privateMode) Text("Private mode: plain Q&A — no tools, no memory, no hand-offs. Answers stay on this phone and are gone when the app closes.",
+        Modifier.padding(horizontal = 16.dp), color = cs.tertiary, style = MaterialTheme.typography.labelSmall)
+}
+
+/** Above a bot's composer: its brain (tap to change it) and its token counter. */
+@Composable
+fun ThreadStrip(vm: AppViewModel, bot: Bot) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        StripChip(Ico.Chip, "brain: ${bot.brainEffective.ifBlank { "default" }}" + if (bot.brain == null) " (chief's default)" else "",
+            if (bot.brainKind == "abliterated") Tone.Warn else Tone.Neutral, "Change ${bot.name}'s brain") {
+            vm.openSettings(bot.id); vm.openSection(Section.Model)
+        }
+        StripChip(Ico.Bars, "${compact(bot.usageSinceReset.totalTokens)} tok since reset · ${compact(bot.usageAllTime.totalTokens)} all time",
+            Tone.Neutral, "${bot.name}'s token counter") { vm.openSettings(bot.id); vm.openSection(Section.Usage) }
+    }
+}

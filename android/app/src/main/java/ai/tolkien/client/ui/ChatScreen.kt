@@ -61,7 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** Who is on the other side of a chat pane: drawn beside each of its bubbles. */
-data class Speaker(val name: String, val color: String, val glyph: String, val isChief: Boolean)
+data class Speaker(val name: String, val color: String, val glyph: String, val isChief: Boolean, val avatar: ai.tolkien.client.api.Avatar? = null)
 
 /**
  * The chat pane, the same for the chief and for a bot's thread: bubbles with timestamps, approvals
@@ -73,6 +73,9 @@ fun ChatPane(
     items: List<ChatItem>, pinned: List<Approval>, speaker: Speaker, thinking: Boolean, busy: Boolean, canSend: Boolean,
     placeholder: String, hint: String, onSend: (String) -> Unit, decide: (String, Boolean) -> Unit,
     mentionHints: (String) -> List<MentionHint> = { emptyList() },
+    commandHints: (String) -> List<ai.tolkien.client.api.CustomCommand> = { emptyList() },
+    /** A strip above the composer: the brain, private mode, the token counter. */
+    strip: @Composable () -> Unit = {},
     empty: @Composable () -> Unit = {},
 ) {
     // A TextFieldValue, not a String: tapping an @ hint replaces the text and puts the cursor at its end,
@@ -111,6 +114,17 @@ fun ChatPane(
                 pinned.forEach { ApprovalCard(it, busy, decide, compact = true) }
             }
         }
+        val commands = commandHints(draft.text)
+        if (commands.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                commands.forEach { c ->
+                    AssistChip(onClick = { draft = TextFieldValue("/" + c.name + " ", TextRange(c.name.length + 2)) },
+                        label = { Text("/${c.name}  ·  ${c.description}", maxLines = 1) })
+                }
+            }
+        }
+        strip()
         val hints = mentionHints(draft.text)
         if (hints.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -127,7 +141,10 @@ fun ChatPane(
 
 @Composable
 private fun SpeakerMark(speaker: Speaker, modifier: Modifier = Modifier, spinning: Boolean = false) {
-    if (speaker.isChief) BrandMark(28.dp, modifier, spinning = spinning)
+    val own = speaker.avatar?.takeIf { it.isMascot || it.hasImage }
+    if (own != null) BotAvatar(own, 28.dp, modifier)
+    else if (speaker.isChief) BrandMark(28.dp, modifier, spinning = spinning)
+    else if (speaker.avatar != null) BotAvatar(speaker.avatar, 28.dp, modifier)
     else BotAvatar(speaker.color, speaker.glyph, 28.dp, modifier)
 }
 

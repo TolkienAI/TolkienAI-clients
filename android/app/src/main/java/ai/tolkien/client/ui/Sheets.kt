@@ -80,7 +80,7 @@ fun ReviewSheet(vm: AppViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val avatar = item.botAvatar ?: vm.crew.bot(item.botId)?.avatar
-                        BotAvatar(avatar?.color ?: AvatarPalette[0], avatar?.glyph ?: "T", 34.dp)
+                        if (avatar != null && avatar.color.isNotBlank()) BotAvatar(avatar, 34.dp) else BotAvatar(AvatarPalette[0], "T", 34.dp)
                         Column(Modifier.weight(1f)) {
                             Text(item.botName.ifBlank { if (item.botIsChief) "TolkienAI" else item.botId.ifBlank { "the chief" } } + " asks",
                                 style = MaterialTheme.typography.titleSmall)

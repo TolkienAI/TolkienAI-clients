@@ -108,7 +108,7 @@ private fun TeamCardRow(card: TeamCard, onClick: () -> Unit) {
             .semantics { contentDescription = "bot ${card.name}" },
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            BotAvatar(card.avatarColor, card.avatarGlyph, 54.dp, status = card.status)
+            BotAvatar(card.avatar, 54.dp, status = card.status)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // The name never gives way; a long role tag is the part that is cut short.
@@ -204,6 +204,9 @@ fun Sidebar(vm: AppViewModel, close: () -> Unit, onUnpair: () -> Unit) {
             item { SectionLabel("Tools", Modifier.padding(start = 16.dp, top = 16.dp)) }
             item { SideRow(Ico.Team, "Team map", vm.screen == Screen.TeamMap) { vm.go(Screen.TeamMap); close() } }
             item { SideRow(Ico.History, "Approvals History", vm.screen == Screen.History) { vm.go(Screen.History); close() } }
+            item { SideRow(Ico.Slash, "Commands", vm.screen == Screen.Commands) { vm.go(Screen.Commands); close() } }
+            item { SideRow(Ico.Shelf, "Library", vm.screen == Screen.Library) { vm.go(Screen.Library); close() } }
+            item { SideRow(Ico.Clock, "Routines", vm.screen == Screen.Routines) { vm.go(Screen.Routines); close() } }
             item { SideRow(Ico.Status, "Status", vm.screen == Screen.Status) { vm.go(Screen.Status); close() } }
         }
         HorizontalDivider(color = cs.outlineVariant)
@@ -243,7 +246,7 @@ private fun SideBot(bot: Bot, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            BotAvatar(bot.avatar.color, bot.avatar.glyph, 36.dp, status = bot.status)
+            BotAvatar(bot.avatar, 36.dp, status = bot.status)
             Column(Modifier.weight(1f)) {
                 Text(bot.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (bot.isChief) "chief · ${Transcript.statusWord(bot.status)}" else "${bot.role.ifBlank { "bot" }} · ${Transcript.statusWord(bot.status)}",
@@ -332,7 +335,7 @@ fun TeamMapScreen(vm: AppViewModel) {
                 modifier = Modifier.clip(RoundedCornerShape(22.dp)).clickable { vm.openChief() }) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BotAvatar(chief.avatar.color, chief.avatar.glyph, 44.dp, status = chief.status)
+                    BotAvatar(chief.avatar, 44.dp, status = chief.status)
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(chief.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text("the chief · hands out the work", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
@@ -393,7 +396,7 @@ private fun MapBot(bot: Bot, onClick: () -> Unit) {
         modifier = Modifier.width(158.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BotAvatar(bot.avatar.color, bot.avatar.glyph, 36.dp, status = bot.status)
+                BotAvatar(bot.avatar, 36.dp, status = bot.status)
                 Text(bot.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(bot.role.ifBlank { "no role yet" }, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2,

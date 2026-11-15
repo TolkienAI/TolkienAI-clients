@@ -98,9 +98,12 @@ def main() -> int:
     rig.crew.cfg = rig.cfg["crew"]
     httpd = service.make_server(rig.agent)
     httpd.RequestHandlerClass.app = rig.app
-    # make_server built its own web app (and crew) for this agent; the rig's crew is the one serving, so it is
-    # also the one that gives each turn its notes and keeps the daily logs.
-    rig.agent.standing, rig.agent.after_turn = rig.crew.standing, rig.crew.after_turn
+    # make_server builds a web app (and crew) of its own, which hooks the agent's per-turn calls to ITS
+    # files; the rig serves rig.app, so point them back at the rig's crew (bot-settings services and on:
+    # the soul/memory/skills context each turn gets, and the daily log each answered turn writes).
+    for hook in ("standing", "after_turn"):
+        if hasattr(rig.crew, hook):
+            setattr(rig.agent, hook, getattr(rig.crew, hook))
     stop = threading.Event()
 
     if args.seed:

@@ -23,6 +23,15 @@ class ApiException(
 ) : Exception(message) {
     val isUnauthorized: Boolean get() = httpCode == 401 && code == "unauthorized"
     val isNotFound: Boolean get() = httpCode == 404
+
+    /**
+     * The service has no such endpoint at all (it is older than the call): it answers an unknown path
+     * with 404 "No such page or endpoint.", a known path with an unknown verb with 405, and a verb its
+     * HTTP layer has no handler for at all (PUT, before the bot-settings version) with 501. A 404 for
+     * a missing *thing* (a bot, a topic) carries other words and is not this.
+     */
+    val isMissingEndpoint: Boolean
+        get() = httpCode == 405 || httpCode == 501 || (httpCode == 404 && (message ?: "").startsWith("No such page or endpoint"))
 }
 
 /**
@@ -67,11 +76,13 @@ open class ApiClient(
 
     suspend fun chat(
         token: String, sessionId: String, text: String, brain: String? = null, confirmWarning: Boolean = false,
+        privateMode: Boolean = false,
     ): ChatReply {
         val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
             "session_id" to JsonPrimitive(sessionId), "text" to JsonPrimitive(text))
         if (!brain.isNullOrEmpty()) fields["brain"] = JsonPrimitive(brain)
         if (confirmWarning) fields["confirm_warning"] = JsonPrimitive(true) // a JSON true; nothing else counts
+        if (privateMode) fields["private"] = JsonPrimitive(true)
         val o = call("POST", "/api/v1/chat", token, JsonObject(fields), timeoutMs = chatTimeoutMs)
         val used = o.objs("tools_used").map { ToolUse(it.str("tool"), it.str("status"), it.str("action")) }
         val counter = o.obj("counter")
@@ -80,6 +91,7 @@ open class ApiClient(
             used, Bucket.from(counter?.obj("turn")), Bucket.from(counter?.obj("session")),
             o.obj("reminder")?.str("text") ?: "",
             task = o.obj("task")?.let(CrewTask::from), bot = o.obj("bot")?.let(Bot::from),
+            privateHonoured = o.optBool("private"),
         )
     }
 
@@ -107,7 +119,11 @@ open class ApiClient(
 
     suspend fun bot(token: String, id: String): BotDetail {
         val o = call("GET", "/api/v1/bots/${enc(id)}", token, null)
-        return BotDetail(Bot.from(o.obj("bot") ?: JsonObject(emptyMap())),
+        // From the bot-settings service on, the reply also carries the look (identity.avatar): draw that.
+        val card = Bot.from(o.obj("bot") ?: JsonObject(emptyMap()))
+        val look = o.obj("identity")?.obj("avatar")?.let(Avatar::from)
+        val bot = if (look == null) card else card.copy(avatar = look.copy(color = card.avatar.color, glyph = card.avatar.glyph))
+        return BotDetail(bot,
             o.objs("tasks").map(CrewTask::from), o.objs("threads").map {
                 BotThread(it.str("id"), it.str("title"), it.str("created_at"), it.str("updated_at"),
                     it.long("task_count").toInt(), it.str("status"), it.str("last_task_id"), it.str("preview"))
@@ -175,12 +191,12 @@ open class ApiClient(
             merge?.bool("started"), merge?.str("note") ?: "")
     }
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     /** Android's HttpURLConnection takes every verb the contract uses, PATCH included. */
     protected open fun setMethod(conn: HttpURLConnection, method: String) { conn.requestMethod = method }
 
-    private suspend fun call(
+    internal suspend fun call(
         method: String, path: String, token: String?, body: JsonObject?, timeoutMs: Int = readTimeoutMs,
     ): JsonObject = withContext(Dispatchers.IO) {
         val conn = URL(base + path).openConnection() as HttpURLConnection
@@ -207,6 +223,37 @@ open class ApiClient(
                 )
             }
             json
+        } catch (e: IOException) {
+            throw ApiException(0, "unreachable", "Cannot reach TolkienAI. Is Tailscale on? (${e.javaClass.simpleName})")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** A GET whose answer is bytes (an uploaded avatar picture), not JSON. Errors are read as JSON as usual. */
+    internal suspend fun callBytes(path: String, token: String, maxBytes: Int = 512 * 1024): ByteArray = withContext(Dispatchers.IO) {
+        val conn = URL(base + path).openConnection() as HttpURLConnection
+        try {
+            setMethod(conn, "GET")
+            conn.connectTimeout = connectTimeoutMs
+            conn.readTimeout = readTimeoutMs
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            val http = conn.responseCode
+            if (http !in 200..299) {
+                val json = parseObject(conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "")
+                throw ApiException(http, json.str("code", "http_$http"), json.str("error", "The server answered $http."))
+            }
+            conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buf); if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > maxBytes) throw ApiException(200, "too_large", "The picture is larger than expected.")
+                }
+                out.toByteArray()
+            }
         } catch (e: IOException) {
             throw ApiException(0, "unreachable", "Cannot reach TolkienAI. Is Tailscale on? (${e.javaClass.simpleName})")
         } finally {
