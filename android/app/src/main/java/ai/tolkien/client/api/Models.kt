@@ -161,6 +161,19 @@ data class TaskCounts(val queued: Int = 0, val running: Int = 0, val waitingRevi
     }
 }
 
+/**
+ * The card's avatar, plus the look when the card carries one (the bot-settings service adds a "look"
+ * beside "avatar": style, shape, body, expression, features, and whether a picture is stored).
+ */
+private fun withCardLook(o: JsonObject): Avatar {
+    val a = Avatar.from(o.obj("avatar"))
+    val look = o.obj("look") ?: return a
+    val hasPicture = look.bool("image")
+    return a.copy(style = look.str("style"), shape = look.str("shape"), body = look.str("body"), expression = look.str("expression"),
+        features = look.str("features"),
+        imageUrl = if (hasPicture) "/api/v1/bots/${o.str("id")}/avatar" else "", imageStamp = if (hasPicture) look.str("image_updated_at") else "")
+}
+
 /** One bot card. The chief is always the first one: id "chief", [isChief] true. */
 data class Bot(
     val id: String, val name: String, val role: String, val isChief: Boolean, val group: String,
@@ -182,7 +195,7 @@ data class Bot(
             val usage = o.obj("usage")
             return Bot(
                 id = o.str("id"), name = o.str("name"), role = o.str("role"), isChief = o.bool("is_chief"),
-                group = o.str("group"), avatar = Avatar.from(o.obj("avatar")), status = o.str("status", "idle"),
+                group = o.str("group"), avatar = withCardLook(o), status = o.str("status", "idle"),
                 brain = o.str("brain").ifEmpty { null }, brainEffective = o.str("brain_effective"),
                 brainKind = o.str("brain_kind"), tools = o.strList("tools"), personality = o.str("personality"),
                 lastActivity = last?.let { LastActivity(it.str("at"), it.str("task_id"), it.str("status"), it.str("preview")) },

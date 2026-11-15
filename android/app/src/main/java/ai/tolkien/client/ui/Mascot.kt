@@ -233,7 +233,7 @@ fun DrawScope.drawMascot(a: Avatar) {
     val ink = faceInk(color, a.features)
     bodyExtras(a.body, o, inner, color, ink)
     val sp = spot(a.body)
-    face(a.expression, Offset(o.x + sp.x * inner, o.y + sp.y * inner), inner * 0.085f * sp.scale, ink, color)
+    face(a.expression, Offset(o.x + sp.x * inner, o.y + sp.y * inner), inner * 0.105f * sp.scale, ink, color)
 }
 
 /** Uploaded pictures this phone has fetched (by [Avatar.imageKey]), and how to ask for one. */

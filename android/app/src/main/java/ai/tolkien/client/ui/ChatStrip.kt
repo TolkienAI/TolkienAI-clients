@@ -76,7 +76,12 @@ fun ChiefStrip(vm: AppViewModel) {
             Faint("Which brain the chief uses for your messages from this phone. Hand-offs to bots use each bot's own brain (its Model setting).")
             BrainChoice("The service's default" + (default.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""), "what the chief uses unless you pick",
                 picked.isBlank(), true) { vm.pickChatBrain(""); picking = false }
-            Brains.options(status?.brains ?: emptyList()).forEach { o ->
+            val served = vm.chiefChoices
+            if (served.isNotEmpty()) served.forEach { c ->
+                // the service's own list: what is set up, and what is not, with what is missing
+                BrainChoice(c.label.ifBlank { c.name }, if (c.available) listOf(c.name, c.model).filter { it.isNotBlank() }.joinToString(" · ")
+                    else "unavailable — ${c.missing.ifBlank { c.state }}", picked == c.name, c.available) { vm.pickChatBrain(c.name); picking = false }
+            } else Brains.options(status?.brains ?: emptyList()).forEach { o ->
                 BrainChoice(o.title, if (o.available) o.detail else "${o.detail} — unavailable: ${o.why}", picked == o.name, o.available) {
                     vm.pickChatBrain(o.name); picking = false
                 }

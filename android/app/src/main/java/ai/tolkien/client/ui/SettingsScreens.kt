@@ -114,8 +114,11 @@ private fun plural(n: Int, one: String, many: String = one + "s") = "$n ${if (n 
 /** Settings, routed: the list of sections, or one section's page. A read-only viewer may sit over either. */
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
+    val listState = androidx.compose.runtime.saveable.rememberSaveable(vm.settings.botId, saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
+        androidx.compose.foundation.lazy.LazyListState()
+    }
     when (vm.section) {
-        null -> SettingsHome(vm)
+        null -> SettingsHome(vm, listState)
         Section.Identity -> IdentitySection(vm)
         Section.Soul -> SoulSection(vm)
         Section.Skills -> SkillsSection(vm)
@@ -167,11 +170,11 @@ private val groups = listOf(
 )
 
 @Composable
-private fun SettingsHome(vm: AppViewModel) {
+private fun SettingsHome(vm: AppViewModel, listState: androidx.compose.foundation.lazy.LazyListState) {
     val cs = MaterialTheme.colorScheme
     val bot = shownBot(vm)
     val s = vm.settings.settings
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier.fillMaxWidth()) {
@@ -299,8 +302,8 @@ private fun SoulSection(vm: AppViewModel) {
     var text by rememberSaveable(bot.id, settings.soulText) { mutableStateOf(settings.soulText) }
     val changed = text.trim() != settings.soulText.trim()
     SectionPage(action = { SaveBar(vm, changed && text.length <= max, "Save soul") { vm.saveBot(BotUpdate(soul = text.trim()), "Soul saved.") } }) {
-        Faint("${bot.name}'s standing instructions: who it is, how it sounds, what it always or never does. " +
-            "The service ${settings.soul?.where?.ifBlank { null } ?: "adds this to its prompt on every task"}. Your own words, as long as you need.")
+        Faint("${bot.name}'s standing instructions: who it is, how it sounds, what it always or never does — " +
+            "${settings.soul?.where?.ifBlank { null } ?: "added to its prompt on every task"}. Your own words, as long as you need.")
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 320.dp),
             placeholder = { Text(if (bot.isChief) "e.g. You are Errin's private agent. Plain words, no flattery." else "e.g. You draft blog posts. Short sentences. Ask before inventing facts.") },
             textStyle = MaterialTheme.typography.bodyLarge, isError = text.length > max)
@@ -415,7 +418,7 @@ fun RoutinesBody(vm: AppViewModel, botId: String) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(r.title.ifBlank { r.text.take(60) }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(r.whenText.ifBlank { Routines.describe(r.schedule) }, color = cs.primary, style = MaterialTheme.typography.labelMedium)
-                        if (r.title.isNotBlank()) Text(r.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (r.title.isNotBlank() && r.title.trim() != r.text.trim()) Text(r.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val meta = listOfNotNull(if (botId.isBlank()) "for ${names[r.bot] ?: r.bot}" else null,
                             r.nextRunAt.takeIf { it.isNotBlank() && r.enabled }?.let { "next ${Times.short(it)}" },
                             r.lastRunAt.takeIf { it.isNotBlank() }?.let { "last ran ${Times.short(it)}" },

@@ -238,7 +238,8 @@ private fun Header(vm: AppViewModel, openDrawer: () -> Unit) {
                 }
                 when {
                     screen == Screen.Team || screen == Screen.Chief -> BrandMark(30.dp)
-                    deep && bot != null -> BotAvatar(bot.avatar, 32.dp, status = bot.status)
+                    deep && bot != null -> BotAvatar(if (screen == Screen.Settings) vm.settings.settings.valueOrNull?.look ?: bot.avatar else bot.avatar,
+                        32.dp, status = bot.status)
                 }
                 Column {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

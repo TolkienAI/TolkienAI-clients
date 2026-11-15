@@ -103,6 +103,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The brain this phone asks for in the chief's chat; "" = the service's default. */
     var chatBrain by mutableStateOf(prefs.chatBrain); private set
 
+    /** The brains as the service lists them for the chief (model.choices): configured ones, and the ones not set up, with why. */
+    var chiefChoices by mutableStateOf<List<ai.tolkien.client.api.BrainChoice>>(emptyList()); private set
+
     /** Uploaded avatar pictures fetched so far, by [Avatar.imageKey]. */
     val avatarImages = mutableStateMapOf<String, ImageBitmap>()
     private val fetching = mutableSetOf<String>()
@@ -162,7 +165,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client = null
         controller = null
         settingsCtl = null
-        avatarImages.clear(); fetching.clear(); alertFlags.clear()
+        avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList()
         crew = CrewState(); screen = Screen.Team; reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
         privateMode = false; chatBrain = ""
@@ -215,6 +218,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun learn(s: BotSettings) {
+        if (s.bot.isChief) s.model?.let { chiefChoices = it.choices }
         controller?.setLook(s.bot.id, s.look.takeIf { it.style.isNotBlank() } ?: s.look.copy(style = "glyph"))
         s.voice?.let { alertFlags[s.bot.id] = it.alerts }
     }

@@ -157,7 +157,7 @@ fun IdentitySection(vm: AppViewModel) {
                 val shapes = opts?.shapes?.ifEmpty { null } ?: MascotCatalog.shapes
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     shapes.forEachIndexed { i, f ->
-                        SegmentedButton(shape == f, { shape = f }, SegmentedButtonDefaults.itemShape(i, shapes.size)) { Text(MascotCatalog.label(f), maxLines = 1) }
+                        SegmentedButton(shape == f, { shape = f }, SegmentedButtonDefaults.itemShape(i, shapes.size)) { Text(if (f == "mascot") "No frame" else MascotCatalog.label(f), maxLines = 1) }
                     }
                 }
                 Caps("Body")
