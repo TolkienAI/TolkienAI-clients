@@ -32,6 +32,10 @@ data class ServiceStatus(
     val allTime: Bucket, val sinceReset: Bucket,
     /** The chief's tools; a bot's tools are a subset of these. */
     val tools: List<String> = emptyList(),
+    /** Each conversation's own bucket (the token counter's "sessions"). */
+    val sessions: Map<String, Bucket> = emptyMap(),
+    /** The image provider the service names for "Generate with AI", or "" when it names none. */
+    val imageProvider: String = "",
 ) {
     companion object {
         fun from(o: JsonObject): ServiceStatus {
@@ -53,6 +57,9 @@ data class ServiceStatus(
                 allTime = Bucket.from(usage?.obj("all_time")?.obj("total")),
                 sinceReset = Bucket.from(usage?.obj("since_reset")?.obj("total")),
                 tools = o.strList("tools"),
+                sessions = usage?.obj("sessions")?.let { m -> m.keys.associateWith { Bucket.from(m.obj(it)) } } ?: emptyMap(),
+                imageProvider = (o.obj("images") ?: o.obj("image_generation"))?.anyStr("provider", "label", "name")
+                    ?: o.anyStr("image_provider"),
             )
         }
     }
@@ -98,6 +105,8 @@ data class ChatReply(
     val reminder: String,
     /** Set when the chief handed the message to a bot instead of answering (no brain was called). */
     val task: CrewTask? = null, val bot: Bot? = null,
+    /** The service's own word on a private-mode turn: true = it was Q&A only; null = it did not say. */
+    val privateHonoured: Boolean? = null,
 )
 
 data class HistoryMessage(
@@ -113,10 +122,29 @@ data class NodeInfo(val id: String, val name: String, val platform: String, val 
 
 // ---- The crew (served contract, section 7; service 0.5.0) ----
 
-/** A colour and a glyph the app draws itself. There are no image files. */
-data class Avatar(val color: String, val glyph: String) {
+/**
+ * How a bot looks; the app draws it. [color] + [glyph] is the card avatar every service has. From the
+ * bot-settings service on, GET /bots/{id} adds the look: [style] is what to draw — "glyph" (the letter
+ * tile), "mascot" ([body] with an [expression] and [features] ink, inside [shape]) or "image" (the
+ * uploaded picture, fetched with the token from [imageUrl]; [imageStamp] changes when it is replaced).
+ */
+data class Avatar(
+    val color: String, val glyph: String,
+    val style: String = "", val shape: String = "", val body: String = "", val expression: String = "", val features: String = "",
+    val imageUrl: String = "", val imageStamp: String = "",
+) {
+    val isMascot: Boolean get() = style == "mascot" && body.isNotBlank()
+    val hasImage: Boolean get() = style == "image" && imageUrl.isNotBlank()
+    /** The key an uploaded picture is cached under on this phone. */
+    val imageKey: String get() = "$imageUrl#$imageStamp"
+
     companion object {
-        fun from(o: JsonObject?) = Avatar(o?.str("color") ?: "", o?.str("glyph") ?: "")
+        fun from(o: JsonObject?): Avatar {
+            if (o == null) return Avatar("", "")
+            val image = o.obj("image")
+            return Avatar(o.str("color"), o.str("glyph"), o.str("style"), o.str("shape"), o.str("body"), o.str("expression"),
+                o.str("features"), image?.str("url") ?: "", image?.anyStr("updated_at", "bytes") ?: "")
+        }
     }
 }
 

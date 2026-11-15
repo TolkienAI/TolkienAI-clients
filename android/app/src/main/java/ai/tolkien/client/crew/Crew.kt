@@ -296,6 +296,8 @@ object Transcript {
 data class TeamCard(
     val id: String, val name: String, val roleTag: String, val avatarColor: String, val avatarGlyph: String,
     val preview: String, val threadCount: Int, val status: String, val isChief: Boolean, val needsYou: Boolean,
+    /** The whole look (mascot fields included), with the colour and glyph above filled in. */
+    val avatar: ai.tolkien.client.api.Avatar = ai.tolkien.client.api.Avatar(avatarColor, avatarGlyph),
 )
 
 object Team {
@@ -305,6 +307,7 @@ object Team {
             avatarColor = b.avatar.color.ifBlank { AvatarPalette[0] }, avatarGlyph = b.avatar.glyph.ifBlank { b.name.take(1).uppercase() },
             preview = b.lastActivity?.preview ?: if (b.isChief) "Talks with you, hands out the work, reports back." else "No tasks yet.",
             threadCount = b.threadCount, status = b.status, isChief = b.isChief, needsYou = b.status == "waiting-review",
+            avatar = b.avatar.copy(color = b.avatar.color.ifBlank { AvatarPalette[0] }, glyph = b.avatar.glyph.ifBlank { b.name.take(1).uppercase() }),
         )
     }
 

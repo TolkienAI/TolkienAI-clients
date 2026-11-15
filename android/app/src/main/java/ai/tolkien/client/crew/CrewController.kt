@@ -36,6 +36,8 @@ data class CrewState(
     val tools: List<String> = emptyList(),
     val brains: List<BrainStatus> = emptyList(),
     val defaultBrain: String = "",
+    /** Tokens of the conversation with the chief, from the last reply's counter. */
+    val chatTokens: Long? = null,
 ) {
     val teamCards: List<TeamCard> get() = Team.cards(bots)
     val departments: List<Department> get() = Departments.of(bots)
@@ -68,6 +70,26 @@ class CrewController(
     private var pendingOwnerKey: String? = null    // the owner's line of the turn in flight, until its turn id is known
 
     private fun set(next: CrewState) { state = next; onChange(next) }
+
+    /** Each bot's look (mascot or picture), learned from GET /bots/{id}; the list only carries colour and glyph. */
+    private val looks = mutableMapOf<String, ai.tolkien.client.api.Avatar>()
+
+    private fun withLook(b: Bot): Bot = looks[b.id]?.let { l -> b.copy(avatar = l.copy(color = b.avatar.color, glyph = b.avatar.glyph)) } ?: b
+
+    private fun learn(detail: BotDetail): BotDetail {
+        if (detail.bot.avatar.style.isNotBlank()) looks[detail.bot.id] = detail.bot.avatar
+        return detail.copy(bot = withLook(detail.bot))
+    }
+
+    /** A look read or saved elsewhere (the settings screens): every card of that bot draws it from now on. */
+    fun setLook(id: String, look: ai.tolkien.client.api.Avatar) {
+        if (look.style.isBlank()) return
+        looks[id] = look
+        set(state.copy(bots = state.bots.map(::withLook), openBot = state.openBot?.let { it.copy(bot = withLook(it.bot)) }))
+    }
+
+    /** The bots whose look has not been read yet. */
+    fun unknownLooks(): List<String> = state.bots.map { it.id }.filter { it !in looks }
     private fun key(prefix: String) = "$prefix-${seq++}"
 
     // ---- reading ----
@@ -92,7 +114,7 @@ class CrewController(
                 if (e.httpCode == 403) review.map { it.approval } else throw e
             }
         }
-        set(state.copy(bots = list.bots, crewAvailable = list.crewAvailable, review = review,
+        set(state.copy(bots = list.bots.map(::withLook), crewAvailable = list.crewAvailable, review = review,
             reviewCount = maxOf(list.reviewCount, review.size), approvals = approvals, loaded = true))
         noteChiefApprovals()
         if (awaited.isNotEmpty()) loadChiefHistory()
@@ -100,10 +122,10 @@ class CrewController(
 
     suspend fun refreshApprovals() = set(state.copy(approvals = api.approvals(token(), includeClosed = true)))
 
-    suspend fun refreshStatus() {
-        val s = api.status(token())
+    suspend fun refreshStatus() = setBrains(api.status(token()))
+
+    fun setBrains(s: ai.tolkien.client.api.ServiceStatus) =
         set(state.copy(tools = s.tools, brains = s.brains, defaultBrain = s.defaultBrain))
-    }
 
     /** History is optional in spirit: a service without it answers 404 and the chat starts empty. */
     suspend fun loadChiefHistory() {
@@ -127,7 +149,7 @@ class CrewController(
 
     /** Tap a bot: its threads and tasks. */
     suspend fun openBot(id: String) {
-        val detail = api.bot(token(), id)
+        val detail = learn(api.bot(token(), id))
         set(state.copy(openBot = detail, openThreadId = null, threadHistory = emptyList()))
     }
 
@@ -149,7 +171,7 @@ class CrewController(
     /** The poll while a bot's page is open: its tasks grow `progress` while it works. */
     suspend fun refreshOpenBot() {
         val open = state.openBot ?: return
-        val detail = api.bot(token(), open.bot.id)
+        val detail = learn(api.bot(token(), open.bot.id))
         if (state.openBot?.bot?.id == detail.bot.id) set(state.copy(openBot = detail))
     }
 
@@ -182,7 +204,7 @@ class CrewController(
      * over), to every bot of a department, or to @everyone; anything else is a turn with the chief.
      * Throws [NeedsConfirmation] when the brain is one the owner must confirm first: nothing was sent.
      */
-    suspend fun sendToChief(typed: String, confirmWarning: Boolean = false) {
+    suspend fun sendToChief(typed: String, confirmWarning: Boolean = false, brain: String? = null) {
         val text = typed.trim()
         if (text.isEmpty() || state.sending) return
         val addressed = Mentions.parse(text, state.bots)
@@ -208,7 +230,7 @@ class CrewController(
         }
         set(state.copy(sending = true))
         try {
-            val reply = api.chat(token(), chiefSession, wire, null, confirmWarning)
+            val reply = api.chat(token(), chiefSession, wire, brain, confirmWarning)
             finishTurn(reply)
         } catch (e: ApiException) {
             if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })
@@ -234,10 +256,48 @@ class CrewController(
         set(state.copy(
             chiefLocal = tagged + LocalLine(ChatItem.Message(key("r"), false, reply.text.ifBlank { "(no text)" }, now(),
                 footer = footer, speaker = "TolkienAI"), state.chiefHistory.size, reply.turnId),
-            footers = state.footers + (reply.turnId to footer)))
+            footers = state.footers + (reply.turnId to footer),
+            chatTokens = reply.session.totalTokens.takeIf { it > 0 } ?: state.chatTokens))
         // The server's record now holds this turn (and any approval asked during it, in its place).
         runCatching { refreshApprovals() }
         runCatching { loadChiefHistory() }
+    }
+
+    /**
+     * Private mode: a plain question to the chief in a conversation of its own ("<session>-private"), sent
+     * with `private: true` so the service leaves out its tools, memory and history. No @tags, no hand-offs.
+     * The lines stay on this phone only, marked private; if the service does not confirm private mode, the
+     * answer says so.
+     */
+    suspend fun sendPrivate(typed: String, brain: String? = null, confirmWarning: Boolean = false) {
+        val text = typed.trim()
+        if (text.isEmpty() || state.sending) return
+        if (text.startsWith("@")) {
+            addLocal(ChatItem.Note(key("n"), "Not sent — private mode is plain Q&A, so @tags are off. Turn private mode off to hand work to a bot."))
+            return
+        }
+        if (!confirmWarning || pendingOwnerKey == null) {
+            pendingOwnerKey = key("me")
+            addLocal(ChatItem.Message(pendingOwnerKey!!, true, text, now(), footer = "private"))
+        }
+        set(state.copy(sending = true))
+        try {
+            val reply = api.chat(token(), "$chiefSession-private", text, brain, confirmWarning, privateMode = true)
+            pendingOwnerKey = null
+            val honoured = when (reply.privateHonoured) {
+                true -> "private · Q&A only, confirmed by the service"
+                else -> "private mode was asked for, but the service did not confirm it — this answer may have used its usual prompt, tools and memory"
+            }
+            val footer = listOf(honoured, "${reply.brain} · ${reply.turn.totalTokens} tok").filter { it.isNotBlank() }.joinToString("\n")
+            addLocal(ChatItem.Message(key("r"), false, reply.text.ifBlank { "(no text)" }, now(), footer = footer, speaker = "TolkienAI"))
+        } catch (e: ApiException) {
+            if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })
+            pendingOwnerKey = null
+            addLocal(ChatItem.Note(key("n"), "Not answered — ${e.message}"))
+            throw e
+        } finally {
+            set(state.copy(sending = false))
+        }
     }
 
     /** The owner said no to the warning: say so in the thread. Nothing was sent. */
@@ -296,7 +356,7 @@ class CrewController(
             throw e
         }
         // Show the bot the task went to (the chief may have picked another), in the task's thread.
-        val detail = api.bot(token(), sent.task.bot)
+        val detail = learn(api.bot(token(), sent.task.bot))
         set(state.copy(openBot = detail, openThreadId = sent.task.thread,
             threadHistory = if (state.openThreadId == sent.task.thread) state.threadHistory else emptyList()))
         runCatching { refreshTeam() }

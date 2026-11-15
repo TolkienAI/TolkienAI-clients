@@ -1,0 +1,74 @@
+package ai.tolkien.client.settings
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+
+/**
+ * Settings that belong to this phone, not to the service: private mode, the brain picked for the
+ * chief's chat, and each bot's read-aloud voice and alert switches. None of it is secret; it lives in
+ * the app's private preferences beside (not inside) the sealed pairing token, and is wiped on unpair.
+ */
+class DevicePrefs(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("device", Context.MODE_PRIVATE)
+
+    /** Private mode: the chief answers as plain Q&A — no tools, no history, no crew hand-offs. */
+    var privateMode: Boolean
+        get() = prefs.getBoolean("private_mode", false)
+        set(v) { prefs.edit().putBoolean("private_mode", v).apply() }
+
+    /** The brain asked for in the chief's chat; "" = the service's default. */
+    var chatBrain: String
+        get() = prefs.getString("chat_brain", "") ?: ""
+        set(v) { prefs.edit().putString("chat_brain", v).apply() }
+
+    fun readAloud(botId: String): Boolean = prefs.getBoolean("read_aloud.$botId", false)
+    fun setReadAloud(botId: String, on: Boolean) = prefs.edit().putBoolean("read_aloud.$botId", on).apply()
+
+    /** The device voice's name (TextToSpeech), or "" for the phone's default voice. */
+    fun voice(botId: String): String = prefs.getString("voice.$botId", "") ?: ""
+    fun setVoice(botId: String, name: String) = prefs.edit().putString("voice.$botId", name).apply()
+
+    fun alert(botId: String, kind: AlertKind): Boolean = prefs.getBoolean("alert.$botId.${kind.name}", false)
+    fun setAlert(botId: String, kind: AlertKind, on: Boolean) = prefs.edit().putBoolean("alert.$botId.${kind.name}", on).apply()
+
+    fun clear() = prefs.edit().clear().apply()
+}
+
+/** Posts the alerts the owner switched on. Shown only while the app is running: there is no push in v1. */
+class Notifier(private val context: Context) {
+    private val manager = context.getSystemService(NotificationManager::class.java)
+
+    init {
+        manager?.createNotificationChannel(NotificationChannel(CHANNEL, "Bot alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "A bot needs your yes, or finished or failed a task (only while the app is open)."
+        })
+    }
+
+    fun allowed(): Boolean = Build.VERSION.SDK_INT < 33 ||
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun post(event: AlertEvent) {
+        if (!allowed() || manager == null) return
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val tap = open?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+        val n = android.app.Notification.Builder(context, CHANNEL)
+            .setSmallIcon(ai.tolkien.client.R.drawable.ic_shield)
+            .setContentTitle(event.title)
+            .setContentText(event.text)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(event.text))
+            .setAutoCancel(true)
+            .apply { if (tap != null) setContentIntent(tap) }
+            .build()
+        manager.notify(event.key.hashCode(), n)
+    }
+
+    companion object { const val CHANNEL = "bot-alerts" }
+}

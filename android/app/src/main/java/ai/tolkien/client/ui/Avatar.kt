@@ -34,16 +34,40 @@ fun botColor(hex: String): Color {
  * [status] is the bot's status word; null draws no dot.
  */
 @Composable
-fun BotAvatar(color: String, glyph: String, size: Dp, modifier: Modifier = Modifier, status: String? = null) {
-    val tint = botColor(color)
+fun BotAvatar(avatar: ai.tolkien.client.api.Avatar, size: Dp, modifier: Modifier = Modifier, status: String? = null) {
+    if (!avatar.isMascot && !avatar.hasImage) return BotAvatar(avatar.color, avatar.glyph, size, modifier, status)
+    // (a picture still loading falls back to the letter inside MascotView)
     val cs = MaterialTheme.colorScheme
-    val dot = when (status) {
+    val dot = statusDot(status, botColor(avatar.color))
+    val ground = cs.background
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        MascotView(avatar, size)
+        if (dot != null) Canvas(Modifier.fillMaxSize()) {
+            val s = this.size.minDimension
+            val c = Offset(s * 0.88f, s * 0.88f)
+            drawCircle(ground, s * 0.16f, c)
+            drawCircle(dot, s * 0.105f, c)
+        }
+    }
+}
+
+@Composable
+private fun statusDot(status: String?, tint: Color): Color? {
+    val cs = MaterialTheme.colorScheme
+    return when (status) {
         null -> null
         "working", "running" -> tint
         "waiting-review" -> cs.tertiary
         "queued" -> cs.onSurfaceVariant
         else -> cs.outline
     }
+}
+
+@Composable
+fun BotAvatar(color: String, glyph: String, size: Dp, modifier: Modifier = Modifier, status: String? = null) {
+    val tint = botColor(color)
+    val cs = MaterialTheme.colorScheme
+    val dot = statusDot(status, tint)
     val ground = cs.background
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {

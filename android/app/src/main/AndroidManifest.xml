@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only for the per-bot alerts the owner switches on (Voice & alerts); asked for at that moment. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Cleartext is permitted at the platform level ONLY because the app's own
          BaseUrlGuard refuses any http:// address outside the tailnet range
