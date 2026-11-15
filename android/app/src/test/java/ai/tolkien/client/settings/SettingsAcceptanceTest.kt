@@ -10,6 +10,7 @@ import ai.tolkien.client.api.Routine
 import ai.tolkien.client.api.Schedule
 import ai.tolkien.client.api.avatarBytes
 import ai.tolkien.client.api.botSettings
+import ai.tolkien.client.api.isUndoConflict
 import ai.tolkien.client.crew.CrewController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -148,9 +149,13 @@ class SettingsAcceptanceTest {
         val changes = ctl.state.changes.valueOrNull!!
         say("MEMORY.md saved · topic '$name' made and edited · ${changes.size} change(s): " + changes.take(3).joinToString(" | ") { it.summary })
         val edit = changes.first { it.file.contains(name) && it.action == "edited" }
-        ctl.undo(edit.id); ctl.openTopic(name)
-        assertFalse(ctl.state.topic.valueOrNull!!.text!!.contains("Acme"), "undo put the topic back as it was before the edit")
-        say("undo of '${edit.summary}' → the topic is back to: '${ctl.state.topic.valueOrNull!!.text!!.trim()}'")
+        ctl.saveTopic(name, "# My Clients\n- Acme\n- Beta")   // a later change to the same file
+        val conflict = runCatching { ctl.undo(edit.id) }.exceptionOrNull()
+        assertTrue(conflict is ai.tolkien.client.api.ApiException && conflict.isUndoConflict, "undoing past a later change is refused: $conflict")
+        say("undo of the first edit after a second one → refused: '${conflict!!.message}'")
+        ctl.undo(edit.id, force = true); ctl.openTopic(name)
+        assertFalse(ctl.state.topic.valueOrNull!!.text!!.contains("Acme"), "the forced undo put the topic back as it was before the first edit")
+        say("forced, with the owner's yes → the topic is back to: '${ctl.state.topic.valueOrNull!!.text!!.trim()}'")
         ctl.deleteTopic(name)
         assertTrue(ctl.state.topics.valueOrNull!!.none { it.name == name })
         say("topic deleted; changes now ${ctl.state.changes.valueOrNull!!.size}")

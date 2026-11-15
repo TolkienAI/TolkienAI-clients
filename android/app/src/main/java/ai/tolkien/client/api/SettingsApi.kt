@@ -173,9 +173,16 @@ suspend fun ApiClient.dailyLogs(token: String, botId: String): LogList {
 suspend fun ApiClient.memoryChanges(token: String, botId: String): List<MemoryChange> =
     call("GET", "${bot(botId)}/memory/changes", token, null).objs("changes").map(MemoryChange::from)
 
-suspend fun ApiClient.undoChange(token: String, botId: String, changeId: String) {
-    call("POST", "${bot(botId)}/memory/changes/${enc(changeId)}/undo", token, EMPTY)
+/**
+ * Undo one change. If the file changed again after it, the service answers 409 ("has changed since"):
+ * undoing would lose the later changes too. [force] sends {"force": true} — only after the owner agreed.
+ */
+suspend fun ApiClient.undoChange(token: String, botId: String, changeId: String, force: Boolean = false) {
+    call("POST", "${bot(botId)}/memory/changes/${enc(changeId)}/undo", token, if (force) o("force" to JsonPrimitive(true)) else EMPTY)
 }
+
+/** The service's refusal to undo past later changes (it can be forced, with the owner's yes). */
+val ApiException.isUndoConflict: Boolean get() = httpCode == 409 && (message ?: "").contains("changed since")
 
 // ---- usage and history ----
 

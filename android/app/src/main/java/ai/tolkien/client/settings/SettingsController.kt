@@ -203,7 +203,11 @@ class SettingsController(
         loadMemory()
     }
 
-    suspend fun undo(changeId: String) { api.undoChange(token(), state.botId, changeId); loadMemory() }
+    suspend fun undo(changeId: String, force: Boolean = false) {
+        api.undoChange(token(), state.botId, changeId, force)
+        loadMemory()
+        if (state.topic is Load.Ready) state.topic.valueOrNull?.let { openTopic(it.name) }
+    }
 
     fun viewLog(log: MemoryFile) = set(state.copy(viewer = Viewer(log.name, listOfNotNull(
         log.lines.takeIf { it > 0 }?.let { "$it line${if (it == 1) "" else "s"}" },

@@ -7,6 +7,7 @@ import ai.tolkien.client.api.HistoryEntry
 import ai.tolkien.client.api.MemoryFile
 import ai.tolkien.client.api.avatarBytes
 import ai.tolkien.client.api.botSettings
+import ai.tolkien.client.api.isUndoConflict
 import ai.tolkien.client.api.ApiException
 import ai.tolkien.client.api.Approval
 import ai.tolkien.client.api.BotFields
@@ -362,7 +363,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveTopic(name: String, text: String) = act("$name saved.") { sctl().saveTopic(name, text) }
     fun createTopic(name: String) = act("Topic made.") { sctl().createTopic(name) }
     fun deleteTopic(name: String) = act("$name deleted.") { sctl().deleteTopic(name) }
-    fun undoChange(id: String) = act("Undone — the file is back as it was before that change.") { sctl().undo(id) }
+    /** An undo the service refused because the file changed again since: (change id, the service's words). */
+    var undoConflict by mutableStateOf<Pair<String, String>?>(null); private set
+    fun clearUndoConflict() { undoConflict = null }
+
+    fun undoChange(id: String, force: Boolean = false) {
+        if (working) return
+        working = true
+        undoConflict = null
+        run(onDone = { working = false }, onError = { e ->
+            if (e.isUndoConflict && !force) { undoConflict = id to (e.message ?: ""); true } else false
+        }) {
+            sctl().undo(id, force)
+            flash = "Undone — the file is back as it was before that change."
+        }
+    }
     fun viewLog(log: MemoryFile) { settingsCtl?.viewLog(log) }
     fun viewFile(path: String) = run { sctl().viewFile(path) }
     fun viewConversation(entry: HistoryEntry) = run { sctl().viewConversation(entry) }

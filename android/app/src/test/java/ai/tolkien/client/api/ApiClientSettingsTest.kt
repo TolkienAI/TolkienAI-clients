@@ -14,6 +14,7 @@ import kotlin.test.assertTrue
  * contract writes down (tolkienai/docs/API-CONTRACT.md, section 10): what the app sends, and what it reads.
  */
 class ApiClientSettingsTest {
+    // (isUndoConflict lives beside undoChange in SettingsApi.kt)
     private fun <T> withServer(block: (FakeServer, ApiClient) -> T): T = FakeServer().use { s -> block(s, JvmApiClient(s.url)) }
 
     private val missing = """{"ok":false,"error":"No such page or endpoint.","code":"not_found"}"""
@@ -210,6 +211,12 @@ class ApiClientSettingsTest {
         s.on("POST /api/v1/bots/wren/memory/changes/c-1a2b3c4d/undo", 200, """{"ok":true,"change":{},"changes":[]}""")
         runBlocking { c.undoChange("T", "wren", "c-1a2b3c4d") }
         assertEquals("{}", s.seen.last().body)
+        s.on("POST /api/v1/bots/wren/memory/changes/c-1a2b3c4d/undo", 409, """{"ok":false,"error":"topics/clients.md has changed since that change; undoing it would also lose the later changes.","code":"conflict"}""")
+        val conflict = assertFailsWith<ApiException> { runBlocking { c.undoChange("T", "wren", "c-1a2b3c4d") } }
+        assertTrue(conflict.isUndoConflict)
+        s.on("POST /api/v1/bots/wren/memory/changes/c-1a2b3c4d/undo", 200, """{"ok":true,"change":{},"changes":[]}""")
+        runBlocking { c.undoChange("T", "wren", "c-1a2b3c4d", force = true) }
+        assertEquals("""{"force":true}""", s.seen.last().body, "force is sent only when asked for")
     }
 
     @Test fun usageAndHistoryReadTheServedShapes() = withServer { s, c ->

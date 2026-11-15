@@ -52,6 +52,10 @@ fun MemorySection(vm: AppViewModel) {
     var undoing by remember { mutableStateOf<MemoryChange?>(null) }
     deleting?.let { n -> ConfirmDialog("Delete $n?", "The bot will no longer find these notes. The deletion shows under Changes, where Undo brings the file back.",
         "Delete", onYes = { vm.deleteTopic(n) }, onNo = { deleting = null }) }
+    vm.undoConflict?.let { (id, said) ->
+        ConfirmDialog("Undo anyway?", "${said.substringBefore(" Undo the later").trim()}\n\nUndoing it now also loses the changes made to that file after it. They stay listed under Changes, " +
+            "so they can be put back by undoing this undo.", "Undo anyway", onYes = { vm.undoChange(id, force = true) }, onNo = { vm.clearUndoConflict() })
+    }
     undoing?.let { c -> ConfirmDialog("Undo this change?", "${c.file.ifBlank { "The file" }} goes back exactly as it was before: ${c.summary.ifBlank { "this change" }}. The undo is itself a change, so it can be undone too.",
         "Undo", onYes = { vm.undoChange(c.id) }, onNo = { undoing = null }) }
 
