@@ -451,13 +451,31 @@ public static class SlashCommands
 
     public sealed record Expansion(CustomCommand Command, string Text);
 
-    /// <summary>The command the draft names, if it is one: "/" then the name, then a space or the end.</summary>
+    /// <summary>
+    /// The command the draft names, if it is one: "/" then a name, then a space or the end. Not a command:
+    /// "//…" (the way to send text that starts with a slash) and a path such as "/var/log/syslog".
+    /// </summary>
     public static string? NameIn(string typed)
     {
         var text = (typed ?? "").TrimStart();
-        if (!text.StartsWith('/') || text.Length < 2) return null;
-        var name = new string(text[1..].TakeWhile(c => !char.IsWhiteSpace(c)).ToArray()).ToLowerInvariant();
-        return name.Length == 0 ? null : name;
+        if (!text.StartsWith('/') || text.Length < 2 || text[1] == '/') return null;
+        var word = new string(text[1..].TakeWhile(c => !char.IsWhiteSpace(c)).ToArray());
+        if (word.Length == 0 || word.Contains('/')) return null;
+        return word.ToLowerInvariant();
+    }
+
+    /// <summary>What goes out for a draft that is not a command: "//text" sends "/text"; anything else as typed.</summary>
+    public static string Literal(string typed)
+    {
+        var text = (typed ?? "").Trim();
+        return text.StartsWith("//", StringComparison.Ordinal) ? text[1..] : text;
+    }
+
+    /// <summary>The name of the /command this draft asks for when there is no such command (it is not sent), else null.</summary>
+    public static string? Unknown(string typed, IEnumerable<CustomCommand> commands)
+    {
+        var name = NameIn(typed);
+        return name is null || IsReserved(name) || commands.Any(c => c.Name == name) ? null : name;
     }
 
     /// <summary>The prompt with {input} replaced by the words after the name (or those words added after it).</summary>

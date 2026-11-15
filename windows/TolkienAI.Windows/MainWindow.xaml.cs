@@ -133,6 +133,14 @@ public partial class MainWindow : Window
             catch (ApiException) { }
         }
         UpdateChiefLine();
+        if (_chiefDetail is { HasSettings: false } && _crew is not null)
+        {
+            // The service ignores "private" until it is on the new version: never show a switch that would not keep its word.
+            PrivateToggle.IsEnabled = false;
+            PrivateToggle.ToolTip = "Private mode needs the updated service (restart it on the new version).";
+            ToolTipService.SetShowOnDisabled(PrivateToggle, true);
+            if (_crew.PrivateMode) { _crew.PrivateMode = false; ApplyPrivate(); }
+        }
     }
 
     /// <summary>For the headless self-test: run the window against a given client, with no Credential Manager and no timers.</summary>
@@ -535,6 +543,7 @@ public partial class MainWindow : Window
         if (typed.Length == 0 || _crew is null) return;
         if (_view == View.Thread) { await SendToBotAsync(typed); return; }
         if (_view != View.Chief || _crew.Sending) return;
+        if (_crew.RejectUnknownCommand(typed)) { Draft.Focus(); return; } // not sent: the chat says why, the draft stays
         Draft.Clear();
         ClearError();
         SendButton.IsEnabled = false;

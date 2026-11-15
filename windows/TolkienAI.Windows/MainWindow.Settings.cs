@@ -18,6 +18,9 @@ public partial class MainWindow
     private Look _look = new();                      // the avatar look being edited (saved with Identity's Save)
     private int _panelLoad;                          // drops the answers of an older panel load
     private string _memoryLoaded = "";
+    private string _memoryBot = "";                  // whose MEMORY.md the editor holds: a save goes to that bot only
+    private string _topicBot = "";
+    private bool _addingRoutine;
     private string? _topicOpen;
     private string _topicLoaded = "";
     private List<DailyLog> _logs = new();
@@ -81,7 +84,7 @@ public partial class MainWindow
         var work = new List<Task> { LoadCommandsAsync() };
         if (detail.HasSettings)
         {
-            work.Add(Load(() => _client.MemoryAsync(Token, botId), m => { if (Current()) FillMemory(m); }, e => MemoryCount.Text = "Could not read MEMORY.md: " + e.Message));
+            work.Add(Load(() => _client.MemoryAsync(Token, botId), m => { if (Current()) FillMemory(m, botId); }, e => MemoryCount.Text = "Could not read MEMORY.md: " + e.Message));
             work.Add(Load(() => _client.TopicsAsync(Token, botId), t => { if (Current()) FillTopics(t); }));
             work.Add(Load(() => _client.LogsAsync(Token, botId), l => { if (Current()) FillLogs(l); }));
             work.Add(Load(() => _client.ChangesAsync(Token, botId), c => { if (Current()) FillChanges(c); }));
@@ -111,8 +114,11 @@ public partial class MainWindow
         line.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>A save: the server's own words on failure, the panel refilled from its answer on success.</summary>
-    private async Task<bool> SaveStepAsync(Func<Task> work, TextBlock? saved = null)
+    /// <summary>
+    /// A save: the server's own words on failure; on success only the saved section is filled again from the
+    /// server's answer, so what is being typed in the other sections is left alone.
+    /// </summary>
+    private async Task<bool> SaveStepAsync(Func<Task> work, TextBlock? saved, Action<BotDetail> fill, Action update)
     {
         if (_crew is null || _working) return false;
         _working = true;
@@ -123,12 +129,38 @@ public partial class MainWindow
             await _crew.RefreshTeamAsync();
             await _crew.RefreshOpenBotAsync();
             _working = false;
-            RenderPanel(refill: true);
+            RenderPanel(refill: false);
+            if (PanelDetail is { } detail)
+            {
+                _filling = true;
+                try { fill(detail); }
+                finally { _filling = false; }
+            }
+            update();
             if (saved is not null) saved.Visibility = Visibility.Visible;
             return true;
         }
         catch (Exception ex) { ShowError(ex); return false; }
         finally { _working = false; }
+    }
+
+    /// <summary>A bot's lists and editors are emptied when the panel moves to another bot, until that bot's are read.</summary>
+    private void ClearPanelData()
+    {
+        _memoryBot = _topicBot = "";
+        _memoryLoaded = "";
+        _filling = true;
+        try { MemoryText.Text = ""; TopicText.Text = ""; }
+        finally { _filling = false; }
+        SaveMemory.IsEnabled = false;
+        MemoryCount.Text = "reading…";
+        _topicOpen = null;
+        TopicEditor.Visibility = Visibility.Collapsed;
+        foreach (var list in new ItemsControl[] { TopicList, LogList, ChangeList, SkillList, RoutineList, LibraryList, PanelConversations, UsageByBrain, UsageRecent })
+            list.ItemsSource = null;
+        foreach (var empty in new UIElement[] { TopicsEmpty, LogsEmpty, ChangesEmpty, SkillsEmpty, RoutinesEmpty, LibraryEmpty })
+            empty.Visibility = Visibility.Collapsed;
+        RoutineEngine.Text = LibraryHow.Text = LibraryNote.Text = ConversationsLine.Text = "";
     }
 
     // ================================================================== search
@@ -323,7 +355,7 @@ public partial class MainWindow
         {
             if (!fields.IsEmpty) await _crew.EditBotAsync(bot.Id, fields);
             if (look is not null) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Look = look });
-        }, SavedIdentity);
+        }, SavedIdentity, FillIdentity, RenderIdentity);
     }
 
     private async void OnUploadPicture(object sender, RoutedEventArgs e)
@@ -342,14 +374,14 @@ public partial class MainWindow
         {
             var detail = await _client.UploadAvatarAsync(Token, bot.Id, data);
             Mascot.Remember(bot.Id, detail.Identity?.Avatar.Image?.UpdatedAt, data);
-        });
+        }, null, FillIdentity, RenderIdentity);
     }
 
     private async void OnRemovePicture(object sender, RoutedEventArgs e)
     {
         if (PanelBot is not { } bot || _client is null) return;
         if (!await AskAsync($"Remove {bot.Name}'s picture?", "It is deleted from the bot's folder on the server; the bot is drawn as its mascot again.", "Remove", "Keep it")) return;
-        await SaveStepAsync(() => _client.DeleteAvatarAsync(Token, bot.Id));
+        await SaveStepAsync(() => _client.DeleteAvatarAsync(Token, bot.Id), null, FillIdentity, RenderIdentity);
     }
 
     // ================================================================== pictures in every list
@@ -412,7 +444,7 @@ public partial class MainWindow
     private async void OnSaveSoul(object sender, RoutedEventArgs e)
     {
         if (PanelBot is { } bot && _crew is not null)
-            await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Personality: PanelSoul.Text.Trim())), SavedSoul);
+            await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Personality: PanelSoul.Text.Trim())), SavedSoul, FillSoul, UpdateSoulSave);
     }
 
     // ================================================================== Skills
@@ -489,8 +521,9 @@ public partial class MainWindow
 
     // ================================================================== Memory
 
-    private void FillMemory(MemoryFile m)
+    private void FillMemory(MemoryFile m, string botId)
     {
+        _memoryBot = botId;
         _memoryLoaded = m.Text;
         _filling = true;
         try { MemoryText.Text = m.Text; MemoryText.MaxLength = m.MaxChars; }
@@ -500,7 +533,7 @@ public partial class MainWindow
 
     private void UpdateMemorySave(string? updatedAt = null)
     {
-        SaveMemory.IsEnabled = !_working && MemoryText.Text != _memoryLoaded;
+        SaveMemory.IsEnabled = !_working && _memoryBot.Length > 0 && _memoryBot == PanelBot?.Id && MemoryText.Text != _memoryLoaded;
         MemoryCount.Text = $"{MemoryText.Text.Length:N0} / {MemoryText.MaxLength:N0}" + (SaveMemory.IsEnabled ? " · not saved" : updatedAt is null ? "" : " · saved " + Words.Ago(updatedAt));
     }
 
@@ -511,13 +544,13 @@ public partial class MainWindow
 
     private async void OnSaveMemory(object sender, RoutedEventArgs e)
     {
-        if (PanelBot is not { } bot || _client is null || _working) return;
+        if (PanelBot is not { } bot || _client is null || _working || _memoryBot != bot.Id) return;
         _working = true;
         try
         {
             var saved = await _client.SaveMemoryAsync(Token, bot.Id, MemoryText.Text);
             _working = false;
-            FillMemory(saved);
+            FillMemory(saved, bot.Id);
             MemoryCount.Text += saved.Change is { } c ? $" · {Words.Counts(c)}" : " · nothing changed";
             FillChanges(await _client.ChangesAsync(Token, bot.Id));
         }
@@ -550,6 +583,8 @@ public partial class MainWindow
         try
         {
             var topic = await _client.TopicAsync(Token, botId, name);
+            if (PanelBot?.Id != botId) return;
+            _topicBot = botId;
             _topicOpen = topic.Name;
             _topicLoaded = topic.Text;
             _filling = true;
@@ -582,7 +617,7 @@ public partial class MainWindow
 
     private async void OnSaveTopic(object sender, RoutedEventArgs e)
     {
-        if (PanelBot is not { } bot || _client is null || _topicOpen is null || _working) return;
+        if (PanelBot is not { } bot || _client is null || _topicOpen is null || _working || _topicBot != bot.Id) return;
         _working = true;
         try
         {
@@ -679,14 +714,27 @@ public partial class MainWindow
         if (sender is not FrameworkElement { DataContext: ChangeRow row } || PanelBot is not { } bot || _client is null) return;
         try
         {
-            var (undo, changes) = await _client.UndoAsync(Token, bot.Id, row.Id);
-            FillChanges(changes);
-            try { FillMemory(await _client.MemoryAsync(Token, bot.Id)); } catch (ApiException) { }
+            (MemoryChange? Undo, List<MemoryChange> Changes) done;
+            try { done = await _client.UndoAsync(Token, bot.Id, row.Id); }
+            catch (ApiException ex) when (ex.HttpCode == 409 && ex.Message.Contains("has changed since", StringComparison.Ordinal))
+            {
+                // Undoing an older change also throws away the later ones to that file: only on the owner's word.
+                var later = _changes.TakeWhile(c => c.Id != row.Id).Where(c => c.File == row.File).ToList();
+                var what = later.Count == 0 ? "it was changed again since" : $"it was changed {later.Count} more time(s) since ({string.Join(", ", later.Select(c => c.Id))})";
+                if (!await AskAsync($"Undo {row.Id} too?",
+                        $"{row.File}: {what}. Undoing this change puts the file back as it was before it, so those later changes are lost as well. Each one stays in the list and can be brought back with its own Undo.",
+                        "Undo anyway", "Cancel"))
+                    return;
+                done = await _client.UndoAsync(Token, bot.Id, row.Id, force: true);
+            }
+            var open = _topicOpen;
+            FillChanges(done.Changes);
+            try { FillMemory(await _client.MemoryAsync(Token, bot.Id), bot.Id); } catch (ApiException) { }
             try { FillTopics(await _client.TopicsAsync(Token, bot.Id)); } catch (ApiException) { }
-            if (_topicOpen is not null && undo?.File == $"topics/{_topicOpen}.md")
+            if (open is not null && done.Undo?.File == $"topics/{open}.md")
             {
                 OnCloseTopic(sender, e);
-                if (TopicList.ItemsSource is IEnumerable<FileRow> rows && rows.Any(r => r.Key == _topicOpen)) await OpenTopicAsync(bot.Id, _topicOpen!);
+                if (TopicList.ItemsSource is IEnumerable<FileRow> rows && rows.Any(r => r.Key == open)) await OpenTopicAsync(bot.Id, open);
             }
         }
         catch (ApiException ex) { ShowError(ex); }
@@ -787,10 +835,9 @@ public partial class MainWindow
 
     private async void OnAddRoutine(object sender, RoutedEventArgs e)
     {
-        if (PanelBot is not { } bot || _client is null || _crew is null || RoutineSchedule(out var problem) is not { } schedule)
-        {
-            return;
-        }
+        if (PanelBot is not { } bot || _client is null || _crew is null || _addingRoutine || RoutineSchedule(out _) is not { } schedule) return;
+        _addingRoutine = true;
+        AddRoutine.IsEnabled = false;
         try
         {
             await _client.AddRoutineAsync(Token, bot.Id, RoutineText.Text.Trim(), schedule,
@@ -799,6 +846,11 @@ public partial class MainWindow
             await ReloadRoutinesAsync();
         }
         catch (ApiException ex) { RoutineError.Text = ex.Message; RoutineError.Visibility = Visibility.Visible; }
+        finally
+        {
+            _addingRoutine = false;
+            UpdateRoutineForm();
+        }
     }
 
     private async void OnRoutineToggled(object sender, RoutedEventArgs e)
@@ -833,12 +885,7 @@ public partial class MainWindow
         DevicesAll.IsChecked = access?.Devices is null;
         DevicesSome.IsChecked = access?.Devices is not null;
         DevicesAll.IsEnabled = DevicesSome.IsEnabled = editable;
-        var me = _pairing?.NodeId ?? "";
-        DeviceList.ItemsSource = (_nodes ?? new List<NodeInfo>()).Select(n => new Choice
-        {
-            Name = n.Id, Title = n.Name + (n.Id == me ? " (this PC)" : ""), Detail = $"{n.Platform} · {n.Id}",
-            On = access?.Devices?.Contains(n.Id) == true, Enabled = editable && access?.Devices is not null,
-        }).ToList();
+        DeviceList.ItemsSource = DeviceRows(access?.Devices ?? new List<string>(), access?.Devices is not null, editable);
         PanelAccessSave.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
         AccessNote.Text = chief
             ? "The chief is reached through every door switched on in the service's settings: "
@@ -864,11 +911,30 @@ public partial class MainWindow
         var ticked = (DeviceList.ItemsSource as IEnumerable<Choice>)?.Where(c => c.On).Select(c => c.Name).ToHashSet() ?? new HashSet<string>();
         var me = _pairing?.NodeId ?? "";
         if (some && ticked.Count == 0 && me.Length > 0) ticked.Add(me);
-        DeviceList.ItemsSource = (_nodes ?? new List<NodeInfo>()).Select(n => new Choice
+        DeviceList.ItemsSource = DeviceRows(ticked, some, editable);
+    }
+
+    /// <summary>
+    /// The paired devices to tick, plus any device id the bot's list names that the device list does not (no longer
+    /// paired, or the list could not be read) — kept ticked, so saving never drops a device nobody unticked.
+    /// </summary>
+    private List<Choice> DeviceRows(IEnumerable<string> ticked, bool some, bool editable)
+    {
+        var me = _pairing?.NodeId ?? "";
+        var on = ticked.ToHashSet();
+        var known = _nodes ?? new List<NodeInfo>();
+        var rows = known.Select(n => new Choice
         {
             Name = n.Id, Title = n.Name + (n.Id == me ? " (this PC)" : ""), Detail = $"{n.Platform} · {n.Id}",
-            On = some && ticked.Contains(n.Id), Enabled = editable && some,
+            On = some && on.Contains(n.Id), Enabled = editable && some,
         }).ToList();
+        foreach (var id in on.Where(id => known.All(n => n.Id != id)))
+            rows.Add(new Choice
+            {
+                Name = id, Title = id == me ? $"{id} (this PC)" : id, On = some, Enabled = editable && some,
+                Detail = _nodes is null ? "the device list could not be read; kept as it is" : "not paired any more",
+            });
+        return rows;
     }
 
     /// <summary>The access settings as the form has them now.</summary>
@@ -908,7 +974,7 @@ public partial class MainWindow
         await SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
         {
             Doors = next.Doors, Devices = next.Devices, SetDevices = true,
-        }), SavedAccess);
+        }), SavedAccess, FillAccess, UpdateAccessSave);
     }
 
     // ================================================================== Model
@@ -980,7 +1046,7 @@ public partial class MainWindow
     private async void OnSaveModel(object sender, RoutedEventArgs e)
     {
         if (PanelBot is { } bot && _crew is not null)
-            await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Brain: PickedBrain)), SavedModel);
+            await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Brain: PickedBrain)), SavedModel, FillModel, UpdateModelSave);
     }
 
     // ================================================================== Permissions
@@ -1035,7 +1101,7 @@ public partial class MainWindow
         {
             if (HasSettings) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Tools = on, AskFirst = ask });
             else await _crew.EditBotAsync(bot.Id, new BotFields(Tools: on));
-        }, SavedPermissions);
+        }, SavedPermissions, FillPermissions, UpdatePermissionsSave);
     }
 
     // ================================================================== Voice & alerts
@@ -1108,7 +1174,7 @@ public partial class MainWindow
             {
                 ["approval_needed"] = AlertApproval.IsChecked == true, ["task_done"] = AlertDone.IsChecked == true, ["task_failed"] = AlertFailed.IsChecked == true,
             },
-        }), SavedVoice);
+        }), SavedVoice, FillVoice, UpdateVoiceSave);
     }
 
     private void OnTestAlert(object sender, RoutedEventArgs e) => Alert(force: true);

@@ -81,10 +81,17 @@ public sealed partial class ApiClient
         (await SendAsync<ChangesEnvelope>(HttpMethod.Get, BotPath(id) + "/memory/changes", token, null, DefaultTimeout, ct)).Changes;
 
     /// <summary>Puts the file back as it was before that change. Returns the undo (itself a change) and the list as it is now.</summary>
-    public async Task<(MemoryChange? Undo, List<MemoryChange> Changes)> UndoAsync(string token, string id, string changeId, CancellationToken ct = default)
+    /// <remarks>
+    /// When the file changed again after that change, undoing it would also lose the later changes: the service
+    /// refuses (409) unless <paramref name="force"/> says the owner was told and agreed.
+    /// </remarks>
+    public async Task<(MemoryChange? Undo, List<MemoryChange> Changes)> UndoAsync(string token, string id, string changeId, bool force = false,
+        CancellationToken ct = default)
     {
+        var body = new Dictionary<string, object>();
+        if (force) body["force"] = true;
         var env = await SendAsync<ChangesEnvelope>(HttpMethod.Post, BotPath(id) + "/memory/changes/" + Uri.EscapeDataString(changeId) + "/undo",
-            token, new Dictionary<string, object>(), DefaultTimeout, ct);
+            token, body, DefaultTimeout, ct);
         return (env.Change, env.Changes);
     }
 

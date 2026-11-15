@@ -64,12 +64,12 @@ public partial class MainWindow
         catch (Exception ex) { ShowError(ex); return; }
         DetailPanel.Visibility = Visibility.Visible;
         BrainChipBox.Visibility = Visibility.Collapsed; // make room for the title
-        RenderPanel(refill: true);
-        await LoadPanelDataAsync(botId);
+        RenderPanel(refill: true);                      // a bot the panel was not showing: its files load too
     }
 
     private void OnClosePanel(object sender, RoutedEventArgs e)
     {
+        _panelBotId = "";                               // opening it again reads everything afresh
         DetailPanel.Visibility = Visibility.Collapsed;
         BrainChipBox.Visibility = _view == View.Chief ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -91,7 +91,8 @@ public partial class MainWindow
     {
         if (_crew?.OpenBot is not { } detail || PanelOverview is null) return;
         var bot = detail.Bot;
-        if (bot.Id != _panelBotId) refill = true;
+        var switched = bot.Id != _panelBotId;          // another bot (or the panel just opened): its own files, freshly read
+        if (switched) refill = true;
         _panelBotId = bot.Id;
         var chief = bot.IsChief;
 
@@ -131,6 +132,11 @@ public partial class MainWindow
 
         if (!refill) return;
         FillSettings(detail);
+        if (switched)
+        {
+            ClearPanelData();
+            _ = LoadPanelDataAsync(bot.Id);
+        }
     }
 
     // ----- the "more" menu -----

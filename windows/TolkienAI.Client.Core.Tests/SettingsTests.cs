@@ -27,6 +27,13 @@ public static class SettingsTests
         t.Check("the chief's own /task is reserved, never a custom command", SlashCommands.IsReserved("task") && !SlashCommands.IsReserved("tldr"));
         t.Seq("the composer offers commands while /… is typed", new[] { "spell" }, SlashCommands.Hints("/sp", cmds).Select(c => c.Name));
         t.Seq("…and none once a space is typed", Array.Empty<string>(), SlashCommands.Hints("/tldr x", cmds).Select(c => c.Name));
+        t.Check("// is how to send text that starts with a slash, and a path is not a command",
+            SlashCommands.NameIn("//tldr x") is null && SlashCommands.NameIn("/var/log/syslog shows errors") is null && SlashCommands.NameIn(" /tldr x") == "tldr");
+        t.Equal("…\"//text\" goes out as \"/text\"", ("/tldr is a command", "/var/log/x", "plain"),
+            (SlashCommands.Literal("//tldr is a command"), SlashCommands.Literal("/var/log/x"), SlashCommands.Literal(" plain ")));
+        t.Equal("an unknown command is named; known, reserved, // and paths are not", ("nope", (string?)null, (string?)null, (string?)null, (string?)null),
+            (SlashCommands.Unknown("/nope x", cmds), SlashCommands.Unknown("/tldr x", cmds), SlashCommands.Unknown("/task x", cmds),
+             SlashCommands.Unknown("//nope", cmds), SlashCommands.Unknown("/etc/hosts", cmds)));
         t.Equal("sizes in plain words", ("389 B", "2.4 KB", "1.3 MB"), (Words.Bytes(389), Words.Bytes(2458), Words.Bytes(1_363_149)));
         var now = DateTimeOffset.Parse("2026-11-14T23:10:00-08:00");
         t.Equal("ago in plain words", ("13 minutes ago", "3 days ago", "just now"),
@@ -109,7 +116,10 @@ public static class SettingsTests
         t.Check("a daily log carries its text", logs.Count == 1 && logs[0].Text.Contains("draft it") && logs[0].Lines == 1);
         var changes = await api.ChangesAsync("T", "wren");
         t.Equal("changes: newest first, with their counts", ("created", "edited", "created"), (changes[0].Action, changes[1].Action, changes[2].Action));
+        await api.UndoAsync("T", "wren", "c-00000001", force: true);
+        t.Equal("an undo that would lose later changes is only sent with force, after the owner said yes", """{"force":true}""", canned.Seen[^1].Body);
         var (undo, after) = await api.UndoAsync("T", "wren", "c-00000001");
+        t.Equal("…and a plain undo sends nothing else", "{}", canned.Seen[^1].Body);
         t.Equal("undo is a POST to the change and returns the undo", ("POST", "/api/v1/bots/wren/memory/changes/c-00000001/undo", "undone"),
             (canned.Seen[^1].Method, canned.Seen[^1].PathAndQuery, undo!.Action));
         t.Check("…and the list, with the undone change marked", after.Any(c => c.UndoneBy == undo.Id));
@@ -149,9 +159,23 @@ public static class SettingsTests
         t.Check("…marked private, with the command it ran", items[^1].Footer.Contains("private") && items[^1].Footer.Contains("ran /tldr"));
         t.Equal("the token counter follows the reply", (330L, 110L), (session.SessionTokens, session.LastTurnTokens));
         var before = canned.Seen.Count;
+        t.Check("the window can ask first, and keep the draft, when a /command does not exist", session.RejectUnknownCommand("/nothing here") && canned.Seen.Count == before);
         await session.SendToChiefAsync("/nothing here");
         t.Check("an unknown /command is not sent, and says why", canned.Seen.Count == before && session.ChiefItems[^1].Kind == ChatItemKind.Note
             && session.ChiefItems[^1].Text.Contains("no /nothing command") && session.ChiefItems[^1].Text.Contains("/tldr"));
+        await session.SendToChiefAsync("//etc is where the config lives");
+        t.Equal("\"//\" sends text that starts with a slash", "/etc is where the config lives",
+            JsonDocument.Parse(canned.Seen.Last(x => x.PathAndQuery == "/api/v1/chat").Body).RootElement.GetProperty("text").GetString());
+        var old = new Canned().On("POST /api/v1/chat", 200, """{"ok":true,"turn_id":"t8","brain":"gemini","text":"4","status":"complete","counter":{"turn":{"total_tokens":110},"session":{"total_tokens":110}}}""")
+            .On("GET /api/v1/chat/history", 200, """{"ok":true,"messages":[]}""").On("GET /api/v1/commands", 404, """{"ok":false,"error":"no","code":"not_found"}""");
+        using (var oldApi = new ApiClient("https://example.ts.net:8443", old))
+        {
+            var oldSession = new CrewSession(oldApi, () => "T", "windows-n-2") { PrivateMode = true };
+            await oldSession.SendToChiefAsync("what is 2+2?");
+            t.Check("a service that ignores private mode is called out, never shown as private",
+                oldSession.ChiefItems.Any(i => i.Kind == ChatItemKind.Note && i.Text.StartsWith("Not private"))
+                && !oldSession.ChiefItems.Any(i => i.Footer.Contains("not kept")));
+        }
         session.PrivateMode = false;
         session.ChiefBrain = null;
         await session.SendToChiefAsync("/task find a bot for this");

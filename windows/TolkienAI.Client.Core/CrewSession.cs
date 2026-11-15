@@ -313,12 +313,21 @@ public sealed class CrewSession
     private string? Expand(string typed)
     {
         if (SlashCommands.Match(typed, Commands) is { } hit) return hit.Text;
-        var name = SlashCommands.NameIn(typed);
-        if (name is null || SlashCommands.IsReserved(name)) return typed;
+        if (!RejectUnknownCommand(typed)) return SlashCommands.Literal(typed);
+        return null;
+    }
+
+    /// <summary>
+    /// A draft naming a /command that does not exist: say so in the chat and return true (nothing is sent, so the
+    /// window can keep the draft). "//…" and paths are not commands.
+    /// </summary>
+    public bool RejectUnknownCommand(string typed)
+    {
+        if (SlashCommands.Unknown(typed, Commands) is not { } name) return false;
         var mine = Commands.Count == 0 ? "You have no custom commands yet — make one under Custom commands in a bot's panel."
             : "Yours: " + string.Join(", ", Commands.Select(c => "/" + c.Name)) + ".";
-        Note($"Not sent — there is no /{name} command. {mine} To send text that starts with /, put a space before it.");
-        return null;
+        Note($"Not sent — there is no /{name} command. {mine} To send text that starts with /, begin it with //.");
+        return true;
     }
 
     /// <summary>
@@ -337,6 +346,16 @@ public sealed class CrewSession
         try
         {
             var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true);
+            if (!reply.Private)
+            {
+                // A service older than private mode ignores the flag: say so plainly, and let the lines give way to
+                // the server's record (it was kept) instead of pretending it was private.
+                for (var i = 0; i < _chiefLocal.Count; i++)
+                    if (_chiefLocal[i].Item.Key == _pendingOwnerKey)
+                        _chiefLocal[i] = _chiefLocal[i] with { Item = _chiefLocal[i].Item with { Footer = "" } };
+                Note("Not private: this service is older than private mode, so that message went out as an ordinary turn — "
+                     + "with the chief's instructions and the conversation — and it was kept. Restart the service on the new version to use private mode.");
+            }
             await FinishTurnAsync(reply, ran);
         }
         catch (ApiException e) when (e.NeedsConfirmation)
@@ -447,11 +466,11 @@ public sealed class CrewSession
     {
         var shown = (typed ?? "").Trim();
         if (OpenBot is not { } open || shown.Length == 0) return Task.FromResult<TaskAssigned?>(null);
-        var name = SlashCommands.NameIn(shown);
-        var text = SlashCommands.Match(shown, Commands)?.Text ?? shown;
-        if (text == shown && name is not null && !SlashCommands.IsReserved(name))
+        if (SlashCommands.Unknown(shown, Commands) is { } name)
             throw new ApiException(0, "not_sent", $"There is no /{name} command, so nothing was sent. "
-                + (Commands.Count == 0 ? "Make one under Custom commands in a bot's panel." : "Yours: " + string.Join(", ", Commands.Select(c => "/" + c.Name)) + "."));
+                + (Commands.Count == 0 ? "Make one under Custom commands in a bot's panel." : "Yours: " + string.Join(", ", Commands.Select(c => "/" + c.Name)) + ".")
+                + " To send text that starts with /, begin it with //.");
+        var text = SlashCommands.Match(shown, Commands)?.Text ?? SlashCommands.Literal(shown);
         var thread = OpenThreadId == NewThread ? null : OpenThreadId;
         return AssignAsync(open.Bot.Id, text, thread, false, confirmWarning)!;
     }
