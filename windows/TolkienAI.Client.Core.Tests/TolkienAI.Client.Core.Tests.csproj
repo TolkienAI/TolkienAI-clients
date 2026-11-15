@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console tests for the client core: plain .NET, runs on Windows and Linux. No NuGet packages (no xUnit/MSTest).
+       Usage is at the top of Program.cs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TolkienAI.Client.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TolkienAI.Client.Core\TolkienAI.Client.Core.csproj" />
+  </ItemGroup>
+</Project>

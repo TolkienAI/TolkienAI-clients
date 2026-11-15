@@ -1,6 +1,4 @@
-using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -12,40 +10,41 @@ namespace TolkienAI.Windows;
 
 public partial class MainWindow : Window
 {
-    // The right-side panel, the "more" menu and find live in MainWindow.Panel.cs.
+    // The team view. What is shown comes from one CrewSession (TolkienAI.Client.Core), the same class
+    // the acceptance tests drive: this file draws its state and passes the owner's clicks to it.
+    //   MainWindow.Team.cs   the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
+    //   MainWindow.Panel.cs  the bot detail panel on the right, the "more" menu and find
+    private enum View { Chief, Threads, Thread, Team, History, Status }
+
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
-    private readonly ObservableCollection<object> _thread = new();
-    private readonly ObservableCollection<ApprovalCard> _pinned = new();
-    private readonly Dictionary<string, ApprovalCard> _cards = new();
     private ApiClient? _client;
     private Pairing? _pairing;
-    private bool _sending;
+    private CrewSession? _crew;
+    private View _view = View.Chief;
     private bool _polling;
+    private bool _working;                       // an assignment or a save is on its way
     private string _readyLine = "paired";
     private TaskCompletionSource<bool>? _dialog;
+    private List<object> _rows = new();          // what the chat pane shows right now
+    private List<ApprovalCard> _pinned = new();
+    private string _chatSignature = "";
+    private string _pinnedSignature = "";
 
     public MainWindow()
     {
         InitializeComponent();
-        ChatList.ItemsSource = _thread;
         InitPanel();
-        PinnedList.ItemsSource = _pinned;
-        _thread.CollectionChanged += (_, _) =>
-        {
-            ChatEmpty.Visibility = _thread.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Dispatcher.BeginInvoke(ChatScroll.ScrollToEnd, DispatcherPriority.Background);
-        };
-        // Contract: poll approvals every 5 s while the inbox is open or a turn is in flight.
-        _poll.Tick += async (_, _) =>
-        {
-            if (_sending || ChatView.Visibility == Visibility.Visible) await RefreshApprovalsAsync();
-        };
+        // Contract: poll every 5 s while the app is open (bots, what is waiting for review, the open bot).
+        _poll.Tick += async (_, _) => await PollAsync();
         _clock.Tick += (_, _) =>
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
             foreach (var card in _pinned) card.Tick(now);
+            foreach (var card in _rows.OfType<ApprovalCard>()) card.Tick(now);
+            if (ReviewOverlay.Visibility == Visibility.Visible && ReviewList.ItemsSource is IEnumerable<ApprovalCard> waiting)
+                foreach (var card in waiting) card.Tick(now);
         };
     }
 
@@ -70,6 +69,7 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_crew is not null) return; // started by a test with its own client
         try
         {
             _pairing = _store.Load();
@@ -79,8 +79,34 @@ public partial class MainWindow : Window
         {
             _pairing = null;
         }
-        ShowPaired(_pairing is not null && _client is not null);
-        if (_client is not null) await RefreshChiefAsync();
+        await StartAsync();
+    }
+
+    /// <summary>Shows the pairing screen or the shell, and reads the team if this PC is paired.</summary>
+    private async Task StartAsync()
+    {
+        var paired = _pairing is not null && _client is not null;
+        if (paired)
+        {
+            _crew = new CrewSession(_client!, () => _pairing!.Token, SessionId);
+            _crew.Changed += Render;
+        }
+        ShowPaired(paired);
+        if (!paired) return;
+        await RefreshChiefAsync();
+        try { await _crew!.LoadChiefHistoryAsync(); } catch (ApiException) { /* an empty chat is fine */ }
+        try { await _crew!.RefreshTeamAsync(); } catch (ApiException ex) { ShowError(ex); }
+        Render();
+    }
+
+    /// <summary>For the headless self-test: run the window against a given client, with no Credential Manager and no timers.</summary>
+    internal async Task StartForTestAsync(ApiClient client, Pairing pairing)
+    {
+        _client = client;
+        _pairing = pairing;
+        await StartAsync();
+        _poll.Stop();
+        _clock.Stop();
     }
 
     private void ShowPaired(bool paired)
@@ -91,7 +117,7 @@ public partial class MainWindow : Window
         if (paired)
         {
             OwnerLine.Text = string.IsNullOrEmpty(_pairing?.NodeId) ? "owner" : $"owner · this PC is {_pairing!.NodeId}";
-            NavChief.IsChecked = true;
+            Go(View.Chief);
             Draft.Focus();
         }
         else
@@ -102,6 +128,7 @@ public partial class MainWindow : Window
 
     private static string Describe(Exception ex) => ex is ApiException api
         ? string.Join(Environment.NewLine, new[] { api.Message, api.OwnerAction }.Where(s => !string.IsNullOrEmpty(s)))
+        : ex is NeedsConfirmationException ? ex.Message
         : $"Unexpected error: {ex.GetType().Name}";
 
     private void ShowError(Exception ex)
@@ -143,8 +170,7 @@ public partial class MainWindow : Window
             _store.Save(_pairing);
             _client?.Dispose();
             _client = client;
-            ShowPaired(true);
-            await RefreshChiefAsync();
+            await StartAsync();
         }
         catch (Exception ex) { ShowError(ex); }
         finally
@@ -167,10 +193,18 @@ public partial class MainWindow : Window
         _client?.Dispose();
         _client = null;
         _pairing = null;
-        _thread.Clear();
-        _pinned.Clear();
-        _cards.Clear();
+        if (_crew is not null) _crew.Changed -= Render;
+        _crew = null;
+        _rows = new List<object>();
+        _pinned = new List<ApprovalCard>();
+        _chatSignature = _pinnedSignature = "";
+        ChatList.ItemsSource = null;
+        PinnedList.ItemsSource = null;
+        BotGroups.ItemsSource = null;
         HistoryList.ItemsSource = null;
+        DetailPanel.Visibility = Visibility.Collapsed;
+        ReviewOverlay.Visibility = Visibility.Collapsed;
+        NewOverlay.Visibility = Visibility.Collapsed;
         ClearError();
         ShowPaired(false);
     }
@@ -203,36 +237,92 @@ public partial class MainWindow : Window
 
     private void OnDialogNo(object sender, RoutedEventArgs e) => CloseDialog(false);
 
-    // ----- sidebar -----
-
-    private void OnSearch(object sender, TextChangedEventArgs e)
+    /// <summary>
+    /// Runs something that may need the abliterated-brain confirmation: the warning is shown, and only
+    /// a yes sends it again with the confirmation. Returns false if it was not sent.
+    /// </summary>
+    private async Task<bool> WithConfirmationAsync(Func<bool, Task> send, Action<string>? notSent = null)
     {
-        if (NavChief is null) return;
-        var q = Search.Text.Trim();
-        var match = q.Length == 0 || "tolkienai chief".Contains(q, StringComparison.OrdinalIgnoreCase);
-        NavChief.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
-        NoBotMatch.Visibility = match ? Visibility.Collapsed : Visibility.Visible;
+        try
+        {
+            await send(false);
+            return true;
+        }
+        catch (NeedsConfirmationException blocked)
+        {
+            // Served contract: nothing was sent to the brain. Show the warning; only a yes resends.
+            if (!await AskAsync("Before this goes to that brain", blocked.Message, "Send it anyway", "Do not send"))
+            {
+                notSent?.Invoke(blocked.Message);
+                return false;
+            }
+            await send(true);
+            return true;
+        }
     }
+
+    // ----- getting around -----
+
+    private void Go(View view)
+    {
+        _view = view;
+        if (ChatView is null || StatusView is null) return; // still loading the XAML
+        var chat = view is View.Chief or View.Thread;
+        ChatView.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
+        ThreadsView.Visibility = view == View.Threads ? Visibility.Visible : Visibility.Collapsed;
+        TeamView.Visibility = view == View.Team ? Visibility.Visible : Visibility.Collapsed;
+        HistoryView.Visibility = view == View.History ? Visibility.Visible : Visibility.Collapsed;
+        StatusView.Visibility = view == View.Status ? Visibility.Visible : Visibility.Collapsed;
+        if (view is not (View.Team or View.History or View.Status))
+        {
+            // A bot is selected in the inbox: no tool is.
+            NavTeam.IsChecked = false;
+            NavHistory.IsChecked = false;
+            NavStatus.IsChecked = false;
+        }
+        if (FindBar.Visibility == Visibility.Visible && !chat) CloseFind();
+        NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
+        _chatSignature = "";
+        Render();
+    }
+
+    /// <summary>The chief's words about a task just handed over, shown at the top of that task's chat until dismissed.</summary>
+    private void ShowNotice(string said)
+    {
+        NoticeText.Text = said;
+        NoticeBar.Visibility = said.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnDismissNotice(object sender, RoutedEventArgs e) => NoticeBar.Visibility = Visibility.Collapsed;
 
     private async void OnNav(object sender, RoutedEventArgs e)
     {
         if (ChatView is null || StatusView is null) return; // still loading the XAML
-        ChatView.Visibility = NavChief.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        TeamView.Visibility = NavTeam.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        HistoryView.Visibility = NavHistory.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        StatusView.Visibility = NavStatus.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        if (_client is null) return;
-        if (NavChief.IsChecked == true) { Draft.Focus(); await RefreshApprovalsAsync(); }
-        else if (NavHistory.IsChecked == true) await RefreshHistoryAsync();
-        else if (NavStatus.IsChecked == true) await RefreshStatusAsync();
+        if (NavTeam.IsChecked == true) Go(View.Team);
+        else if (NavHistory.IsChecked == true) { Go(View.History); await RefreshHistoryAsync(); }
+        else if (NavStatus.IsChecked == true) { Go(View.Status); await RefreshStatusAsync(); }
+    }
+
+    private async Task PollAsync()
+    {
+        if (_crew is null || _polling) return;
+        _polling = true;
+        try
+        {
+            await _crew.RefreshTeamAsync();
+            if (_view is View.Threads or View.Thread || DetailPanel.Visibility == Visibility.Visible) await _crew.RefreshOpenBotAsync();
+        }
+        catch (ApiException) { /* quiet: the next poll tries again */ }
+        finally { _polling = false; }
     }
 
     private void UpdateChiefLine()
     {
-        ChiefStatus.Text = _pinned.Count > 0 ? $"waiting for your yes ({_pinned.Count})"
-            : _sending ? "thinking…"
-            : _readyLine;
-        ChatBusyText.Text = _pinned.Count > 0 ? "waiting for your answer below…" : "thinking…";
+        if (_crew is null || _view != View.Chief) return;
+        var waiting = _pinned.Count;
+        ChatSubtitle.Text = "chief · " + (waiting > 0 ? $"waiting for your yes ({waiting})" : _crew.Sending ? "thinking…" : _readyLine);
+        ChatBusyText.Text = waiting > 0 ? "waiting for your answer below…" : "thinking…";
+        ChatBusy.Visibility = _crew.Sending ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Fills the chief's status line and the brain chip from /api/status. Quiet on failure.</summary>
@@ -250,7 +340,6 @@ public partial class MainWindow : Window
     private void ApplyChief(ServiceStatus s)
     {
         _lastStatus = s;
-        RenderPanel();
         if (s.Brains.TryGetValue(s.DefaultBrain, out var brain))
         {
             _readyLine = $"{brain.State} · {s.DefaultBrain}";
@@ -261,6 +350,98 @@ public partial class MainWindow : Window
             _readyLine = "paired";
         }
         UpdateChiefLine();
+        if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: false);
+    }
+
+    // ----- drawing: everything on screen comes from the session's state -----
+
+    private void Render()
+    {
+        if (_crew is null || MainPanel.Visibility != Visibility.Visible) return;
+        RenderSidebar();
+        RenderReview();
+        switch (_view)
+        {
+            case View.Chief or View.Thread: RenderChat(); break;
+            case View.Threads: RenderThreads(); break;
+            case View.Team: RenderTeamMap(); break;
+            case View.History: RenderHistory(); break;
+        }
+        if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: false);
+    }
+
+    private ApprovalCard Card(Approval a, string who = "")
+    {
+        var bot = _crew?.Bot(a.BotId.Length == 0 ? "chief" : a.BotId);
+        var card = new ApprovalCard(a, who) { Avatar = Avatars.For(a.BotAvatar ?? bot?.Avatar, bot?.Name ?? "T") };
+        card.Tick(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+        return card;
+    }
+
+    private void RenderChat()
+    {
+        if (_crew is null) return;
+        var chief = _view == View.Chief;
+        var bot = chief ? _crew.Chief : _crew.OpenBot?.Bot;
+        var avatar = bot is null ? Avatars.Chief : Avatars.For(bot.Avatar, bot.Name);
+        var items = chief ? _crew.ChiefItems : _crew.ThreadItems;
+        var pinned = _crew.Pinned(chief);
+
+        // Header and composer: whoever this chat is with.
+        ChatAvatar.Source = avatar;
+        ChatBusyAvatar.Source = avatar;
+        BackToThreads.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
+        BrainChipBox.Visibility = chief && DetailPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (chief)
+        {
+            ChatTitle.Text = "TolkienAI";
+            Draft.Tag = "Message the chief — tag a bot with @";
+            ComposerHint.Text = "Tag with @ — one bot, a department, or @everyone.  ·  Enter sends, Shift+Enter adds a line.";
+            ChatEmptyTitle.Text = "Say something to the chief.";
+            ChatEmptyText.Text = "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.";
+        }
+        else if (bot is not null)
+        {
+            var thread = _crew.OpenBot!.Threads.FirstOrDefault(t => t.Id == _crew.OpenThreadId);
+            ChatTitle.Text = bot.Name;
+            ChatSubtitle.Text = thread?.Title ?? "new thread";
+            ChatBusy.Visibility = Visibility.Collapsed;
+            Draft.Tag = $"Message {bot.Name}";
+            ComposerHint.Text = $"This goes to {bot.Name} as a task. To tag a department or @everyone, use the chief's chat.  ·  Enter sends.";
+            ChatEmptyTitle.Text = $"A new thread with {bot.Name}";
+            ChatEmptyText.Text = $"Say what you need done. {bot.Name} works one task at a time and the chief reports back when it is finished.";
+        }
+
+        // The pinned cards: still waiting on the owner, always in reach above the composer.
+        var pinnedSignature = string.Join("|", pinned.Select(a => a.Id));
+        if (pinnedSignature != _pinnedSignature)
+        {
+            _pinnedSignature = pinnedSignature;
+            _pinned = pinned.Select(a => Card(a)).ToList();
+            PinnedList.ItemsSource = _pinned;
+        }
+        UpdateChiefLine();
+
+        // The thread itself. Redrawn only when something in it changed, so reading and selecting are not disturbed.
+        var signature = (chief ? "chief" : _crew.OpenThreadId) + "#" + string.Join("|", items.Select(i =>
+            $"{i.Key}:{i.Text.Length}:{i.Status}:{i.Approval?.Status}:{i.Footer.Length}"));
+        if (signature == _chatSignature) return;
+        _chatSignature = signature;
+        _rows = items.Select(i => (object)(i.Kind switch
+        {
+            ChatItemKind.Ask => Card(i.Approval!),
+            ChatItemKind.Note => new ChatNote { Text = i.Text },
+            ChatItemKind.Working => new WorkingRow { Avatar = avatar, Status = Transcript.StatusWord(i.Status), Note = i.Text },
+            _ => new ChatMessage
+            {
+                IsMine = i.FromOwner, Text = i.Text, Meta = i.Footer, Time = Times.Short(i.At), Avatar = i.IsReport || chief ? Avatars.Chief : avatar,
+                Tag = i.IsReport ? (i.Speaker.Contains("· ") ? i.Speaker[(i.Speaker.IndexOf("· ", StringComparison.Ordinal) + 2)..] : "report") : "",
+                IsError = i.IsError,
+            },
+        })).ToList();
+        ChatList.ItemsSource = _rows;
+        ChatEmpty.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Dispatcher.BeginInvoke(ChatScroll.ScrollToEnd, DispatcherPriority.Background);
     }
 
     // ----- chat -----
@@ -274,126 +455,70 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// "@chief hello" goes to the chief as "hello". Any other leading @name is not sent:
-    /// only the chief exists until the crew slice.
-    /// </summary>
-    private static bool TryAddress(string typed, out string text, out string unknownTag)
+    /// <summary>While a tag is being typed in the chief's chat: offer the bots, the departments and @everyone.</summary>
+    private void OnDraftChanged(object sender, TextChangedEventArgs e)
     {
-        text = typed;
-        unknownTag = "";
-        if (!typed.StartsWith('@')) return true;
-        var end = typed.IndexOfAny(new[] { ' ', '\n', '\r', '\t' });
-        var tag = (end < 0 ? typed : typed[..end]).TrimEnd(',', ':');
-        if (tag.Equals("@chief", StringComparison.OrdinalIgnoreCase))
-        {
-            text = end < 0 ? "" : typed[end..].Trim();
-            return true;
-        }
-        unknownTag = tag;
-        return false;
+        if (MentionHints is null) return; // still loading the XAML
+        MentionHints.ItemsSource = _crew is not null && _view == View.Chief
+            ? Mentions.Hints(Draft.Text, _crew.Bots).Select(h => new HintRow(h.Tag, h.Label)).ToList()
+            : null;
+    }
+
+    private void OnHintClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: HintRow hint }) return;
+        Draft.Text = hint.Tag + " ";
+        Draft.CaretIndex = Draft.Text.Length;
+        Draft.Focus();
     }
 
     private async void OnSend(object sender, RoutedEventArgs e)
     {
         var typed = Draft.Text.Trim();
-        if (typed.Length == 0 || _sending || _client is null || _pairing is null) return;
-        if (!TryAddress(typed, out var text, out var unknownTag))
-        {
-            _thread.Add(new ChatNote { Text = $"Not sent — {unknownTag} is not here yet. Only @chief answers for now; the rest arrive with the crew." });
-            return;
-        }
-        if (text.Length == 0) return;
+        if (typed.Length == 0 || _crew is null) return;
+        if (_view == View.Thread) { await SendToBotAsync(typed); return; }
+        if (_view != View.Chief || _crew.Sending) return;
         Draft.Clear();
         ClearError();
-        _thread.Add(new ChatMessage { IsMine = true, Text = typed });
-        _sending = true;
         SendButton.IsEnabled = false;
-        ChatBusy.Visibility = Visibility.Visible;
-        UpdateChiefLine();
         try
         {
-            ChatReply reply;
-            try
-            {
-                reply = await _client.ChatAsync(_pairing.Token, SessionId, text);
-            }
-            catch (ApiException blocked) when (blocked.Code == "brain_blocked" && blocked.NeedsConfirmation)
-            {
-                // Served contract: nothing was sent to the brain. Show the warning; only a yes resends.
-                var warning = string.IsNullOrEmpty(blocked.Warning) ? blocked.Message : blocked.Warning;
-                if (!await AskAsync("Before this goes to that brain", warning, "Send it anyway", "Do not send"))
-                {
-                    _thread.Add(new ChatNote { Text = "Not sent — " + warning });
-                    return;
-                }
-                reply = await _client.ChatAsync(_pairing.Token, SessionId, text, confirmWarning: true);
-            }
-            var meta = new StringBuilder();
-            void Line(string s) { if (meta.Length > 0) meta.AppendLine(); meta.Append(s); }
-            if (!string.IsNullOrEmpty(reply.Status) && reply.Status != "complete") Line("status: " + reply.Status);
-            if (!string.IsNullOrEmpty(reply.Note)) Line("note: " + reply.Note);
-            foreach (var tool in reply.ToolsUsed) Line($"tool: {tool.Tool} {tool.Status} — {tool.Action}");
-            if (!string.IsNullOrEmpty(reply.SwitchedTo)) Line("switched to: " + reply.SwitchedTo);
-            if (reply.Reminder is { Text.Length: > 0 } r)
-                Line("reminder: " + r.Text + (r.SwitchOptions.Count > 0 ? $" (switch to: {string.Join(", ", r.SwitchOptions)})" : ""));
-            var model = string.IsNullOrEmpty(reply.Model) ? "" : $" {reply.Model}";
-            Line($"{reply.Brain}{model} · turn {reply.Counter.Turn.TotalTokens:N0} tok · session {reply.Counter.Session.TotalTokens:N0} tok");
-            _sessionTokens = reply.Counter.Session.TotalTokens;
-            _sessionTurns++;
-            // Anything decided during the turn is settled before the answer is shown under it.
-            await RefreshApprovalsAsync();
-            _thread.Add(new ChatMessage { Text = reply.Text, Meta = meta.ToString() });
+            await WithConfirmationAsync(confirmed => _crew.SendToChiefAsync(typed, confirmed), reason => _crew.NotSent(reason));
         }
         catch (Exception ex) { ShowError(ex); }
         finally
         {
-            _sending = false;
             SendButton.IsEnabled = true;
-            ChatBusy.Visibility = Visibility.Collapsed;
-            UpdateChiefLine();
+            Render();
             Draft.Focus();
         }
     }
 
-    // ----- approvals: inline in the thread, pinned while pending -----
-
-    private async Task RefreshApprovalsAsync()
+    /// <summary>A message in a bot's chat: a task for that bot, continuing the open thread or starting one.</summary>
+    private async Task SendToBotAsync(string typed)
     {
-        if (_client is null || _pairing is null || _polling) return;
-        _polling = true;
+        if (_crew is null || _working) return;
+        _working = true;
+        Draft.Clear();
+        ClearError();
+        SendButton.IsEnabled = false;
         try
         {
-            var pending = await _client.ApprovalsAsync(_pairing.Token);
-            var ids = pending.Select(a => a.Id).ToHashSet();
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
-            foreach (var approval in pending)
-            {
-                if (_cards.ContainsKey(approval.Id)) continue;
-                var card = new ApprovalCard(approval);
-                card.Tick(now);
-                _cards[approval.Id] = card;
-                _thread.Add(card);   // inline, where the conversation is right now
-                _pinned.Add(card);   // and in reach above the composer until it is answered
-            }
-            // Cards that left the pending list without an answer from here: expired, or decided at another door.
-            var gone = _pinned.Where(c => !ids.Contains(c.Id) && !c.Busy).ToList();
-            if (gone.Count > 0)
-            {
-                List<Approval> all;
-                try { all = await _client.ApprovalsAsync(_pairing.Token, includeClosed: true); }
-                catch (ApiException) { all = new List<Approval>(); }
-                foreach (var card in gone)
-                {
-                    card.Close(all.FirstOrDefault(a => a.Id == card.Id), "No longer waiting — it expired or was decided somewhere else.");
-                    _pinned.Remove(card);
-                }
-            }
-            UpdateChiefLine();
+            TaskAssigned? sent = null;
+            await WithConfirmationAsync(async confirmed => sent = await _crew.SendToBotAsync(typed, confirmed));
+            if (sent is not null) ShowNotice(sent.Chief);
         }
-        catch (ApiException) { /* quiet: the next poll tries again */ }
-        finally { _polling = false; }
+        catch (Exception ex) { ShowError(ex); Draft.Text = typed; }
+        finally
+        {
+            _working = false;
+            SendButton.IsEnabled = true;
+            Render();
+            Draft.Focus();
+        }
     }
+
+    // ----- approvals: inline in the chat where they were asked, pinned while pending, and under "To review" -----
 
     private void OnApprove(object sender, RoutedEventArgs e) => Decide(sender, approve: true);
 
@@ -401,15 +526,13 @@ public partial class MainWindow : Window
 
     private async void Decide(object sender, bool approve)
     {
-        if (sender is not FrameworkElement { DataContext: ApprovalCard card } || _client is null || _pairing is null) return;
+        if (sender is not FrameworkElement { DataContext: ApprovalCard card } || _crew is null) return;
         if (!card.CanDecide) return;
         card.Busy = true;
         ClearError();
         try
         {
-            var decision = await _client.DecideAsync(_pairing.Token, card.Id, approve);
-            card.Close(decision.Approval, approve ? "Approved from this PC." : "Denied from this PC — nothing ran.");
-            _pinned.Remove(card);
+            var decision = await _crew.DecideAsync(card.Id, approve);
             // build_merge: the server says whether the merge was handed over. Show it as is.
             if (decision.Merge is { } merge)
             {
@@ -423,8 +546,8 @@ public partial class MainWindow : Window
             card.Busy = false;
             ShowError(ex);
         }
-        UpdateChiefLine();
-        await RefreshApprovalsAsync();
+        _chatSignature = "";
+        Render();
     }
 
     // ----- Approvals History: closed requests only -----
@@ -433,18 +556,23 @@ public partial class MainWindow : Window
 
     private async Task RefreshHistoryAsync()
     {
-        if (_client is null || _pairing is null) return;
+        if (_crew is null) return;
         ClearError();
-        try
-        {
-            var all = await _client.ApprovalsAsync(_pairing.Token, includeClosed: true);
-            var rows = all.Where(a => a.Status != "pending")
-                .OrderByDescending(a => string.IsNullOrEmpty(a.DecidedAt) ? a.CreatedAt : a.DecidedAt, StringComparer.Ordinal)
-                .Select(a => new HistoryRow(a)).ToList();
-            HistoryList.ItemsSource = rows;
-            HistoryEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
+        try { await _crew.RefreshApprovalsAsync(); }
         catch (Exception ex) { ShowError(ex); }
+        RenderHistory();
+    }
+
+    private void RenderHistory()
+    {
+        if (_crew is null) return;
+        var rows = _crew.History.Select(a =>
+        {
+            var bot = _crew.Bot(a.BotId.Length == 0 ? "chief" : a.BotId);
+            return new HistoryRow(a, bot is null ? "" : "asked by " + bot.Name);
+        }).ToList();
+        HistoryList.ItemsSource = rows;
+        HistoryEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ----- Status dashboard -----
@@ -499,16 +627,16 @@ public partial class MainWindow : Window
             DoorList.ItemsSource = s.Doors.Select(d => new DoorChip { Name = d.Key, On = d.Value }).ToList();
         }
         catch (Exception ex) { ShowError(ex); }
-
-        static CounterTile Tile(string title, Bucket b) => new()
-        {
-            Title = title,
-            Total = $"{b.TotalTokens:N0} tokens",
-            Line1 = $"{b.Turns:N0} turns · {b.InputTokens:N0} in · {b.OutputTokens:N0} out",
-            Line2 = $"est. cost ${b.EstCostUsd:0.0000}"
-                    + (b.TurnsUsageUnknown > 0 ? $" · {b.TurnsUsageUnknown} turn(s) with unknown usage" : ""),
-        };
     }
+
+    private static CounterTile Tile(string title, Bucket b) => new()
+    {
+        Title = title,
+        Total = $"{b.TotalTokens:N0} tokens",
+        Line1 = $"{b.Turns:N0} turns · {b.InputTokens:N0} in · {b.OutputTokens:N0} out",
+        Line2 = $"est. cost ${b.EstCostUsd:0.0000}"
+                + (b.TurnsUsageUnknown > 0 ? $" · {b.TurnsUsageUnknown} turn(s) with unknown usage" : ""),
+    };
 
     protected override void OnClosed(EventArgs e)
     {

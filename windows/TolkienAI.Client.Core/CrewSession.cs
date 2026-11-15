@@ -1,0 +1,413 @@
+namespace TolkienAI.Client;
+
+/// <summary>Something the owner must confirm before it is sent: the abliterated-brain warning. Nothing was sent.</summary>
+public sealed class NeedsConfirmationException : Exception
+{
+    public NeedsConfirmationException(string warning) : base(warning) { }
+}
+
+/// <summary>
+/// The team view's working parts: reads the crew from the service and carries out what the owner clicks.
+/// No UI in here — the window draws this object's state and calls its methods; the acceptance tests drive
+/// this same class against a real service. Calls throw <see cref="ApiException"/>; nothing is swallowed
+/// except where a comment says why. Not thread-safe: use it from one thread (the UI thread).
+/// </summary>
+public sealed class CrewSession
+{
+    /// <summary>The open thread's id while a new thread has no task yet.</summary>
+    public const string NewThread = "(new)";
+
+    private readonly ApiClient _api;
+    private readonly Func<string> _token;
+    private readonly HashSet<string> _awaited = new();   // tasks handed over in the chief's chat whose report has not arrived
+    private readonly List<LocalLine> _chiefLocal = new();
+    private readonly Dictionary<string, string> _footers = new();
+    private string? _pendingOwnerKey;                    // the owner's line of the turn in flight, until its turn id is known
+    private int _seq;
+
+    public CrewSession(ApiClient api, Func<string> token, string chiefSession)
+    {
+        _api = api;
+        _token = token;
+        ChiefSession = chiefSession;
+    }
+
+    /// <summary>The session this PC talks with the chief in ("windows-&lt;node id&gt;").</summary>
+    public string ChiefSession { get; }
+
+    public IReadOnlyList<Bot> Bots { get; private set; } = Array.Empty<Bot>();
+    public bool Loaded { get; private set; }
+    /// <summary>False when the service is older than 0.5.0 and has no crew: the chief is shown alone.</summary>
+    public bool CrewAvailable { get; private set; } = true;
+    /// <summary>Pending approvals across the whole team (the "To review" pill), each with its bot and task.</summary>
+    public IReadOnlyList<Approval> Review { get; private set; } = Array.Empty<Approval>();
+    public int ReviewCount { get; private set; }
+    /// <summary>Pending and past approvals, as last read: inline cards and Approvals History come from here.</summary>
+    public IReadOnlyList<Approval> Approvals { get; private set; } = Array.Empty<Approval>();
+    public BotDetail? OpenBot { get; private set; }
+    public string? OpenThreadId { get; private set; }
+    public IReadOnlyList<HistoryMessage> ThreadHistory { get; private set; } = Array.Empty<HistoryMessage>();
+    public IReadOnlyList<HistoryMessage> ChiefHistory { get; private set; } = Array.Empty<HistoryMessage>();
+    /// <summary>A turn with the chief is in flight (it can wait on an approval for up to ten minutes).</summary>
+    public bool Sending { get; private set; }
+
+    /// <summary>Raised after any change, so the window can redraw.</summary>
+    public event Action? Changed;
+
+    public Bot? Chief => Bots.FirstOrDefault(b => b.IsChief);
+    public Bot? Bot(string id) => Bots.FirstOrDefault(b => b.Id == id);
+    public List<TeamCard> TeamCards => Team.Cards(Bots);
+    public List<Department> Departments => TolkienAI.Client.Departments.Of(Bots);
+
+    /// <summary>Approvals History: past decisions only, newest first.</summary>
+    public List<Approval> History => Approvals.Where(a => !a.IsPending)
+        .OrderByDescending(a => Times.Epoch(string.IsNullOrEmpty(a.DecidedAt) ? a.CreatedAt : a.DecidedAt))
+        .ThenByDescending(a => a.CreatedEpoch ?? 0).ToList();
+
+    private string Key(string prefix) => $"{prefix}-{_seq++}";
+    private void Raise() => Changed?.Invoke();
+
+    // ---- reading ----
+
+    /// <summary>The poll: bots, what is waiting for review, and (when that changed) the approvals themselves.</summary>
+    public async Task RefreshTeamAsync(bool forceApprovals = false)
+    {
+        var token = _token();
+        var list = await _api.BotsAsync(token);
+        List<Approval> review;
+        try { review = await _api.ReviewAsync(token); }
+        catch (ApiException e) when (e.HttpCode is 404 or 403)
+        {
+            // Older service (no /review), or a device without the approvals capability: fall back to the plain list.
+            try { review = await _api.ApprovalsAsync(token); }
+            catch (ApiException e2) when (e2.HttpCode == 403) { review = new List<Approval>(); }
+        }
+        var before = Review.Select(a => a.Id).ToHashSet();
+        // Read the approvals again when the waiting set changed — and while a yes is still being carried out
+        // (approved → running → done), so an inline card ends on how it really ended.
+        var settling = Approvals.Any(a => a.Status is "approved" or "running");
+        if (forceApprovals || !Loaded || settling || !before.SetEquals(review.Select(a => a.Id)))
+        {
+            try { Approvals = await _api.ApprovalsAsync(token, includeClosed: true); }
+            catch (ApiException e) when (e.HttpCode == 403) { Approvals = review; }
+        }
+        Bots = list.Bots;
+        CrewAvailable = list.CrewAvailable;
+        Review = review;
+        ReviewCount = Math.Max(list.ReviewCount, review.Count);
+        Loaded = true;
+        NoteChiefApprovals();
+        Raise();
+        if (_awaited.Count > 0) await LoadChiefHistoryAsync();
+    }
+
+    public async Task RefreshApprovalsAsync()
+    {
+        Approvals = await _api.ApprovalsAsync(_token(), includeClosed: true);
+        NoteChiefApprovals();
+        Raise();
+    }
+
+    /// <summary>History is optional in spirit: a service without it answers 404 and the chat starts empty.</summary>
+    public async Task LoadChiefHistoryAsync()
+    {
+        List<HistoryMessage> history;
+        try { history = await _api.HistoryAsync(_token(), ChiefSession, 200); }
+        catch (ApiException e) when (e.HttpCode == 404) { history = new List<HistoryMessage>(); }
+        foreach (var m in history.Where(m => m.IsCrewReport)) _awaited.Remove(m.TaskId ?? "");
+        ChiefHistory = history;
+        Raise();
+    }
+
+    /// <summary>A pending approval asked in the chief's chat, before the history has its turn: give it a place in the thread.</summary>
+    private void NoteChiefApprovals()
+    {
+        var turns = ChiefHistory.Select(m => m.TurnId ?? "").ToHashSet();
+        var known = _chiefLocal.Where(l => l.Item.Kind == ChatItemKind.Ask).Select(l => l.Item.Approval!.Id).ToHashSet();
+        foreach (var a in Approvals.Where(a => a.IsPending && a.Session == ChiefSession && !turns.Contains(a.TurnId ?? "") && !known.Contains(a.Id))
+                     .OrderBy(a => a.CreatedEpoch ?? 0))
+            _chiefLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Ask, "a-" + a.Id) { Approval = a }, ChiefHistory.Count, a.TurnId ?? ""));
+    }
+
+    /// <summary>Click a bot: its threads and tasks.</summary>
+    public async Task OpenBotAsync(string id)
+    {
+        OpenBot = await _api.BotAsync(_token(), id);
+        OpenThreadId = null;
+        ThreadHistory = Array.Empty<HistoryMessage>();
+        Raise();
+    }
+
+    /// <summary>Click a thread: the chat with that bot.</summary>
+    public async Task OpenThreadAsync(string threadId)
+    {
+        List<HistoryMessage> history;
+        try { history = await _api.HistoryAsync(_token(), threadId, 200); }
+        catch (ApiException e) when (e.HttpCode is 404 or 400) { history = new List<HistoryMessage>(); }
+        OpenThreadId = threadId;
+        ThreadHistory = history;
+        Raise();
+    }
+
+    /// <summary>A new thread with the open bot: an empty chat until the first task is sent.</summary>
+    public void StartThread()
+    {
+        OpenThreadId = NewThread;
+        ThreadHistory = Array.Empty<HistoryMessage>();
+        Raise();
+    }
+
+    public void CloseThread()
+    {
+        OpenThreadId = null;
+        ThreadHistory = Array.Empty<HistoryMessage>();
+        Raise();
+    }
+
+    public void CloseBot()
+    {
+        OpenBot = null;
+        CloseThread();
+    }
+
+    /// <summary>The poll while a bot's page is open: its tasks grow `progress` while it works.</summary>
+    public async Task RefreshOpenBotAsync()
+    {
+        if (OpenBot is not { } open) return;
+        var detail = await _api.BotAsync(_token(), open.Bot.Id);
+        if (OpenBot?.Bot.Id != detail.Bot.Id) return;
+        OpenBot = detail;
+        Raise();
+    }
+
+    // ---- what is on screen ----
+
+    public List<ChatItem> ChiefItems => Transcript.ForChief(ChiefSession, ChiefHistory, Approvals, _chiefLocal,
+        Bots.ToDictionary(b => b.Id, b => b.Name), _footers);
+
+    public List<ChatItem> ThreadItems => OpenBot is { } open && OpenThreadId is { } thread
+        ? Transcript.ForThread(thread, open.Bot.Name, open.Tasks, ThreadHistory, Approvals)
+        : new List<ChatItem>();
+
+    /// <summary>Pending approvals of the chat on screen: pinned above the composer until answered.</summary>
+    public List<Approval> Pinned(bool chief) => Transcript.Pinned(chief ? ChiefSession : OpenThreadId ?? "", Approvals);
+
+    // ---- sending ----
+
+    private void AddLocal(ChatItem item, string turnId = "")
+    {
+        _chiefLocal.Add(new LocalLine(item, ChiefHistory.Count, turnId));
+        Raise();
+    }
+
+    private void Note(string text) => AddLocal(new ChatItem(ChatItemKind.Note, Key("n")) { Text = text });
+
+    /// <summary>The owner said no to the warning: say so in the thread. Nothing was sent.</summary>
+    public void NotSent(string reason)
+    {
+        _pendingOwnerKey = null;
+        Note("Not sent — " + reason);
+    }
+
+    /// <summary>
+    /// A message typed in the chief's chat. A leading @tag sends it to one bot (the chief hands it over),
+    /// to every bot of a department, or to @everyone; anything else is a turn with the chief. Throws
+    /// <see cref="NeedsConfirmationException"/> when the brain is one the owner must confirm first.
+    /// </summary>
+    public async Task SendToChiefAsync(string typed, bool confirmWarning = false)
+    {
+        var text = (typed ?? "").Trim();
+        if (text.Length == 0 || Sending) return;
+        var to = Mentions.Parse(text, Bots);
+        switch (to.Kind)
+        {
+            case MentionKind.Unknown:
+                Note($"Not sent — {to.Name} is not a bot or a department here. Try @everyone, or a name from the team list.");
+                return;
+            case MentionKind.Group:
+                await FanOutAsync(text, to.Body, to.Bots, $"the {to.Name} department", confirmWarning);
+                return;
+            case MentionKind.Everyone:
+                await FanOutAsync(text, to.Body, to.Bots, "everyone", confirmWarning);
+                return;
+        }
+        if (to.Body.Length == 0) return;
+        // One bot: the chief hands it over (the server recognises "@<bot id> …"). The chief: just the words.
+        var wire = to.Kind switch
+        {
+            MentionKind.One => $"@{to.Bots[0].Id} {to.Body}",
+            MentionKind.Chief => to.Body,
+            _ => text,
+        };
+        if (!confirmWarning || _pendingOwnerKey is null)
+        {
+            _pendingOwnerKey = Key("me");
+            AddLocal(new ChatItem(ChatItemKind.Message, _pendingOwnerKey) { FromOwner = true, Text = text, At = Now() });
+        }
+        Sending = true;
+        Raise();
+        try
+        {
+            var reply = await _api.ChatAsync(_token(), ChiefSession, wire, null, confirmWarning);
+            await FinishTurnAsync(reply);
+        }
+        catch (ApiException e) when (e.NeedsConfirmation)
+        {
+            throw new NeedsConfirmationException(string.IsNullOrEmpty(e.Warning) ? e.Message : e.Warning);
+        }
+        catch (ApiException e)
+        {
+            _pendingOwnerKey = null;
+            Note("Not answered — " + e.Message);
+            throw;
+        }
+        finally
+        {
+            Sending = false;
+            Raise();
+        }
+    }
+
+    private static string Now() => DateTimeOffset.Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task FinishTurnAsync(ChatReply reply)
+    {
+        var lines = new List<string>();
+        if (!string.IsNullOrEmpty(reply.Status) && reply.Status != "complete") lines.Add("status: " + reply.Status);
+        if (!string.IsNullOrEmpty(reply.Note)) lines.Add(reply.Note!);
+        foreach (var tool in reply.ToolsUsed) lines.Add($"{(tool.Tool.Length == 0 ? "tool" : tool.Tool)} · {tool.Status} · {tool.Action}");
+        if (!string.IsNullOrEmpty(reply.SwitchedTo)) lines.Add("switched to: " + reply.SwitchedTo);
+        if (reply.Reminder is { Text.Length: > 0 } r)
+            lines.Add("reminder: " + r.Text + (r.SwitchOptions.Count > 0 ? $" (switch to: {string.Join(", ", r.SwitchOptions)})" : ""));
+        lines.Add(reply.Task is not null
+            ? $"handed to {reply.Bot?.Name ?? reply.Task.BotName} · no brain called"
+            : $"{reply.Brain} · {reply.Counter.Turn.TotalTokens:N0} tok this turn · {reply.Counter.Session.TotalTokens:N0} in session");
+        var footer = string.Join("\n", lines);
+        if (reply.Task is not null) _awaited.Add(reply.Task.Id);
+        SessionTokens = reply.Counter.Session.TotalTokens;
+        SessionTurns++;
+        // The owner's own line was added before the turn id was known: tie both lines to the turn now,
+        // so they give way to the server's record once the history carries it.
+        var mine = _pendingOwnerKey;
+        _pendingOwnerKey = null;
+        for (var i = 0; i < _chiefLocal.Count; i++)
+            if (_chiefLocal[i].Item.Key == mine) _chiefLocal[i] = _chiefLocal[i] with { TurnId = reply.TurnId };
+        _chiefLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Message, Key("r"))
+        {
+            Text = string.IsNullOrEmpty(reply.Text) ? "(no text)" : reply.Text, At = Now(), Footer = footer, Speaker = "TolkienAI",
+        }, ChiefHistory.Count, reply.TurnId));
+        _footers[reply.TurnId] = footer;
+        // The server's record now holds this turn (and any approval asked during it, in its place).
+        try { await RefreshApprovalsAsync(); } catch (ApiException) { }
+        try { await LoadChiefHistoryAsync(); } catch (ApiException) { }
+    }
+
+    /// <summary>Tokens and turns of the chief's conversation, as the last reply reported them.</summary>
+    public long SessionTokens { get; private set; }
+    public int SessionTurns { get; private set; }
+
+    /// <summary>One task per bot, each a thread of its own; every report comes back to the chief's chat.</summary>
+    private async Task FanOutAsync(string typed, string body, IReadOnlyList<Bot> bots, string whom, bool confirmWarning)
+    {
+        if (body.Length == 0) return;
+        if (bots.Count == 0)
+        {
+            Note($"Not sent — there are no bots in {whom} yet. Make one with + New.");
+            return;
+        }
+        AddLocal(new ChatItem(ChatItemKind.Message, Key("me")) { FromOwner = true, Text = typed, At = Now() });
+        var said = new List<string>();
+        foreach (var bot in bots)
+        {
+            try
+            {
+                var sent = await _api.AssignTaskAsync(_token(), bot.Id, body, sessionId: ChiefSession, confirmWarning: confirmWarning);
+                _awaited.Add(sent.Task.Id);
+                said.Add(sent.Chief);
+            }
+            catch (ApiException e)
+            {
+                said.Add(e.NeedsConfirmation
+                    ? $"{bot.Name}: not sent — its brain needs your confirmation; send it to {bot.Name} alone to see the warning."
+                    : $"{bot.Name}: not sent — {e.Message}");
+            }
+        }
+        AddLocal(new ChatItem(ChatItemKind.Message, Key("r"))
+        {
+            Text = string.Join("\n", said), At = Now(), Speaker = "TolkienAI",
+            Footer = $"sent to {whom} · {bots.Count} bot(s) · no brain called yet",
+        });
+        try { await RefreshTeamAsync(); } catch (ApiException) { }
+    }
+
+    /// <summary>
+    /// A message typed in a bot's chat: a task for that bot, continuing the open thread (or starting one).
+    /// Returns what the chief said. Throws <see cref="NeedsConfirmationException"/> for an unconfirmed abliterated brain.
+    /// </summary>
+    public Task<TaskAssigned?> SendToBotAsync(string typed, bool confirmWarning = false)
+    {
+        var text = (typed ?? "").Trim();
+        if (OpenBot is not { } open || text.Length == 0) return Task.FromResult<TaskAssigned?>(null);
+        var thread = OpenThreadId == NewThread ? null : OpenThreadId;
+        return AssignAsync(open.Bot.Id, text, thread, false, confirmWarning)!;
+    }
+
+    /// <summary>"+ New → task": for one bot, or (null) for whichever bot the chief picks by role match.</summary>
+    public async Task<TaskAssigned> NewTaskAsync(string? botId, string text, bool confirmWarning = false) =>
+        (await AssignAsync(botId ?? "chief", text.Trim(), null, botId is null, confirmWarning))!;
+
+    private async Task<TaskAssigned?> AssignAsync(string botId, string text, string? thread, bool delegateToChief, bool confirmWarning)
+    {
+        TaskAssigned sent;
+        try
+        {
+            sent = await _api.AssignTaskAsync(_token(), botId, text, thread: thread, delegateToChief: delegateToChief,
+                confirmWarning: confirmWarning);
+        }
+        catch (ApiException e) when (e.NeedsConfirmation)
+        {
+            throw new NeedsConfirmationException(string.IsNullOrEmpty(e.Warning) ? e.Message : e.Warning);
+        }
+        // Show the bot the task went to (the chief may have picked another), in the task's thread.
+        var detail = await _api.BotAsync(_token(), sent.Task.Bot);
+        if (OpenThreadId != sent.Task.Thread) ThreadHistory = Array.Empty<HistoryMessage>();
+        OpenBot = detail;
+        OpenThreadId = sent.Task.Thread;
+        Raise();
+        try { await RefreshTeamAsync(); } catch (ApiException) { }
+        return sent;
+    }
+
+    // ---- bots ----
+
+    public async Task<Bot> CreateBotAsync(BotFields fields)
+    {
+        var bot = await _api.CreateBotAsync(_token(), fields);
+        await RefreshTeamAsync();
+        return bot;
+    }
+
+    public async Task<Bot> EditBotAsync(string id, BotFields changes)
+    {
+        var bot = await _api.EditBotAsync(_token(), id, changes);
+        await RefreshTeamAsync();
+        if (OpenBot?.Bot.Id == id) await RefreshOpenBotAsync();
+        return bot;
+    }
+
+    // ---- approvals ----
+
+    /// <summary>The owner's click. One yes is for one exact action, once; the server's record is read back after.</summary>
+    public async Task<Decision> DecideAsync(string id, bool approve)
+    {
+        try
+        {
+            return await _api.DecideAsync(_token(), id, approve);
+        }
+        finally
+        {
+            try { await RefreshTeamAsync(forceApprovals: true); } catch (ApiException) { }
+            try { await RefreshOpenBotAsync(); } catch (ApiException) { }
+        }
+    }
+}

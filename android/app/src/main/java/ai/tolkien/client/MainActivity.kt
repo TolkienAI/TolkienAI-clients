@@ -1,60 +1,92 @@
 package ai.tolkien.client
 
-import ai.tolkien.client.ui.ApprovalsScreen
+import ai.tolkien.client.crew.Mentions
+import ai.tolkien.client.crew.Transcript
+import ai.tolkien.client.ui.ApprovalsHistoryScreen
+import ai.tolkien.client.ui.BotAvatar
+import ai.tolkien.client.ui.BotPage
+import ai.tolkien.client.ui.BotPanel
+import ai.tolkien.client.ui.BottomBar
 import ai.tolkien.client.ui.BrandMark
-import ai.tolkien.client.ui.ChatScreen
+import ai.tolkien.client.ui.ChatPane
+import ai.tolkien.client.ui.EmptyState
+import ai.tolkien.client.ui.Ico
+import ai.tolkien.client.ui.Illustration
+import ai.tolkien.client.ui.NewSheetHost
 import ai.tolkien.client.ui.PairingScreen
+import ai.tolkien.client.ui.Pill
+import ai.tolkien.client.ui.ReviewSheet
+import ai.tolkien.client.ui.Sidebar
+import ai.tolkien.client.ui.Speaker
 import ai.tolkien.client.ui.StatusScreen
+import ai.tolkien.client.ui.TeamMapScreen
+import ai.tolkien.client.ui.TeamScreen
 import ai.tolkien.client.ui.TolkienTheme
+import ai.tolkien.client.ui.Tone
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
-    override fun onStart() { super.onStart(); vm.foreground = true; if (vm.paired) vm.refreshApprovals(quiet = true) }
+    override fun onStart() { super.onStart(); vm.foreground = true; if (vm.paired) vm.refreshTeam(quiet = true) }
     override fun onStop() { vm.foreground = false; super.onStop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +94,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             TolkienTheme {
-              androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+              Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 vm.error?.let { message ->
                     AlertDialog(
                         onDismissRequest = vm::clearError,
@@ -77,15 +109,26 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * The shell once paired. Home is the team list. The sidebar (search, inbox by group, tools, the owner)
+ * is a drawer; the bot detail panel slides in from the right; "To review" and "+ New" sit in the
+ * bottom bar. There is no Approvals tab: requests are answered in their chat or from "To review".
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AppShell(vm: AppViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var menu by remember { mutableStateOf(false) }
-    var confirmUnpair by remember { mutableStateOf(false) }
-    val pending = vm.approvals.count { it.pending }
-    val keyboard = WindowInsets.isImeVisible
     val cs = MaterialTheme.colorScheme
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var confirmUnpair by remember { mutableStateOf(false) }
+    val keyboard = WindowInsets.isImeVisible
+    val screen = vm.screen
+    val panel = vm.crew.openBot?.takeIf { it.bot.id == vm.panelBotId }
+    val inChat = screen == Screen.Chief || screen == Screen.Thread
+
+    BackHandler(enabled = drawer.isOpen || screen != Screen.Team || vm.panelBotId != null) {
+        if (drawer.isOpen) scope.launch { drawer.close() } else vm.back()
+    }
 
     if (confirmUnpair) AlertDialog(
         onDismissRequest = { confirmUnpair = false },
@@ -94,62 +137,162 @@ private fun AppShell(vm: AppViewModel) {
         confirmButton = { TextButton({ confirmUnpair = false; vm.unpair() }) { Text("Unpair", color = cs.error) } },
         dismissButton = { TextButton({ confirmUnpair = false }) { Text("Cancel") } },
     )
+    vm.confirm?.let { c ->
+        AlertDialog(
+            onDismissRequest = { vm.answerConfirm(false) },
+            icon = { Icon(Ico.Shield, null, tint = cs.tertiary) },
+            title = { Text("This brain needs your confirmation") },
+            text = { Text(c.warning) },
+            confirmButton = { TextButton({ vm.answerConfirm(true) }) { Text("I understand, send") } },
+            dismissButton = { TextButton({ vm.answerConfirm(false) }) { Text("Do not send") } },
+        )
+    }
 
-    Scaffold(
-        modifier = Modifier.imePadding(),
-        containerColor = cs.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BrandMark(30.dp)
-                        Column {
-                            Text("TolkienAI", style = MaterialTheme.typography.titleMedium)
-                            Text(vm.baseUrl.removePrefix("https://").removePrefix("http://"),
-                                style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
-                        }
-                    }
-                },
-                actions = {
-                    Box {
-                        IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_more), "Menu") }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(text = { Text("Unpair this phone") },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_unlink), null) },
-                                onClick = { menu = false; confirmUnpair = true })
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
-            )
-        },
-        bottomBar = {
-            if (!keyboard) NavigationBar(containerColor = cs.surfaceContainerLow) {
-                val items = listOf(
-                    Triple("Chat", R.drawable.ic_chat, 0), Triple("Approvals", R.drawable.ic_shield, pending),
-                    Triple("Status", R.drawable.ic_pulse, 0),
-                )
-                items.forEachIndexed { i, (label, icon, badge) ->
-                    NavigationBarItem(
-                        selected = tab == i, onClick = { tab = i },
-                        icon = {
-                            BadgedBox(badge = { if (badge > 0) Badge(containerColor = cs.tertiary) { Text("$badge") } }) {
-                                Icon(painterResource(icon), label)
-                            }
-                        },
-                        label = { Text(label) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = cs.primaryContainer),
-                    )
-                }
+    ModalNavigationDrawer(
+        drawerState = drawer, gesturesEnabled = vm.panelBotId == null,
+        drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = cs.surfaceContainerLowest) {
+                Sidebar(vm, close = { scope.launch { drawer.close() } }, onUnpair = { scope.launch { drawer.close() }; confirmUnpair = true })
             }
         },
-    ) { inner ->
-        Box(Modifier.fillMaxSize().padding(inner)) {
-            when (tab) {
-                0 -> ChatScreen(vm, onReviewApprovals = { tab = 1 })
-                1 -> ApprovalsScreen(vm)
-                else -> StatusScreen(vm)
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                modifier = Modifier.imePadding(),
+                containerColor = cs.background,
+                topBar = { Header(vm) { scope.launch { drawer.open() } } },
+                bottomBar = { if (!keyboard && !inChat) BottomBar(vm) },
+            ) { inner ->
+                Column(Modifier.fillMaxSize().padding(inner)) {
+                    vm.notice?.let { said ->
+                        LaunchedEffect(said) { delay(8_000); vm.clearNotice() }
+                        Surface(color = cs.primaryContainer, modifier = Modifier.fillMaxWidth().clickable { vm.clearNotice() }) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                BrandMark(22.dp)
+                                Text(said, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        when (screen) {
+                            Screen.Team -> TeamScreen(vm)
+                            Screen.Chief -> ChiefChat(vm)
+                            Screen.Bot -> BotPage(vm)
+                            Screen.Thread -> ThreadChat(vm)
+                            Screen.TeamMap -> TeamMapScreen(vm)
+                            Screen.History -> ApprovalsHistoryScreen(vm)
+                            Screen.Status -> StatusScreen(vm)
+                        }
+                    }
+                }
+            }
+            // The bot detail panel: over the page, from the right.
+            AnimatedVisibility(panel != null, enter = fadeIn(), exit = fadeOut()) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { vm.closePanel() })
+            }
+            AnimatedVisibility(panel != null, Modifier.align(Alignment.CenterEnd),
+                enter = slideInHorizontally { it }, exit = slideOutHorizontally { it }) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(0.92f).widthIn(max = 440.dp)) {
+                    // Keep drawing the last bot while the panel slides away.
+                    val shown = panel ?: vm.crew.openBot
+                    if (shown != null) BotPanel(vm, shown)
+                }
             }
         }
     }
+    if (vm.reviewOpen) ReviewSheet(vm)
+    vm.newSheet?.let { NewSheetHost(vm, it) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Header(vm: AppViewModel, openDrawer: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val screen = vm.screen
+    val bot = if (screen == Screen.Chief) vm.crew.chief else vm.crew.openBot?.bot
+    val deep = screen == Screen.Chief || screen == Screen.Bot || screen == Screen.Thread
+    TopAppBar(
+        navigationIcon = {
+            if (deep) IconButton({ vm.back() }, Modifier.semantics { contentDescription = "Back" }) { Icon(Ico.Back, null) }
+            else IconButton(openDrawer, Modifier.semantics { contentDescription = "Menu" }) { Icon(Ico.Menu, null) }
+        },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val (title, sub) = when (screen) {
+                    Screen.Team -> "TolkienAI" to vm.baseUrl.removePrefix("https://").removePrefix("http://")
+                    Screen.Chief -> "TolkienAI" to "chief · " + when {
+                        vm.pinned(chief = true).isNotEmpty() -> "waiting for your yes"
+                        vm.sending -> "thinking…"
+                        else -> vm.status?.defaultBrain?.takeIf { it.isNotBlank() }?.let { "brain: $it" } ?: "your private agent"
+                    }
+                    Screen.Bot -> (bot?.name ?: "") to listOf(bot?.role.orEmpty().ifBlank { "bot" }, Transcript.statusWord(bot?.status ?: "idle")).joinToString(" · ")
+                    Screen.Thread -> (bot?.name ?: "") to (vm.crew.openBot?.threads?.firstOrNull { it.id == vm.crew.openThreadId }?.title ?: "new thread")
+                    Screen.TeamMap -> "Team map" to ""
+                    Screen.History -> "Approvals History" to ""
+                    Screen.Status -> "Status" to ""
+                }
+                when {
+                    screen == Screen.Team || screen == Screen.Chief -> BrandMark(30.dp)
+                    deep && bot != null -> BotAvatar(bot.avatar.color, bot.avatar.glyph, 32.dp, status = bot.status)
+                }
+                Column {
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+        actions = {
+            // In a chat the bottom bar gives way to the composer, so "To review" moves up here.
+            val n = vm.crew.reviewCount
+            if ((screen == Screen.Chief || screen == Screen.Thread) && n > 0) {
+                Pill("To review · $n", Tone.Warn, Modifier.clickable { vm.showReview(true) }, dot = true)
+            }
+            if (deep && bot != null) IconButton({ vm.openPanel(bot.id) }, Modifier.semantics { contentDescription = "Bot panel" }) {
+                Icon(Ico.Panel, null)
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
+    )
+}
+
+@Composable
+private fun ChiefChat(vm: AppViewModel) {
+    val chief = vm.crew.chief
+    ChatPane(
+        items = vm.chiefItems, pinned = vm.pinned(chief = true),
+        speaker = Speaker("TolkienAI", chief?.avatar?.color ?: "#6fb39f", chief?.avatar?.glyph ?: "T", isChief = true),
+        thinking = vm.sending, busy = vm.busy, canSend = !vm.sending,
+        placeholder = "Message TolkienAI", hint = "Tag with @ — one bot, a department, or @everyone.",
+        onSend = { vm.sendChief(it) }, decide = vm::decide,
+        mentionHints = { Mentions.hints(it, vm.crew.bots) },
+        empty = {
+            EmptyState(Illustration.Chat, "Ask TolkienAI anything",
+                "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.")
+        },
+    )
+}
+
+@Composable
+private fun ThreadChat(vm: AppViewModel) {
+    val bot = vm.crew.openBot?.bot ?: return
+    ChatPane(
+        items = vm.threadItems, pinned = vm.pinned(chief = false),
+        speaker = Speaker(bot.name, bot.avatar.color, bot.avatar.glyph, isChief = false),
+        thinking = false, busy = vm.busy, canSend = !vm.working,
+        placeholder = "Message ${bot.name}", hint = "This goes to ${bot.name} as a task. To tag a department or @everyone, use the chief's chat.",
+        onSend = { vm.sendBot(it) }, decide = vm::decide,
+        empty = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(32.dp)) {
+                BotAvatar(bot.avatar.color, bot.avatar.glyph, 84.dp)
+                Text("A new thread with ${bot.name}", style = MaterialTheme.typography.titleLarge)
+                Text("Say what you need done. ${bot.name} works one task at a time and the chief reports back when it is finished.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        },
+    )
 }

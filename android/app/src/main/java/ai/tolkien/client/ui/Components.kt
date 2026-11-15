@@ -55,7 +55,8 @@ fun Pill(text: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier,
                 Spacer(Modifier.size(7.dp).clip(CircleShape).background(fg))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text, color = fg, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(text, color = fg, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }

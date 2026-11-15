@@ -1,14 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Console self-test for the Credential Manager token store. No NuGet packages (no xUnit/MSTest). -->
+  <!-- Console self-tests for the Windows app: the Credential Manager token store, request framing, and the
+       real window driven headless (see Program.cs and UiTest.cs). No NuGet packages (no xUnit/MSTest). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>TolkienAI.Windows.SelfTest</RootNamespace>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\TolkienAI.Windows\CredentialTokenStore.cs" Link="CredentialTokenStore.cs" />
+    <ProjectReference Include="..\TolkienAI.Windows\TolkienAI.Windows.csproj" />
     <ProjectReference Include="..\TolkienAI.Client.Core\TolkienAI.Client.Core.csproj" />
   </ItemGroup>
 </Project>

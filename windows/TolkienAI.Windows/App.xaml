@@ -58,6 +58,14 @@
         <Geometry x:Key="IcoDownload">M12,4 V15 M7,10.5 L12,15.5 L17,10.5 M5,20 H19</Geometry>
         <Geometry x:Key="IcoGauge">M4,17 A8.5,8.5 0 1 1 20,17 M12,14 L16,9</Geometry>
         <Geometry x:Key="IcoArrow">M2,6 H20 M15,1.5 L20,6 L15,10.5</Geometry>
+        <Geometry x:Key="IcoPlus">M12,5 V19 M5,12 H19</Geometry>
+        <Geometry x:Key="IcoBack">M15,5 L8,12 L15,19</Geometry>
+        <Geometry x:Key="IcoChevron">M6,9 L12,15 L18,9</Geometry>
+        <Geometry x:Key="IcoShield">M12,3 L19,6 V11.5 C19,16 16,19.5 12,21 C8,19.5 5,16 5,11.5 V6 Z M9,12 L11.2,14.2 L15,10</Geometry>
+        <Geometry x:Key="IcoTask">M9,4 H15 V7 H9 Z M9,5.5 H6 V20 H18 V5.5 H15 M9,12 H15 M9,16 H13</Geometry>
+        <Geometry x:Key="IcoBot">M6,9 H18 V19 H6 Z M12,9 V5 M12,5 H12.01 M9.5,13.5 H9.51 M14.5,13.5 H14.51 M3.5,13 V16 M20.5,13 V16</Geometry>
+        <Geometry x:Key="IcoArrowDown">M12,3 V20 M6.5,14.5 L12,20 L17.5,14.5</Geometry>
+        <Geometry x:Key="IcoCheck">M5,12.5 L10,17.5 L19,7</Geometry>
 
         <Style x:Key="Icon" TargetType="Path">
             <Setter Property="Stroke" Value="{StaticResource TextDim}" />
@@ -166,6 +174,7 @@
             <Setter Property="BorderBrush" Value="{StaticResource Line}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="10,8" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -175,9 +184,9 @@
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <TextBlock x:Name="Hint" Text="{TemplateBinding Tag}" Foreground="{StaticResource TextFaint}"
-                                           Margin="2,0,0,0" IsHitTestVisible="False" VerticalAlignment="Center"
+                                           Margin="2,0,0,0" IsHitTestVisible="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                            Visibility="Collapsed" TextTrimming="CharacterEllipsis" />
-                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Padding="0"
+                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Padding="0"
                                               HorizontalScrollBarVisibility="Hidden"
                                               VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}" />
                             </Grid>
@@ -298,6 +307,126 @@
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Track" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A clickable row or card: a bot in the inbox, a thread, a bot on the team map. Tag="selected" marks the open one. -->
+        <Style x:Key="RowButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,9" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="False" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Opacity" Value="0.86" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The head of a collapsible section in the bot panel: click to open or close. -->
+        <Style x:Key="SectionHead" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border Background="Transparent" Padding="16,13">
+                            <DockPanel>
+                                <Viewbox x:Name="Arrow" DockPanel.Dock="Right" Width="16" Height="16" RenderTransformOrigin="0.5,0.5">
+                                    <Path Data="M6,9 L12,15 L18,9" Stroke="{StaticResource TextDim}" StrokeThickness="1.9" Width="24" Height="24"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                </Viewbox>
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Arrow" Property="RenderTransform">
+                                    <Setter.Value><RotateTransform Angle="180" /></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A tick box and a one-of choice, drawn dark. -->
+        <Style x:Key="Check" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <DockPanel Background="Transparent">
+                            <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" BorderBrush="{StaticResource TextFaint}"
+                                    Background="Transparent" Margin="0,1,10,0" VerticalAlignment="Top">
+                                <Viewbox x:Name="Tick" Width="12" Height="12" Visibility="Collapsed">
+                                    <Path Data="M5,12.5 L10,17.5 L19,7" Stroke="{StaticResource OnAccent}" StrokeThickness="3" Width="24" Height="24"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                </Viewbox>
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Radio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <DockPanel Background="Transparent">
+                            <Grid Width="18" Height="18" Margin="0,1,10,0" VerticalAlignment="Top">
+                                <Ellipse x:Name="Ring" Stroke="{StaticResource TextFaint}" StrokeThickness="1.5" />
+                                <Ellipse x:Name="Dot" Width="9" Height="9" Fill="{StaticResource Accent}" Visibility="Collapsed" />
+                            </Grid>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
