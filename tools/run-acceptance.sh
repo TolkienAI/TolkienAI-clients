@@ -2,6 +2,8 @@
 # Runs the crew acceptance tests against a scratch TolkienAI service (tools/crew_rig.py):
 # the real backend code with a stand-in brain, in a throwaway home, on loopback ports.
 # The live service is never touched and no tokens are spent.
+# TOLKIENAI_REPO=<path> runs the rig on another copy of the service code (e.g. a branch checked out elsewhere).
+# The Android settings tests (SettingsAcceptanceTest) skip themselves on a service without bot settings.
 #
 #   tools/run-acceptance.sh android      the Android app's code (JVM)        needs ~/toolchain (JDK, Android SDK)
 #   tools/run-acceptance.sh windows      the Windows app's client core       needs ~/toolchain/dotnet
@@ -31,9 +33,10 @@ if [ "$WHAT" = android ] || [ "$WHAT" = both ]; then
     start_rig || exit 1
     echo "### Android (JVM): the app's ApiClient + CrewController against $(head -1 /tmp/crew-rig-acceptance.log)"
     (cd android && JAVA_HOME=${JAVA_HOME:-$HOME/toolchain/jdk} ./gradlew --console=plain testDebugUnitTest \
-        --tests 'ai.tolkien.client.crew.CrewAcceptanceTest' > /tmp/crew-acceptance-android.log 2>&1)
+        --tests 'ai.tolkien.client.crew.CrewAcceptanceTest' --tests 'ai.tolkien.client.settings.SettingsAcceptanceTest' \
+        > /tmp/crew-acceptance-android.log 2>&1)
     [ $? = 0 ] || fail=1
-    grep -E "ACCEPT|CrewAcceptanceTest.* (PASSED|FAILED|SKIPPED)|AssertionError|BUILD (SUCCESSFUL|FAILED)" /tmp/crew-acceptance-android.log \
+    grep -E "ACCEPT|(Crew|Settings)AcceptanceTest.* (PASSED|FAILED|SKIPPED)|AssertionError|BUILD (SUCCESSFUL|FAILED)" /tmp/crew-acceptance-android.log \
         | sed 's/^ACCEPT  //; s/^    ACCEPT  //'
     stop_rig
 fi
