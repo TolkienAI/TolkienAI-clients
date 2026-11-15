@@ -1,0 +1,276 @@
+{
+ "ok": true,
+ "bot": {
+  "id": "wren",
+  "name": "Wren",
+  "role": "drafts blog posts",
+  "avatar": {
+   "color": "#d98c5f",
+   "glyph": "W"
+  },
+  "look": {
+   "style": "mascot",
+   "shape": "circle",
+   "body": "drop",
+   "expression": "wink",
+   "features": "light",
+   "image": false,
+   "image_updated_at": null
+  },
+  "group": "",
+  "is_chief": false,
+  "status": "idle",
+  "brain": null,
+  "brain_effective": "gemini",
+  "brain_kind": "standard",
+  "tools": [
+   "list_files",
+   "read_file",
+   "write_file"
+  ],
+  "personality": "Dry wit.",
+  "created_at": "2026-11-15T00:35:08-0800",
+  "updated_at": "2026-11-15T00:35:08-0800",
+  "last_activity": null,
+  "thread_count": 0,
+  "tasks": {
+   "queued": 0,
+   "running": 0,
+   "waiting-review": 0,
+   "done": 0,
+   "failed": 0
+  },
+  "usage": {
+   "since_reset": {
+    "turns": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "total_tokens": 0,
+    "est_cost_usd": 0.0,
+    "turns_usage_unknown": 0
+   },
+   "all_time": {
+    "turns": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "total_tokens": 0,
+    "est_cost_usd": 0.0,
+    "turns_usage_unknown": 0
+   }
+  }
+ },
+ "tasks": [],
+ "threads": [],
+ "identity": {
+  "name": "Wren",
+  "blurb": "drafts blog posts",
+  "avatar": {
+   "color": "#d98c5f",
+   "glyph": "W",
+   "style": "mascot",
+   "shape": "circle",
+   "body": "drop",
+   "expression": "wink",
+   "features": "light",
+   "image": null
+  },
+  "options": {
+   "styles": [
+    "glyph",
+    "mascot",
+    "image"
+   ],
+   "shapes": [
+    "mascot",
+    "circle",
+    "rounded",
+    "square"
+   ],
+   "bodies": [
+    "pebble",
+    "orb",
+    "tile",
+    "drop",
+    "bell",
+    "hex",
+    "kite",
+    "star",
+    "cloud",
+    "leaf"
+   ],
+   "expressions": [
+    "calm",
+    "happy",
+    "grin",
+    "wink",
+    "curious",
+    "focused",
+    "sleepy",
+    "surprised",
+    "proud",
+    "shy"
+   ],
+   "features": [
+    "light",
+    "dark"
+   ],
+   "colors": [
+    "#6fb39f",
+    "#d98c5f",
+    "#7aa2d6",
+    "#c58fc9",
+    "#d9c35f",
+    "#8fc97a",
+    "#d97a8c",
+    "#5fc9c3",
+    "#b3a16f",
+    "#9a8fd9",
+    "#d9a05f",
+    "#6f9fb3"
+   ],
+   "image_types": [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp"
+   ],
+   "image_max_bytes": 196608
+  },
+  "generate": {
+   "available": false,
+   "provider": null,
+   "why": "No image provider is configured on the service, so avatars cannot be generated. Until one is set up, build a mascot or upload a picture."
+  },
+  "editable": [
+   "name",
+   "blurb",
+   "avatar"
+  ]
+ },
+ "soul": {
+  "text": "Dry wit.",
+  "max_chars": 20000,
+  "where": "added to this bot's prompt on every task"
+ },
+ "model": {
+  "brain": null,
+  "effective": "gemini",
+  "kind": "standard",
+  "editable": true,
+  "choices": [
+   {
+    "name": "gemini",
+    "label": "Fake gemini",
+    "kind": "standard",
+    "model": "fake-1",
+    "state": "ready",
+    "configured": true,
+    "available": true,
+    "missing": ""
+   },
+   {
+    "name": "chatgpt",
+    "label": "ChatGPT",
+    "kind": "standard",
+    "model": "",
+    "state": "not_configured",
+    "configured": false,
+    "available": false,
+    "missing": "ChatGPT is not configured in this service (brains.chatgpt in ~/.tolkienai/config.json)."
+   },
+   {
+    "name": "radium",
+    "label": "Radium",
+    "kind": "standard",
+    "model": "",
+    "state": "not_configured",
+    "configured": false,
+    "available": false,
+    "missing": "There is no Radium brain in this service yet: no Radium adapter is built, and no RADIUM_API_KEY is set in ~/.tolkienai/secrets.env. It cannot be picked until both exist."
+   }
+  ],
+  "note": ""
+ },
+ "permissions": {
+  "tools": [
+   "list_files",
+   "read_file",
+   "write_file"
+  ],
+  "ask_first": [
+   "write_file"
+  ],
+  "available": [
+   {
+    "name": "list_files",
+    "family": "files",
+    "description": "List a folder inside your workspace folder (the only place you can touch files).",
+    "policy": "runs without asking — inside the workspace folder only"
+   },
+   {
+    "name": "read_file",
+    "family": "files",
+    "description": "Read a text file inside your workspace folder.",
+    "policy": "runs without asking — inside the workspace folder only"
+   },
+   {
+    "name": "write_file",
+    "family": "files",
+    "description": "Create or overwrite a text file inside your workspace folder.",
+    "policy": "runs without asking — inside the workspace folder only; cannot delete or move"
+   },
+   {
+    "name": "run_command",
+    "family": "commands",
+    "description": "Run one command line on the owner's machine.",
+    "policy": "14 exact read-only command form(s) run without asking; every other command asks you first"
+   },
+   {
+    "name": "web_fetch",
+    "family": "web",
+    "description": "Read one web page with a plain GET and return its readable text.",
+    "policy": "pages you linked in the conversation are read without asking; any other address asks you first"
+   }
+  ],
+  "editable": true,
+  "policy": {
+   "command_policy": "STRICT",
+   "command_execution_enabled": true,
+   "allowlisted_forms": 14
+  }
+ },
+ "access": {
+  "doors": {
+   "app": true,
+   "web": false
+  },
+  "devices": null,
+  "editable": true,
+  "service_doors": {
+   "test_chat": true,
+   "telegram": true,
+   "web": true,
+   "app": true,
+   "watch": false,
+   "crew": true,
+   "public_tryit": false
+  },
+  "telegram": {
+   "available": false,
+   "why": "The Telegram door talks to the chief only; it cannot hand work to a bot yet."
+  }
+ },
+ "voice": {
+  "read_aloud": false,
+  "voice": "",
+  "alerts": {
+   "approval_needed": true,
+   "task_done": false,
+   "task_failed": true
+  },
+  "playback": {
+   "available": false,
+   "why": "Read-aloud is not built yet: no speech synthesis is wired into TolkienAI. The choice is kept for when it is."
+  }
+ }
+}

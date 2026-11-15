@@ -12,6 +12,7 @@ The stand-in brain answers from the words it is sent:
     "... run: <command>"   asks for the run_command tool with that command (an
                            approval, unless the command is allowlisted)
     "... [slow]"           waits three seconds first (to watch a task working)
+    "... [prompt]"         answers with the system prompt it was given (to check what reaches a brain)
     anything else          "<bot> here. You said: <text>"
 
 The control port (loopback only, test use only) answers:
@@ -67,6 +68,11 @@ class WordsBrain(FakeBrain):
             yield Completed(text, usage, "fake-1")
             return
         said = next((m.text for m in reversed(messages) if m.role == "user"), "")
+        if "[prompt]" in said:
+            text = "SYSTEM PROMPT:\n" + (system or "(none)")
+            yield Delta(text)
+            yield Completed(text, usage, "fake-1")
+            return
         if "[slow]" in said:
             time.sleep(3)
         wanted = _RUN.search(said)
@@ -92,6 +98,9 @@ def main() -> int:
     rig.crew.cfg = rig.cfg["crew"]
     httpd = service.make_server(rig.agent)
     httpd.RequestHandlerClass.app = rig.app
+    # make_server built its own web app (and crew) for this agent; the rig's crew is the one serving, so it is
+    # also the one that gives each turn its notes and keeps the daily logs.
+    rig.agent.standing, rig.agent.after_turn = rig.crew.standing, rig.crew.after_turn
     stop = threading.Event()
 
     if args.seed:

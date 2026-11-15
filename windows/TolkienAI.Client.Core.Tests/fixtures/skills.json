@@ -1,0 +1,15 @@
+{
+ "ok": true,
+ "skills": [
+  {
+   "name": "edl",
+   "description": "Qualcomm EDL work",
+   "source": "github:someone/pack/skills/edl",
+   "enabled": true,
+   "added_at": "2026-11-15T00:35:08-0800",
+   "updated_at": "2026-11-15T00:35:08-0800",
+   "bytes": 61
+  }
+ ],
+ "how": "A skill's full text is added to a turn when the message is about it (its name, or words from its description); the rest are listed by name. Off = never used."
+}

@@ -1,0 +1,23 @@
+{
+ "ok": true,
+ "change": {
+  "id": "c-de3886a5",
+  "at": "2026-11-15T00:35:08-0800",
+  "epoch": 1794731708.4531026,
+  "file": "MEMORY.md",
+  "action": "edited",
+  "by": "node:n-141d5c12",
+  "by_name": "Errin's PC",
+  "added": 1,
+  "removed": 1,
+  "diff": "@@ -1,2 +1,2 @@\n one\n-two\n+three",
+  "undo_of": null,
+  "undone_by": null,
+  "summary": "edited MEMORY.md"
+ },
+ "file": "MEMORY.md",
+ "text": "one\nthree\n",
+ "chars": 10,
+ "max_chars": 20000,
+ "updated_at": "2026-11-15T00:35:08-0800"
+}

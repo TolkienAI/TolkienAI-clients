@@ -1,0 +1,32 @@
+{
+ "ok": true,
+ "routine": {
+  "id": "r-ad050b6f",
+  "bot": "wren",
+  "title": "Summarise my inbox",
+  "text": "Summarise my inbox",
+  "schedule": {
+   "kind": "weekly",
+   "at": "08:30",
+   "days": [
+    "mon",
+    "fri"
+   ]
+  },
+  "enabled": true,
+  "session_id": null,
+  "created_at": "2026-11-15T00:35:08-0800",
+  "updated_at": "2026-11-15T00:35:08-0800",
+  "runs": 0,
+  "last_task_id": null,
+  "last_error": null,
+  "when": "Mon, Fri at 08:30",
+  "next_run_at": "2026-11-16T08:30:00-0800",
+  "last_run_at": null,
+  "history": []
+ },
+ "engine": {
+  "running": true,
+  "how": "The crew loop checks every few seconds and hands a due routine's task to its bot, like a task you gave it. Times are the server's clock. A routine missed while the service was off runs once when it is back."
+ }
+}

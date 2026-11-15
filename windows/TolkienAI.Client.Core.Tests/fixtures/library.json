@@ -1,0 +1,16 @@
+{
+ "ok": true,
+ "root": "workspace",
+ "files": [
+  {
+   "path": "notes/todo.md",
+   "bytes": 7,
+   "updated_at": "2026-11-15T00:35:08-0800"
+  }
+ ],
+ "folders": [
+  "notes"
+ ],
+ "truncated": false,
+ "how": "The workspace folder on the server: the only place the chief and bots with the file tools can read or write. Shared by all of them."
+}

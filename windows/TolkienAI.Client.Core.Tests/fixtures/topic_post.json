@@ -1,0 +1,26 @@
+{
+ "ok": true,
+ "change": {
+  "id": "c-0f76cfd5",
+  "at": "2026-11-15T00:35:08-0800",
+  "epoch": 1794731708.4568663,
+  "file": "topics/my-clients.md",
+  "action": "created",
+  "by": "node:n-141d5c12",
+  "by_name": "Errin's PC",
+  "added": 1,
+  "removed": 0,
+  "diff": "@@ -0,0 +1 @@\n+Acme",
+  "undo_of": null,
+  "undone_by": null,
+  "summary": "created topic my-clients"
+ },
+ "topic": {
+  "name": "my-clients",
+  "file": "topics/my-clients.md",
+  "text": "Acme",
+  "chars": 4,
+  "max_chars": 50000,
+  "updated_at": "2026-11-15T00:35:08-0800"
+ }
+}
