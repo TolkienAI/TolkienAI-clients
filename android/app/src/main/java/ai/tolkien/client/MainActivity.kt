@@ -191,6 +191,7 @@ private fun AppShell(vm: AppViewModel) {
                             Screen.Commands -> CommandsScreen(vm)
                             Screen.Library -> LibraryScreen(vm)
                             Screen.Routines -> RoutinesScreen(vm)
+                            Screen.Templates -> ai.tolkien.client.ui.TemplatesScreen(vm)
                         }
                     }
                 }
@@ -235,6 +236,7 @@ private fun Header(vm: AppViewModel, openDrawer: () -> Unit) {
                     Screen.Commands -> "Commands" to "type /name in any chat"
                     Screen.Library -> "Library" to "the service's workspace files"
                     Screen.Routines -> "Routines" to "tasks on a schedule"
+                    Screen.Templates -> "Templates" to "ready-made bots and teams"
                 }
                 when {
                     screen == Screen.Team || screen == Screen.Chief -> BrandMark(30.dp)

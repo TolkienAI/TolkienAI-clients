@@ -207,6 +207,7 @@ fun Sidebar(vm: AppViewModel, close: () -> Unit, onUnpair: () -> Unit) {
             item { SideRow(Ico.Slash, "Commands", vm.screen == Screen.Commands) { vm.go(Screen.Commands); close() } }
             item { SideRow(Ico.Shelf, "Library", vm.screen == Screen.Library) { vm.go(Screen.Library); close() } }
             item { SideRow(Ico.Clock, "Routines", vm.screen == Screen.Routines) { vm.go(Screen.Routines); close() } }
+            item { SideRow(Ico.Spark, "Templates", vm.screen == Screen.Templates) { vm.go(Screen.Templates); close() } }
             item { SideRow(Ico.Status, "Status", vm.screen == Screen.Status) { vm.go(Screen.Status); close() } }
         }
         HorizontalDivider(color = cs.outlineVariant)
