@@ -40,7 +40,7 @@ struct TolkienAIMacApp: App {
 /// What the main window shows, and whether the bot-settings inspector is open.
 @MainActor
 final class MacNav: ObservableObject {
-    enum Selection: Hashable { case bot(String), team, history, status }
+    enum Selection: Hashable { case bot(String), team, templates, history, status }
     @Published var selection: Selection = .bot("chief")
     @Published var inspectorOpen = false
 }

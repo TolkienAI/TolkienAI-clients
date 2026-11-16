@@ -4,6 +4,7 @@ import TolkienKit
 /// iPhone navigation: a tab bar (Apple convention) in place of Android's drawer.
 ///   Inbox   — bots grouped by department → chat → bot settings
 ///   Team    — the team map
+///   Templates — ready-made bots and team templates: Explore / Import / Share
 ///   History — Approvals History (past decisions; live requests are in chats and the To review sheet)
 ///   Status  — service, brains, token counter, private mode, unpair
 /// There is deliberately no live "Approvals" tab.
@@ -16,6 +17,8 @@ struct MainTabs: View {
                 .badge(app.pendingCount)
             TeamTab()
                 .tabItem { Label("Team", systemImage: "person.3") }
+            NavigationStack { TemplatesView() }
+                .tabItem { Label("Templates", systemImage: "sparkles") }
             NavigationStack { ApprovalsHistoryView() }
                 .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
             NavigationStack { StatusView() }

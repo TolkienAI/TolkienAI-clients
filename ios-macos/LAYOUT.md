@@ -63,6 +63,7 @@ Android = `android/app/src/main/java/ai/tolkien/client/ui/`; Windows = `windows/
 | @-mention composer | `Mentions` + composer hints | `MentionHints` | `ChatPane` `Composer` + `MentionHintBar` | same |
 | Approvals inline + pinned | `ApprovalCards.kt`, pinned above composer | `PinnedList` + inline | `ApprovalCard` in `ChatPane` | same |
 | Approvals History (past only) | `ApprovalsHistoryScreen` | `NavHistory` | History tab | sidebar row / ⌘3 |
+| Templates (Explore / Import / Share) | `TemplatesScreen.kt` | `NavTemplates` → `TemplatesView` (`MainWindow.Templates.cs`) | Templates tab → `TemplatesView` | sidebar row → `TemplatesView` |
 | To review (pending, all bots) | `ReviewSheet` (pill in `BottomBar`) | `ReviewOverlay` | toolbar button → `ReviewSheet` | sidebar button → sheet |
 | Team view / map | `TeamMapScreen` | `NavTeam` | Team tab → `TeamView` | sidebar row / ⌘2 |
 | Status, token counter | `StatusScreen.kt` | `NavStatus`, usage in menu | Status tab → `StatusView` + header `TokenCounter` | sidebar row / ⌘4 + toolbar `TokenCounter` |
@@ -175,6 +176,26 @@ Do these in order; the first two are the verification.
 12. **Resolve section 5** against the served contract, then finish the gaps in section 4 (New sheets, thread list, Find,
     Markdown export, light theme) and decide what private mode means to the service.
 13. Optional: CI (`xcodebuild test` on a macOS runner) and a UI-test target; neither exists.
+
+## 6a. Templates (added by the templates slice — client half)
+
+Ready-made bots and team templates, in one page with three tabs. **Layout scaffold, same standing as everything above:
+never compiled, never run.** Written against `docs/TEMPLATES-API-ASSUMED.md` (the service's contract section for
+`/api/v1/templates` did not exist yet), so the first live run on the Mac also checks those shapes.
+
+- `Models/TemplateModels.swift` — `TemplateCard`, `TemplateLoaded`, `ImportedTemplate`, `TemplateFile`, and `TemplateRules`
+  (categories, search, the folder's files; the same rules as Android `Templates` and Windows `TemplateRules`).
+- `API/APIClient.swift` — `templates`, `template`, `loadTemplate`, `importTemplates`, `exportTemplate` (the five endpoints).
+- `State/TemplatesModel.swift` — the list, the template being confirmed, one status line. A 404 on the list says "not on
+  this service yet" and shows nothing.
+- `Views/TemplatesView.swift` — **Explore** (search, category chips, ready-made bot cards, team rows, a confirm sheet before
+  Add/Load), **Import** (GitHub `owner/repo`, or a folder via `.fileImporter`), **Share** (`.fileExporter` of one bot or the team).
+- Shells: iOS gets a **Templates** tab (`iOS/MainTabs.swift`, 5 tabs); macOS gets a **Templates** row under Tools
+  (`MacNav.Selection.templates`) and goes to the team map after a load.
+- Tests: `Tests/TolkienKitTests/TemplatesTests.swift` (mock data, never run).
+
+Mac day: `swift build`, then `swift test`, then run the page against a service that has the templates API and check
+Explore → Add → the bot shows in the Inbox without a manual refresh.
 
 ## 7. Where things are (quick index)
 
