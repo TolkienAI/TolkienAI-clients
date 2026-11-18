@@ -16,6 +16,7 @@ struct MainView: View {
                     InboxList(query: query) { bot in nav.selection = .bot(bot.id) }
                     Section("Tools") {
                         Label("Team map", systemImage: "person.3").tag(MacNav.Selection.team)
+                        Label("Templates", systemImage: "sparkles").tag(MacNav.Selection.templates)
                         Label("Approvals History", systemImage: "clock.arrow.circlepath").tag(MacNav.Selection.history)
                         Label("Status", systemImage: "gauge.with.dots.needle.33percent").tag(MacNav.Selection.status)
                     }
@@ -59,6 +60,8 @@ private struct DetailPane: View {
             else { EmptyNote("Select a bot") }
         case .team:
             TeamView { bot in nav.selection = .bot(bot.id) }
+        case .templates:
+            TemplatesView { nav.selection = .team }
         case .history:
             ApprovalsHistoryView()
         case .status:

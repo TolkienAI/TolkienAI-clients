@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     //   MainWindow.Team.cs      the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
     //   MainWindow.Panel.cs     the bot detail panel on the right, the "more" menu and find
     //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
-    private enum View { Chief, Threads, Thread, Team, History, Status }
+    private enum View { Chief, Threads, Thread, Team, History, Status, Templates }
 
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -321,12 +321,14 @@ public partial class MainWindow : Window
         TeamView.Visibility = view == View.Team ? Visibility.Visible : Visibility.Collapsed;
         HistoryView.Visibility = view == View.History ? Visibility.Visible : Visibility.Collapsed;
         StatusView.Visibility = view == View.Status ? Visibility.Visible : Visibility.Collapsed;
-        if (view is not (View.Team or View.History or View.Status))
+        TemplatesView.Visibility = view == View.Templates ? Visibility.Visible : Visibility.Collapsed;
+        if (view is not (View.Team or View.History or View.Status or View.Templates))
         {
             // A bot is selected in the inbox: no tool is.
             NavTeam.IsChecked = false;
             NavHistory.IsChecked = false;
             NavStatus.IsChecked = false;
+            NavTemplates.IsChecked = false;
         }
         if (FindBar.Visibility == Visibility.Visible && !chat) CloseFind();
         NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
@@ -352,6 +354,7 @@ public partial class MainWindow : Window
         if (NavTeam.IsChecked == true) Go(View.Team);
         else if (NavHistory.IsChecked == true) { Go(View.History); await RefreshHistoryAsync(); }
         else if (NavStatus.IsChecked == true) { Go(View.Status); await RefreshStatusAsync(); }
+        else if (NavTemplates.IsChecked == true) { Go(View.Templates); await RefreshTemplatesAsync(); }
     }
 
     private async Task PollAsync()

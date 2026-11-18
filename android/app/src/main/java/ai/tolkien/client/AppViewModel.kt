@@ -27,6 +27,10 @@ import ai.tolkien.client.settings.Notifier
 import ai.tolkien.client.settings.SettingsController
 import ai.tolkien.client.settings.SettingsState
 import ai.tolkien.client.settings.SlashCommands
+import ai.tolkien.client.api.TemplateCard
+import ai.tolkien.client.api.TemplateFile
+import ai.tolkien.client.templates.TemplatesController
+import ai.tolkien.client.templates.TemplatesState
 import android.app.Application
 import android.os.Build
 import android.graphics.BitmapFactory
@@ -43,7 +47,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Where the owner is. The team list is home once paired; Back walks towards it. */
-enum class Screen { Team, Chief, Bot, Thread, TeamMap, History, Status, Settings, Commands, Library, Routines }
+enum class Screen { Team, Chief, Bot, Thread, TeamMap, History, Status, Settings, Commands, Library, Routines, Templates }
 
 /** One page of a bot's settings. */
 enum class Section(val title: String) {
@@ -126,6 +130,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val sessionId: String get() = "android-" + (store.nodeId ?: "unpaired")
     private var controller: CrewController? = null
     private var settingsCtl: SettingsController? = null
+    private var templatesCtl: TemplatesController? = null
+    /** The Templates page: the list, and the template being confirmed. */
+    var templates by mutableStateOf(TemplatesState()); private set
     private var pollJob: kotlinx.coroutines.Job? = null
 
     init { if (paired) startSession() }
@@ -169,6 +176,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         client = null
         controller = null
         settingsCtl = null
+        templatesCtl = null
+        templates = TemplatesState()
         avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
         crew = CrewState(); screen = Screen.Team; reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
@@ -181,6 +190,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = client ?: return
         controller = CrewController(c, ::token, sessionId) { crew = it }
         settingsCtl = SettingsController(c, ::token) { settings = it }
+        templatesCtl = TemplatesController(c, ::token) { templates = it }
         screen = Screen.Team
         run(quiet = true) { ctl().loadChiefHistory() }
         run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts() }
@@ -242,6 +252,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun ctl(): CrewController = controller ?: throw ApiException(0, "not_paired", "This phone is not paired.")
+    private fun tctl(): TemplatesController = templatesCtl ?: throw ApiException(0, "not_paired", "This phone is not paired.")
     private fun sctl(): SettingsController = settingsCtl ?: throw ApiException(0, "not_paired", "This phone is not paired.")
 
     // ---- the team ----
@@ -259,6 +270,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Screen.Commands -> run(quiet = true) { sctl().loadCommands() }
             Screen.Library -> run(quiet = true) { sctl().loadLibrary() }
             Screen.Routines -> run(quiet = true) { sctl().loadRoutines() }
+            Screen.Templates -> run(quiet = true) { tctl().refresh() }
             else -> Unit
         }
     }
@@ -401,6 +413,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun reloadLibrary() = run { sctl().loadLibrary() }
     fun loadDevices() = run(quiet = true) { sctl().loadDevices() }
     fun reloadSection() = section?.let { openSection(it) }
+
+    // ---- templates ----
+
+    fun reloadTemplates() = run(quiet = true) { tctl().refresh() }
+
+    /** Add / Load, step one: show what it will make. Nothing is created until [confirmTemplate]. */
+    fun reviewTemplate(card: TemplateCard) = run(quiet = true) { tctl().review(card) }
+    fun cancelTemplate() { templatesCtl?.cancelReview() }
+
+    /** Add / Load, step two. The new bot(s) are on the team list before the owner lands back on it. */
+    fun confirmTemplate(card: TemplateCard) {
+        if (working) return
+        working = true
+        run(onDone = { working = false }) {
+            val done = tctl().confirm(card.id)
+            runCatching { ctl().refreshTeam() }
+            val names = done.botNames.ifEmpty { listOf(card.name) }
+            notice = if (card.isTeam) "${card.name} is on your team: ${names.joinToString(", ")}."
+                else "${names.first()} is on your team — say hello."
+            screen = Screen.Team
+        }
+    }
+
+    fun importTemplates(repo: String?, files: List<TemplateFile>?) = act("Imported.") {
+        val got = tctl().import(repo, files)
+        flash = if (got.isEmpty()) "Nothing new there."
+            else "Imported: ${got.joinToString(", ") { it.name.ifBlank { it.id } }}. Find it under Explore."
+    }
+
+    /** Share: the template file's bytes, handed to [save]. [from] is "bot" or "team" for what was built here. */
+    fun exportTemplate(id: String, from: String, save: (ByteArray) -> Unit) = run {
+        save(tctl().export(id, from))
+        flash = "Template file ready."
+    }
+
+    fun showMessage(text: String) { flash = text }
 
     // ---- this phone's own settings ----
 

@@ -1,0 +1,277 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using TolkienAI.Client;
+
+namespace TolkienAI.Windows;
+
+// The Templates page: ready-made bots and team templates. Explore, Import (a folder or GitHub), Share.
+// Everything it shows comes from the service (GET /api/v1/templates …); against a service that has no templates
+// yet it says so, and shows nothing rather than something made up. The wire shapes are
+// docs/TEMPLATES-API-ASSUMED.md — nothing here has been run against a live service yet.
+public partial class MainWindow
+{
+    private enum TemplateTab { Explore, Import, Share }
+
+    private List<TemplateCard>? _templates;
+    private string? _templatesProblem;           // why the list is not there (an older service, or the service's own words)
+    private TemplateTab _templateTab = TemplateTab.Explore;
+    private string _templateCategory = TemplateRules.All;
+    private TemplateCard? _confirming;
+
+    private async void OnRefreshTemplates(object sender, RoutedEventArgs e) => await RefreshTemplatesAsync();
+
+    private async Task RefreshTemplatesAsync()
+    {
+        if (_client is null || _pairing is null) return;
+        ClearError();
+        ImportLimits.Text = $"Up to {TemplateRules.MaxFiles} files, {TemplateRules.MaxFileBytes / 1024} KB each. Imported templates show up under Explore, marked “imported”, and are only loaded when you choose.";
+        try
+        {
+            _templates = await _client.TemplatesAsync(Token);
+            _templatesProblem = null;
+        }
+        catch (ApiException ex) when (ex.IsMissingEndpoint())
+        {
+            _templates = null;
+            _templatesProblem = "Templates are not on your TolkienAI service yet — it has no GET /api/v1/templates. Nothing is shown rather than something made up. It fills in once the service is updated to the version with templates.";
+        }
+        catch (ApiException ex)
+        {
+            _templates = null;
+            _templatesProblem = ex.Message;
+        }
+        RenderTemplates();
+    }
+
+    private void RenderTemplates()
+    {
+        if (TemplatesView is null) return;
+        TabExplore.IsChecked = _templateTab == TemplateTab.Explore;
+        TabImport.IsChecked = _templateTab == TemplateTab.Import;
+        TabShare.IsChecked = _templateTab == TemplateTab.Share;
+        ExplorePane.Visibility = _templateTab == TemplateTab.Explore ? Visibility.Visible : Visibility.Collapsed;
+        ImportPane.Visibility = _templateTab == TemplateTab.Import ? Visibility.Visible : Visibility.Collapsed;
+        SharePane.Visibility = _templateTab == TemplateTab.Share ? Visibility.Visible : Visibility.Collapsed;
+        TemplateConfirm.Visibility = _confirming is null ? Visibility.Collapsed : Visibility.Visible;
+
+        if (_templateTab == TemplateTab.Share) RenderShare();
+        if (_templateTab != TemplateTab.Explore) return;
+
+        var all = _templates ?? new List<TemplateCard>();
+        TemplatesEmpty.Text = _templatesProblem ?? "";
+        TemplatesEmpty.Visibility = _templatesProblem is null ? Visibility.Collapsed : Visibility.Visible;
+
+        // The category chips: what the list holds, the standard ones first.
+        var cats = TemplateRules.Categories(all);
+        if (!cats.Contains(_templateCategory)) _templateCategory = TemplateRules.All;
+        TemplateCats.Children.Clear();
+        foreach (var c in cats)
+        {
+            var chip = new System.Windows.Controls.Primitives.ToggleButton
+            {
+                Content = c, Style = (Style)FindResource("TabPill"), Margin = new Thickness(0, 0, 6, 6), Tag = c,
+                IsChecked = c == _templateCategory,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(chip, "Category " + c);
+            chip.Click += OnTemplateCategory;
+            TemplateCats.Children.Add(chip);
+        }
+        TemplateCats.Visibility = _templatesProblem is null ? Visibility.Visible : Visibility.Collapsed;
+
+        var query = TemplateSearch.Text;
+        var bots = TemplateRules.Filter(all, team: false, _templateCategory, query);
+        var teams = TemplateRules.Filter(all, team: true, _templateCategory, query);
+        BotTemplates.ItemsSource = bots.Select(c => new TemplateRow(c)).ToList();
+        TeamTemplates.ItemsSource = teams.Select(c => new TemplateRow(c)).ToList();
+        var have = _templatesProblem is null;
+        BotTemplatesEmpty.Text = !have ? "" : all.Any(c => c.IsBot) ? "No bot matches." : "No ready-made bots on the service yet.";
+        TeamTemplatesEmpty.Text = !have ? "" : all.Any(c => c.IsTeam) ? "No team matches." : "No team templates on the service yet.";
+        BotTemplatesEmpty.Visibility = have && bots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TeamTemplatesEmpty.Visibility = have && teams.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnTemplateTab(object sender, RoutedEventArgs e)
+    {
+        _templateTab = sender == TabImport ? TemplateTab.Import : sender == TabShare ? TemplateTab.Share : TemplateTab.Explore;
+        Note(TemplatesNote, "");
+        RenderTemplates();
+    }
+
+    private void OnTemplateCategory(object sender, RoutedEventArgs e)
+    {
+        _templateCategory = (string)((FrameworkElement)sender).Tag;
+        RenderTemplates();
+    }
+
+    private void OnTemplateSearch(object sender, TextChangedEventArgs e) => RenderTemplates();
+
+    // ----- Add / Load: read it in full, show what it will make, and only then make it -----
+
+    private async void OnTemplateAction(object sender, RoutedEventArgs e)
+    {
+        if (_client is null || ((FrameworkElement)sender).Tag is not TemplateRow row || _working) return;
+        Note(TemplatesNote, "");
+        _confirming = row.Card;                  // the card is enough to show; the full read adds the members
+        ShowConfirm(row.Card);
+        try { _confirming = row.Card.With(await _client.TemplateAsync(Token, row.Card.Id)); ShowConfirm(_confirming); }
+        catch (ApiException) { /* the card alone is still a fair confirm */ }
+    }
+
+    private void ShowConfirm(TemplateCard c)
+    {
+        ConfirmTitle.Text = c.IsTeam ? $"Load {c.Name}?" : $"Add {c.Name}?";
+        var lines = new List<string>();
+        if (c.IsTeam)
+        {
+            lines.Add($"This adds {(c.BotCount == 1 ? "1 bot" : c.BotCount + " bots")} and {(c.PlaybookCount == 1 ? "1 playbook" : c.PlaybookCount + " playbooks")} to your team.");
+            lines.AddRange(c.Members.Select(m => "• " + m.Name + (m.Blurb.Length > 0 ? " — " + m.Blurb : "")));
+            lines.AddRange(c.PlaybookList.Select(p => "Playbook: " + p.Title));
+        }
+        else lines.Add($"This adds one bot to your team: {c.Name}{(c.Blurb.Length > 0 ? ", " + c.Blurb : "")}.");
+        if (c.Connectors.Count > 0) lines.Add("Works with " + string.Join(", ", c.Connectors) + ".");
+        lines.AddRange(c.Notes);
+        ConfirmBody.Text = string.Join(Environment.NewLine, lines);
+        ConfirmGo.Content = c.IsTeam ? "Load team" : "Add bot";
+        ConfirmGo.IsEnabled = true;
+        TemplateConfirm.Visibility = Visibility.Visible;
+    }
+
+    private void OnCancelTemplate(object sender, RoutedEventArgs e)
+    {
+        _confirming = null;
+        TemplateConfirm.Visibility = Visibility.Collapsed;
+    }
+
+    private async void OnConfirmTemplate(object sender, RoutedEventArgs e)
+    {
+        if (_client is null || _crew is null || _confirming is not { } c || _working) return;
+        _working = true;
+        ConfirmGo.IsEnabled = false;
+        ConfirmGo.Content = "Adding…";
+        ClearError();
+        try
+        {
+            var done = await _client.LoadTemplateAsync(Token, c.Id);
+            _confirming = null;
+            TemplateConfirm.Visibility = Visibility.Collapsed;
+            await _crew.RefreshTeamAsync();       // the new bot(s) are in the sidebar before the owner looks
+            RenderSidebar();
+            var names = done.BotNames.Count > 0 ? done.BotNames : new List<string> { c.Name };
+            Note(TemplatesNote, c.IsTeam
+                ? $"{c.Name} is on your team: {string.Join(", ", names)}. They are in the sidebar now."
+                : $"{names[0]} is on your team — it is in the sidebar now; choose it to say hello.");
+        }
+        catch (ApiException ex)
+        {
+            ConfirmGo.IsEnabled = true;
+            ShowConfirm(c);
+            Note(TemplatesNote, ex.Message, bad: true);
+        }
+        finally { _working = false; }
+    }
+
+    // ----- Import -----
+
+    private void OnTemplateRepoKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OnImportRepo(sender, e);
+    }
+
+    private async void OnImportRepo(object sender, RoutedEventArgs e)
+    {
+        var repo = TemplateRepo.Text.Trim();
+        if (TemplateRules.RepoProblem(repo) is { } problem) { Note(TemplatesNote, problem, bad: true); return; }
+        Note(TemplatesNote, $"Reading {repo} on GitHub…");
+        if (await ImportAsync(repo, null)) TemplateRepo.Clear();
+    }
+
+    private async void OnImportFolder(object sender, RoutedEventArgs e)
+    {
+        var pick = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder of template files" };
+        if (pick.ShowDialog(this) != true) return;
+        List<TemplateFile> files;
+        try { files = ReadTemplateFolder(pick.FolderName); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Note(TemplatesNote, "Could not read that folder.", bad: true); return; }
+        if (files.Count == 0) { Note(TemplatesNote, "That folder has no .json or .yaml template files.", bad: true); return; }
+        Note(TemplatesNote, $"Sending {files.Count} file{(files.Count == 1 ? "" : "s")}…");
+        await ImportAsync(null, files);
+    }
+
+    /// <summary>The template files in a folder: top level and one level down, at most the limits.</summary>
+    private static List<TemplateFile> ReadTemplateFolder(string folder)
+    {
+        var found = new List<TemplateFile>();
+        var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1, IgnoreInaccessible = true };
+        foreach (var path in Directory.EnumerateFiles(folder, "*", options))
+        {
+            if (found.Count >= TemplateRules.MaxFiles) break;
+            var relative = Path.GetRelativePath(folder, path).Replace('\\', '/');
+            if (TemplateRules.Importable(new[] { relative }).Count == 0) continue;
+            if (new FileInfo(path).Length > TemplateRules.MaxFileBytes) continue;
+            found.Add(new TemplateFile(relative, File.ReadAllText(path)));
+        }
+        return found;
+    }
+
+    private async Task<bool> ImportAsync(string? repo, List<TemplateFile>? files)
+    {
+        if (_client is null || _working) return false;
+        _working = true;
+        ImportRepoGo.IsEnabled = false;
+        ImportFolderGo.IsEnabled = false;
+        try
+        {
+            var got = await _client.ImportTemplatesAsync(Token, repo, files);
+            await RefreshTemplatesAsync();
+            Note(TemplatesNote, got.Count == 0
+                ? "Nothing new there."
+                : $"Imported: {string.Join(", ", got.Select(g => g.Name.Length > 0 ? g.Name : g.Id))}. Find it under Explore.");
+            return true;
+        }
+        catch (ApiException ex) { Note(TemplatesNote, ex.Message, bad: true); return false; }
+        finally { _working = false; ImportRepoGo.IsEnabled = true; ImportFolderGo.IsEnabled = true; }
+    }
+
+    // ----- Share -----
+
+    private void RenderShare()
+    {
+        var bots = _crew?.Bots.Where(b => !b.IsChief).ToList() ?? new List<Bot>();
+        ShareList.ItemsSource = bots.Select(b => new ShareRow(b)).ToList();
+        ShareEmpty.Visibility = bots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ExportTeam.IsEnabled = bots.Count > 0;
+        ShareTeamLine.Text = $"{bots.Count} bot{(bots.Count == 1 ? "" : "s")} + the chief's playbooks";
+    }
+
+    private async void OnExportTeam(object sender, RoutedEventArgs e) => await ExportAsync("team", "team", "my-team");
+
+    private async void OnExportBot(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).Tag is ShareRow row) await ExportAsync(row.Bot.Id, "bot", row.Bot.Name);
+    }
+
+    /// <summary>Ask where to save first, then fetch: the file is only written where the owner chose.</summary>
+    private async Task ExportAsync(string id, string from, string name)
+    {
+        if (_client is null || _working) return;
+        var save = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save the template file", FileName = TemplateRules.FileName(name), Filter = "Template file (*.json)|*.json",
+        };
+        if (save.ShowDialog(this) != true) return;
+        _working = true;
+        try
+        {
+            var bytes = await _client.ExportTemplateAsync(Token, id, from);
+            await File.WriteAllBytesAsync(save.FileName, bytes);
+            Note(TemplatesNote, $"Saved {Path.GetFileName(save.FileName)}. Anyone can import it from the Import tab.");
+        }
+        catch (ApiException ex) { Note(TemplatesNote, ex.Message, bad: true); }
+        catch (IOException ex) { Note(TemplatesNote, "Could not write that file: " + ex.Message, bad: true); }
+        finally { _working = false; }
+    }
+}

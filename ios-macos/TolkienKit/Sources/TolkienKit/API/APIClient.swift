@@ -122,6 +122,44 @@ public final class APIClient: @unchecked Sendable {
         _ = try await call("DELETE", "/api/v1/bots/\(enc(bot))/skills/\(enc(name))", token: token)
     }
 
+
+    // MARK: templates (ready-made bots and team templates; shapes in docs/TEMPLATES-API-ASSUMED.md)
+
+    public func templates(token: String) async throws -> [TemplateCard] {
+        try await call("GET", "/api/v1/templates", token: token).list("templates").map(TemplateCard.init)
+    }
+    public func template(token: String, id: String) async throws -> TemplateCard {
+        TemplateCard(try await call("GET", "/api/v1/templates/\(enc(id))", token: token).obj("template") ?? .null)
+    }
+    /// Instantiate a bot or a whole team. The body is empty; nothing about the template travels from here.
+    public func loadTemplate(token: String, id: String) async throws -> TemplateLoaded {
+        TemplateLoaded(try await call("POST", "/api/v1/templates/\(enc(id))/load", token: token, body: body([:]), timeout: 60))
+    }
+    /// A GitHub repository ("owner/repo" or an address) or a folder's files — exactly one.
+    public func importTemplates(token: String, repo: String?, files: [TemplateFile]?) async throws -> [ImportedTemplate] {
+        precondition((repo == nil) != (files == nil), "Import takes a repository or a folder, not both.")
+        let payload: JSONValue = repo.map { body(["repo": .string($0.trimmingCharacters(in: .whitespaces))]) }
+            ?? body(["files": .array((files ?? []).map { body(["path": .string($0.path), "text": .string($0.text)]) })])
+        return try await call("POST", "/api/v1/templates/import", token: token, body: payload, timeout: 90).list("imported").map(ImportedTemplate.init)
+    }
+    /// The template file for `id`; `from` is "bot" or "team" when sharing something built here, "" for a template.
+    public func exportTemplate(token: String, id: String, from: String = "") async throws -> Data {
+        let q = from.isEmpty ? "" : "?from=\(enc(from))"
+        guard let url = URL(string: base + "/api/v1/templates/\(enc(id))/export" + q) else { throw APIError(http: 0, code: "bad_url", message: "Bad address.") }
+        var req = URLRequest(url: url, timeoutInterval: APIClient.defaultTimeout)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: req, delegate: redirectGuard) }
+        catch { throw APIError(http: 0, code: "unreachable", message: "Cannot reach TolkienAI. Is Tailscale on?") }
+        let http = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(http) else {
+            let json = (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
+            throw APIError(http: http, code: json.str("code", "http_\(http)"), message: json.str("error", "The server answered \(http)."))
+        }
+        guard data.count <= 2 * 1024 * 1024 else { throw APIError(http: 200, code: "too_large", message: "The template file is larger than expected.") }
+        return data
+    }
+
     // MARK: memory
 
     public func memory(token: String, bot: String) async throws -> MemoryDoc {

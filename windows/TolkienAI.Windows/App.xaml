@@ -310,6 +310,36 @@
             </Setter>
         </Style>
 
+
+        <!-- A tab: sage when it is the one showing (Templates). -->
+        <Style x:Key="TabPill" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{StaticResource TextDim}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="B" Background="{StaticResource Surface}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9" Padding="14,6">
+                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{StaticResource AccentDim}" />
+                                <Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                <Setter Property="Foreground" Value="{StaticResource Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Opacity" Value="0.88" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- A pill that stays pressed: private mode. Gold when on. -->
         <Style x:Key="Pill" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="{StaticResource TextDim}" />
