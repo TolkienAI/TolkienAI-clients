@@ -3,8 +3,8 @@ import Foundation
 // Templates: ready-made bots and team templates.
 //
 // LAYOUT SCAFFOLD — never compiled (no Swift toolchain on the Linux machine this was written on).
-// ASSUMPTION: the JSON shapes are the ones in docs/TEMPLATES-API-ASSUMED.md; the service's own contract section
-// did not exist when this was written. Readers are tolerant (missing → empty, unknown ignored), as in SettingsModels.
+// The JSON shapes are the ones in docs/TEMPLATES-API-ASSUMED.md, confirmed against the service's contract §10.11
+// (2026-11-17). Readers are tolerant (missing → empty, unknown ignored), as in SettingsModels.
 
 /// One template as the Explore list and the confirm step show it.
 public struct TemplateCard: Identifiable, Equatable, Sendable {

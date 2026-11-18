@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace TolkienAI.Client;
 
 // Templates: ready-made bots and team templates. The shapes are the ones docs/TEMPLATES-API-ASSUMED.md writes
-// down (the service's own contract section did not exist when this was written); readers are tolerant of the rest.
+// down, confirmed against the service (service docs/API-CONTRACT.md §10.11, merged 2026-11-17); readers are tolerant of the rest.
 
 /// <summary>One template, as the Explore list and the confirm step show it.</summary>
 public sealed class TemplateCard

@@ -1,4 +1,13 @@
-# Templates API — the shapes the clients assume
+# Templates API — the shapes the clients read
+
+> **Confirmed 2026-11-17 (merges run).** The service's templates slice is merged; its own contract is
+> service-repo `docs/API-CONTRACT.md` §10.11. Every shape below matches it, and the `?from=bot` / `?from=team`
+> export convention is implemented as written. Checked by calling all five endpoints on the merged service code
+> (scratch rig, throwaway home): list, detail, load of a bot and a team (409 on a repeat), both `?from=`
+> exports, and an import of those exported files (a `.yaml` file is skipped, not failed). The service adds fields
+> the clients ignore: `warnings`, `playbooks` (created skill names) and `template` on load; `skipped` and `repo`
+> on import; `tools`, `model`, `skills`, `routines` per member on the detail. A repo import returns `400` with
+> `skipped` when nothing could be imported. The service accepts JSON only: `.yaml`/`.yml` files are skipped.
 
 The service half (`/home/errin/templates-spec.md`) names five endpoints but not their JSON. Until the
 service's own contract section lands, both clients (Android `TemplatesApi.kt`, Windows `ApiClient.Templates.cs`)
@@ -36,5 +45,5 @@ Answer: `{"ok":true,"imported":[{"id","kind","name"}]}`.
 ## GET /api/v1/templates/{id}/export
 The template file itself (bytes, JSON). `id` is a template id. To share something *built here*, the clients ask
 `GET /api/v1/templates/{bot id}/export?from=bot` (a bot you made) or
-`GET /api/v1/templates/team/export?from=team` (the whole current team). **This `?from=` convention is the
-client's assumption — confirm with the service half.**
+`GET /api/v1/templates/team/export?from=team` (the whole current team). The service implements this `?from=`
+convention (confirmed).

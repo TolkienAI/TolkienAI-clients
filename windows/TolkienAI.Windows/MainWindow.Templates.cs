@@ -9,7 +9,7 @@ namespace TolkienAI.Windows;
 // The Templates page: ready-made bots and team templates. Explore, Import (a folder or GitHub), Share.
 // Everything it shows comes from the service (GET /api/v1/templates …); against a service that has no templates
 // yet it says so, and shows nothing rather than something made up. The wire shapes are
-// docs/TEMPLATES-API-ASSUMED.md — nothing here has been run against a live service yet.
+// docs/TEMPLATES-API-ASSUMED.md, confirmed against the service's §10.11 (2026-11-17). This WPF page itself is not built yet.
 public partial class MainWindow
 {
     private enum TemplateTab { Explore, Import, Share }

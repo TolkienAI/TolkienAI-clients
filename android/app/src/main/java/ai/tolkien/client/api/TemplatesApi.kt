@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Templates: ready-made bots and team templates. The shapes are the ones docs/TEMPLATES-API-ASSUMED.md
- * writes down (the service's own contract section does not exist yet); readers tolerate anything else.
+ * writes down, confirmed against the service's contract §10.11 (2026-11-17); readers tolerate anything else.
  */
 
 /** One template as the Explore list and the confirm step show it. */
