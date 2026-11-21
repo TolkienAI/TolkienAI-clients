@@ -194,18 +194,27 @@ public partial class MainWindow
 
     private static readonly string[] Shapes = { "mascot", "circle", "rounded", "square" };
 
+    // What the owner may change is what the service says it may (each section's `editable`); an older service
+    // that does not say keeps the old rule: a bot's everything, the chief's nothing but look, group and soul.
+    private static bool CanEditNameBlurb(BotDetail d) => d.Identity is { } i ? i.Editable.Contains("name") : !d.Bot.IsChief;
+    private static bool CanEditModel(BotDetail d) => d.Model?.Editable ?? !d.Bot.IsChief;
+    private static bool CanEditPermissions(BotDetail d) => d.Permissions?.Editable ?? !d.Bot.IsChief;
+
     private void FillIdentity(BotDetail detail)
     {
         var bot = detail.Bot;
-        var chief = bot.IsChief;
+        var nameEditable = CanEditNameBlurb(detail);
         _panelColor = bot.Avatar.Color;
         _look = detail.Identity?.Avatar.ToLook() ?? bot.Look.Copy();
         PanelName.Text = bot.Name;
         PanelRole.Text = bot.Role;
         PanelGlyph.Text = bot.Avatar.Glyph;
         PanelGroup.Text = bot.Group;
-        PanelNameRole.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
-        PanelChiefIdentity.Visibility = chief ? Visibility.Visible : Visibility.Collapsed;
+        PanelNameRole.Visibility = nameEditable ? Visibility.Visible : Visibility.Collapsed;
+        PanelChiefIdentity.Visibility = nameEditable ? Visibility.Collapsed : Visibility.Visible;
+        PanelNameHint.Text = bot.IsChief
+            ? "The chief answers to this name, here and on every door. Its blurb is shown in the team list and on the map."
+            : "Shown in the team list and on the map, and the chief matches tasks against it when you let it pick the bot. Standing instructions belong in Soul.";
         PanelGroups.ItemsSource = Departments.GroupNames(_crew!.Bots);
         var hasImage = detail.Identity?.Avatar.Image is not null;
         StyleMascot.IsEnabled = detail.HasSettings;
@@ -279,13 +288,14 @@ public partial class MainWindow
 
     private BotFields IdentityChanges(Bot bot)
     {
+        var nameEditable = PanelDetail is { } d ? CanEditNameBlurb(d) : !bot.IsChief;
         var name = PanelName.Text.Trim();
         var role = PanelRole.Text.Trim();
         var glyph = PanelGlyph.Text.Trim();
         var group = PanelGroup.Text.Trim();
         return new BotFields(
-            Name: !bot.IsChief && name.Length > 0 && name != bot.Name ? name : null,
-            Role: !bot.IsChief && role != bot.Role ? role : null,
+            Name: nameEditable && name.Length > 0 && name != bot.Name ? name : null,
+            Role: nameEditable && role != bot.Role ? role : null,
             AvatarGlyph: glyph.Length > 0 && glyph != bot.Avatar.Glyph ? glyph : null,
             AvatarColor: !string.Equals(_panelColor, bot.Avatar.Color, StringComparison.OrdinalIgnoreCase) ? _panelColor : null,
             Group: group != bot.Group ? group : null);
@@ -983,9 +993,11 @@ public partial class MainWindow
     {
         var bot = detail.Bot;
         var chief = bot.IsChief;
+        var editable = CanEditModel(detail);
+        var stored = !chief || editable;        // the brain is this bot's own pick (none = the default), not only what the service runs
         var status = _lastStatus;
         var choices = new List<Choice>();
-        if (!chief)
+        if (stored)
             choices.Add(new Choice
             {
                 Name = "", On = bot.Brain is null,
@@ -997,11 +1009,11 @@ public partial class MainWindow
             foreach (var c in model.Choices)
                 choices.Add(new Choice
                 {
-                    Name = c.Name, On = !chief && bot.Brain == c.Name || chief && c.Name == bot.BrainEffective,
+                    Name = c.Name, On = stored ? bot.Brain == c.Name : c.Name == bot.BrainEffective,
                     Title = c.Label.Length > 0 && c.Label != c.Name ? $"{c.Name} — {c.Label}" : c.Name,
                     Detail = string.Join(" · ", new[] { c.Model, c.Kind == "standard" ? "" : c.Kind, c.Available ? "ready" : "" }.Where(x => x.Length > 0)),
                     Warn = c.Available ? "" : (c.Configured ? "Not ready: " : "Unavailable: ") + c.Missing,
-                    Enabled = !chief && (c.Available || bot.Brain == c.Name),
+                    Enabled = editable && (c.Available || bot.Brain == c.Name),
                 });
         }
         else
@@ -1009,16 +1021,17 @@ public partial class MainWindow
             foreach (var (name, b) in status?.Brains ?? new Dictionary<string, BrainStatus>())
                 choices.Add(new Choice
                 {
-                    Name = name, Title = name, On = !chief && bot.Brain == name, Enabled = !chief,
+                    Name = name, Title = name, On = stored && bot.Brain == name, Enabled = editable,
                     Detail = string.Join(" · ", new[] { b.Label, b.Model, b.Kind == "standard" ? "" : b.Kind }.Where(x => !string.IsNullOrEmpty(x))),
                     Warn = b.State == "ready" ? "" : $"Not ready: {b.OwnerAction ?? b.Detail ?? b.State}",
                 });
         }
         PanelBrains.ItemsSource = choices;
         PanelModelNote.Text = chief
-            ? (detail.Model?.Note is { Length: > 0 } note ? note : "The chief runs on the default brain set in the service's settings.") + " The chat's own brain picker (in its header) can pick another for your messages."
+            ? (detail.Model?.Note is { Length: > 0 } note ? note : "The chief runs on the default brain set in the service's settings.")
+              + (editable ? " The chat's own brain picker (in its header) still picks another brain for your messages on this PC." : " The chat's own brain picker (in its header) can pick another for your messages.")
             : "Which brain this bot's tasks run on. A brain that cannot answer now is shown with what it needs.";
-        PanelModelSave.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
+        PanelModelSave.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private string PickedBrain => (PanelBrains.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On)?.Name ?? "";
@@ -1027,7 +1040,7 @@ public partial class MainWindow
     {
         if (PanelBot is not { } bot || SaveModel is null || PanelBrains.ItemsSource is null) return;
         var picked = PickedBrain;
-        SaveModel.IsEnabled = !bot.IsChief && picked != (bot.Brain ?? "") && !_working;
+        SaveModel.IsEnabled = PanelDetail is { } md && CanEditModel(md) && picked != (bot.Brain ?? "") && !_working;
         var abliterated = picked.Length > 0 && (PanelDetail?.Model?.Choices.FirstOrDefault(c => c.Name == picked)?.Kind == "abliterated"
                                                 || _lastStatus?.Brains.TryGetValue(picked, out var b) == true && b.Kind == "abliterated");
         PanelBrainWarning.Text = abliterated
@@ -1056,16 +1069,18 @@ public partial class MainWindow
         var bot = detail.Bot;
         var chief = bot.IsChief;
         var perms = detail.Permissions;
-        var editable = !chief;
+        var editable = CanEditPermissions(detail);
         IEnumerable<ToolInfo> tools = perms?.Available is { Count: > 0 } offered ? offered
             : (_lastStatus?.Tools.Select(ToolName).Where(n => n.Length > 0) ?? bot.Tools).Select(n => new ToolInfo { Name = n });
         var ask = perms?.AskFirst ?? new List<string>();
         PanelTools.ItemsSource = tools.Select(t => new PermRow
         {
             Name = t.Name, Description = t.Description, Policy = t.Policy, Editable = editable,
-            On = chief || bot.Tools.Contains(t.Name), AskFirst = ask.Contains(t.Name),
+            On = chief && !editable || bot.Tools.Contains(t.Name), AskFirst = ask.Contains(t.Name),
         }).ToList();
-        ToolsLine.Text = chief
+        ToolsLine.Text = chief && editable
+            ? "The tools the chief may use, in the chat, on Telegram and in tasks it works itself. Switch one off and the chief is not offered it. \"Ask me before every use\" puts each use in front of you as an approval. The command policy, the allowlist and the file jail still apply on top."
+            : chief
             ? "The chief has every tool; each bot's tools are cut from these. What runs without asking is the command policy's call, and anything else asks you in the chat."
             : "Switch on the tools this bot may use (none is chat-only, the default). \"Ask me before every use\" puts each use in front of you as an approval, on top of the command policy.";
         var policy = perms?.Policy ?? _lastStatus?.Policy;
@@ -1082,7 +1097,7 @@ public partial class MainWindow
         var on = PermRows.Where(r => r.On).Select(r => r.Name).ToHashSet();
         var ask = PermRows.Where(r => r.On && r.AskFirst).Select(r => r.Name).ToHashSet();
         var askBefore = (PanelDetail?.Permissions?.AskFirst ?? new List<string>()).ToHashSet();
-        SavePermissions.IsEnabled = !bot.IsChief && !_working && (!on.SetEquals(bot.Tools) || !ask.SetEquals(askBefore));
+        SavePermissions.IsEnabled = PanelDetail is { } pd && CanEditPermissions(pd) && !_working && (!on.SetEquals(bot.Tools) || !ask.SetEquals(askBefore));
     }
 
     private void OnToolTicked(object sender, RoutedEventArgs e)

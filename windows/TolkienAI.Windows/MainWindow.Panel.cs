@@ -104,7 +104,7 @@ public partial class MainWindow
         var facts = new List<Fact>
         {
             new("Status", Transcript.StatusWord(bot.Status)),
-            new("Blurb", chief ? "talks with you, hands out the work, reports back" : bot.Role.Length == 0 ? "—" : bot.Role),
+            new("Blurb", chief && (bot.Role.Length == 0 || bot.Role == "the chief") ? "talks with you, hands out the work, reports back" : bot.Role.Length == 0 ? "—" : bot.Role),
             new("Group", bot.Group.Length > 0 ? bot.Group : chief ? Departments.Headquarters : "none yet"),
             new("Brain", (string.IsNullOrEmpty(bot.BrainEffective) ? "—" : bot.BrainEffective!) + (bot.Brain is null ? " (the chief's default)" : "")),
             new("Tools", bot.Tools.Count == 0 ? "chat-only" : $"{bot.Tools.Count} allowed"),
@@ -165,13 +165,7 @@ public partial class MainWindow
             switch (item)
             {
                 case ChatMessage m:
-                    md.AppendLine($"**{(m.IsMine ? "You" : m.HasTag ? $"TolkienAI ({m.Tag})" : who)}**{(m.HasTime ? " · " + m.Time : "")}").AppendLine();
-                    md.AppendLine(m.Text).AppendLine();
-                    if (m.HasMeta)
-                    {
-                        foreach (var line in m.Meta.Split('\n')) md.AppendLine("> " + line.TrimEnd('\r'));
-                        md.AppendLine();
-                    }
+                    md.Append(Exports.MessageMarkdown(WhoSaid(m), m.Time, m.Text, m.Meta));
                     break;
                 case ApprovalCard c:
                     md.AppendLine($"> **{c.Heading}**");

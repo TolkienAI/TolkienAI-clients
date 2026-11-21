@@ -25,6 +25,8 @@ namespace TolkienAI.Windows.SelfTest;
 public static class UiTest
 {
     private static int _failures, _passed;
+    /// <summary>Set TOLKIENAI_UI_NO_SANDBOX=1 when the rig runs on a host without the service's Linux command sandbox (a Windows PC).</summary>
+    private static readonly bool NoSandbox = Environment.GetEnvironmentVariable("TOLKIENAI_UI_NO_SANDBOX") == "1";
     private static MainWindow _window = null!;
     private static FrameworkElement _root = null!;
     private static string _out = "";
@@ -123,6 +125,20 @@ public static class UiTest
     private static List<string> Texts(DependencyObject from) =>
         Tree(from).Where(Showing).Select(d => d switch { TextBlock t => t.Text, TextBox b => b.Text, _ => "" }).Where(s => s.Length > 0).ToList();
 
+    /// <summary>Text from the logical tree: a pop-up's buttons have no visual children until the pop-up has been opened.</summary>
+    private static List<string> LogicalTexts(DependencyObject from)
+    {
+        var found = new List<string>();
+        void Walk(object node)
+        {
+            if (node is TextBlock t && t.Text.Length > 0) found.Add(t.Text);
+            if (node is DependencyObject d)
+                foreach (var child in LogicalTreeHelper.GetChildren(d)) Walk(child);
+        }
+        Walk(from);
+        return found;
+    }
+
     private static bool OnScreen(string text) => Texts(_root).Any(t => t.Contains(text, StringComparison.Ordinal));
 
     private static async Task ClickAsync(ButtonBase button)
@@ -168,6 +184,19 @@ public static class UiTest
         throw new TimeoutException("did not happen in time: " + what);
     }
 
+    /// <summary>Waits until something on the service is true (asked without blocking the UI thread).</summary>
+    private static async Task UntilServiceAsync(string what, Func<Task<bool>> check, int timeoutMs = 30_000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await check()) return;
+            await Task.Delay(250);
+            await SettleAsync();
+        }
+        throw new TimeoutException("did not happen in time: " + what);
+    }
+
     /// <summary>The poll timer is off in the test; this is its tick.</summary>
     private static async Task PollAsync()
     {
@@ -200,6 +229,7 @@ public static class UiTest
     {
         var app = new App();
         app.InitializeComponent();          // the palette and styles; StartupUri is not used (no window is shown)
+        Dispatcher.CurrentDispatcher.UnhandledException += (_, e) => { Say("      UNHANDLED in a handler: " + e.Exception); e.Handled = true; };
         _window = new MainWindow();
         _root = (FrameworkElement)_window.Content;
 
@@ -248,6 +278,7 @@ public static class UiTest
             await UntilAsync("the chief's words show", () => El<Border>("NoticeBar").Visibility == Visibility.Visible);
             Check("the chief's hand-over line is shown in that chat", El<TextBlock>("NoticeText").Text.StartsWith("Handing this to Wren (drafts blog posts). Task t-"));
             await UntilAsync("Wren answers", () => OnScreen("Wren here. You said: draft a post about owls"), poll: true);
+            await UntilAsync("Wren's answer is in the chat itself", () => Texts(El<ItemsControl>("ChatList")).Contains("Wren here. You said: draft a post about owls"), poll: true);
             var bubbles = Texts(El<ItemsControl>("ChatList"));
             Say("      chat: " + string.Join("  |  ", bubbles.Take(6)));
             Check("the chat shows the owner's bubble, then Wren's answer", bubbles.IndexOf("draft a post about owls") >= 0
@@ -333,16 +364,18 @@ public static class UiTest
             await ShotAsync("10-to-review");
             await ClickContentAsync("Approve — run it once", last: true);        // the button in the To review overlay
             var ran = false;   // asked without blocking the UI thread
-            for (var i = 0; i < 100 && !ran; i++) { ran = (await WorkspaceAsync()).Contains("from-windows.txt"); if (!ran) await Task.Delay(200); }
-            Check("it ran on the service — once", ran);
+            for (var i = 0; i < 100 && !ran && !NoSandbox; i++) { ran = (await WorkspaceAsync()).Contains("from-windows.txt"); if (!ran) await Task.Delay(200); }
+            if (NoSandbox) Say("SKIP  it ran on the service — once (this host cannot run the service's Linux command sandbox)");
+            else Check("it ran on the service — once", ran);
             await UntilAsync("To review is back to 0", () => El<TextBlock>("ReviewCountText").Text == "0", poll: true);
             var decided = (await ControlAsync("/state")).GetProperty("approvals").EnumerateArray().Last();
             Say($"      click Approve → the service recorded: {decided.GetProperty("status").GetString()} by {decided.GetProperty("decided_by").GetString()}");
             Check("the click approved it, as this device", decided.GetProperty("decided_by").GetString() == "node:" + paired.NodeId);
             Check("the overlay now says nothing is waiting", OnScreen("Nothing is waiting for you."));
             await ClickAsync("Close review");
-            await UntilAsync("the inline card says how it ended", () => Texts(chat).Any(t => t.StartsWith("Approved — done")), poll: true);
-            Check("the inline card stays in the chat and says how it ended", Texts(chat).Any(t => t.StartsWith("Approved — done · by node:")));
+            var endedWith = NoSandbox ? "Approved — " : "Approved — done";
+            await UntilAsync("the inline card says how it ended", () => Texts(chat).Any(t => t.StartsWith(endedWith)), poll: true);
+            Check("the inline card stays in the chat and says how it ended", Texts(chat).Any(t => t.StartsWith(endedWith) && t.Contains(" · by node:")));
             Check("nothing is pinned any more", Texts(El<ItemsControl>("PinnedList")).Count == 0);
 
             await TypeAsync("Draft", "and another. run: touch denied-from-windows.txt");
@@ -378,7 +411,7 @@ public static class UiTest
             // the bot detail panel: read, then a real edit (PATCH)
             await ClickAsync("map bot Wren");
             await UntilAsync("Wren's page", () => El<TextBlock>("ThreadsTitle").Text == "Wren" && El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
-            await ClickAsync("Bot panel (threads)");
+            await ClickAsync("Settings (threads)");
             await UntilAsync("the panel opens", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
             var sections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
             Check("the panel has every settings section", sections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Skills section",
@@ -487,15 +520,19 @@ public static class UiTest
 
             // Library: the workspace, and a file opened read-only
             El<ToggleButton>("SecVoice").IsChecked = false;
-            El<ToggleButton>("SecLibrary").IsChecked = true;
-            await SettleAsync();
-            await UntilAsync("the library lists the workspace", () => Named<Button>("open ", startsWith: true).Count > 0);
-            await ShotAsync("18e-panel-library");
-            await ClickAsync("open ", startsWith: true);
-            await UntilAsync("the file opens in the viewer", () => El<Grid>("ViewerOverlay").Visibility == Visibility.Visible);
-            await ShotAsync("18f-viewer");
-            await ClickAsync("Close viewer");
-            El<ToggleButton>("SecLibrary").IsChecked = false;
+            if (NoSandbox) Say("SKIP  the library and its viewer (the service's file jail needs POSIX dir_fd; this host is Windows)");
+            else
+            {
+                El<ToggleButton>("SecLibrary").IsChecked = true;
+                await SettleAsync();
+                await UntilAsync("the library lists the workspace", () => Named<Button>("open ", startsWith: true).Count > 0);
+                await ShotAsync("18e-panel-library");
+                await ClickAsync("open ", startsWith: true);
+                await UntilAsync("the file opens in the viewer", () => El<Grid>("ViewerOverlay").Visibility == Visibility.Visible);
+                await ShotAsync("18f-viewer");
+                await ClickAsync("Close viewer");
+                El<ToggleButton>("SecLibrary").IsChecked = false;
+            }
 
             foreach (var s in new[] { "Commands", "Skills", "History", "Usage" }) El<ToggleButton>("Sec" + s).IsChecked = s != "Commands";
             await SettleAsync();
@@ -550,9 +587,161 @@ public static class UiTest
             await UntilAsync("an empty chat", () => El<ItemsControl>("ChatList").Items.Count == 0);
             Check("the old conversation is still on the service", (await api.HistoryAsync(paired.Token, "windows-" + paired.NodeId, 200)).Count > 0);
 
+            // ===== Desktop fix: the panel can be found, the rows have right-click menus, the chief can be edited =====
+            Say();
+            Say("=== 5. Settings can be found: labelled control, a gear on every row, a line in the ... menu ===");
+            var panelBox = El<Border>("DetailPanel");
+            Check("the settings panel is not forced open", panelBox.Visibility != Visibility.Visible);
+            var headerSettings = Named<Button>("Settings");
+            Check("the chat header has a Settings control with the word on it", headerSettings.Count == 1 && Texts(headerSettings[0]).Contains("Settings"));
+            var gears = Named<Button>("Settings for ", startsWith: true).Select(AutomationProperties.GetName).OrderBy(n => n).ToList();
+            Check("every bot row in the sidebar has its own gear (the chief's too)", gears.SequenceEqual(new[] { "Settings for Ada", "Settings for Quill", "Settings for TolkienAI", "Settings for Wren" }), string.Join(", ", gears));
+            Check("…and the gear is not hidden behind hover: it shows with the row", Named<Button>("Settings for Quill").Count == 1);
+            await ClickAsync("Settings for Quill");
+            await UntilAsync("Quill's panel opens", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Quill");
+            Check("a row's gear opens that bot's panel, with its page behind it", El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
+            await ShotAsync("20-gear-opens-quills-panel");
+            await ClickAsync("Close panel");
+            await ClickAsync("Settings for TolkienAI");
+            await UntilAsync("the chief's panel opens", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "TolkienAI");
+            Check("the chief's gear opens the chief's panel on its chat", El<DockPanel>("ChatView").Visibility == Visibility.Visible);
+            await ClickAsync("Close panel");
+            var more = El<Button>("MenuSettings");
+            var moreRows = LogicalTexts(El<Button>("MenuFind").Parent);
+            Check("the ... menu holds Bot settings beside Find, Start fresh, Copy, Download, Usage and Activity",
+                LogicalTexts(more).Contains("Bot settings") && new[] { "Find in conversation", "Start fresh", "Copy as Markdown", "Download as .md", "Usage", "Activity" }.All(t => moreRows.Contains(t)),
+                string.Join(" | ", moreRows));
+            await ClickAsync(more);
+            await UntilAsync("the panel opens from the menu", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "TolkienAI");
+            await ShotAsync("21-bot-settings-from-the-menu");
+            await ClickAsync("Close panel");
+
+            Say();
+            Say("=== 6. Right-click menus: every item is real ===");
+            static List<string> Headers(FrameworkElement el) => el.ContextMenu is { } m ? m.Items.OfType<MenuItem>().Select(i => i.Header as string ?? "").ToList() : new List<string>();
+            static async Task ClickItemAsync(FrameworkElement target, string header)
+            {
+                var menu = target.ContextMenu ?? throw new InvalidOperationException("no menu on " + AutomationProperties.GetName(target));
+                menu.PlacementTarget = target;                  // WPF sets this when the menu opens
+                var item = menu.Items.OfType<MenuItem>().First(i => i.Header as string == header);
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+                await SettleAsync();
+            }
+            Button Row(string name) => Named<Button>("bot " + name)[0];    // rows are regenerated whenever the list re-renders
+            var wrenRow = Row("Wren");
+            var chiefRow = Row("TolkienAI");
+            Check("a bot's row: Open settings panel, New thread (and no Remove: the service cannot remove a bot)",
+                Headers(wrenRow).SequenceEqual(new[] { "Open settings panel", "New thread" }), string.Join(", ", Headers(wrenRow)));
+            Check("the chief's row: Open settings panel, New conversation", Headers(chiefRow).SequenceEqual(new[] { "Open settings panel", "New conversation" }), string.Join(", ", Headers(chiefRow)));
+            await ClickItemAsync(Row("Wren"), "Open settings panel");
+            await UntilAsync("Wren's panel opens from the menu", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
+            await ClickAsync("Close panel");
+            await ClickItemAsync(Row("Wren"), "New thread");
+            await UntilAsync("the empty chat", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && OnScreen("A new thread with Wren"));
+            Check("New thread on a bot's row opens an empty chat with it", true);
+            await ClickAsync("bot Wren");
+            await UntilAsync("Wren's threads", () => El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
+            var threadBtn = Named<Button>("thread draft a post about owls")[0];
+            Check("a thread row: Open, Copy as Markdown (and no Delete: the service cannot delete a thread)",
+                Headers(threadBtn).SequenceEqual(new[] { "Open", "Copy as Markdown" }), string.Join(", ", Headers(threadBtn)));
+            var clipboardWorks = true;
+            try { Clipboard.SetText("probe"); } catch (System.Runtime.InteropServices.ExternalException) { clipboardWorks = false; }
+            await ClickItemAsync(threadBtn, "Copy as Markdown");
+            await UntilAsync("the thread is copied", () => El<TextBlock>("ToastText").Text.Length > 0);
+            if (clipboardWorks)
+            {
+                var copied = Clipboard.GetText();
+                Check("Copy as Markdown puts the whole thread on the clipboard", copied.Contains("# TolkienAI — Wren: draft a post about owls") && copied.Contains("**You**") && copied.Contains("Wren here. You said: draft a post about owls"), copied.Length > 200 ? copied[..200] : copied);
+            }
+            else Say("SKIP  the clipboard contents (no clipboard on this session); the toast said: " + El<TextBlock>("ToastText").Text);
+            Check("…and says so", El<TextBlock>("ToastText").Text == "Thread copied as Markdown.");
+            await ClickItemAsync(threadBtn, "Open");
+            await UntilAsync("the thread opens", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && OnScreen("Wren here. You said: draft a post about owls"));
+            Check("Open on a thread row opens that chat", true);
+            var bubble = Tree(El<ItemsControl>("ChatList")).OfType<Border>().First(b => b.ContextMenu is not null && b.DataContext is ChatMessage { IsMine: false });
+            var theirs = (ChatMessage)bubble.DataContext;
+            Check("a chat message: Copy, Copy as Markdown", Headers(bubble).SequenceEqual(new[] { "Copy", "Copy as Markdown" }), string.Join(", ", Headers(bubble)));
+            await ClickItemAsync(bubble, "Copy");
+            Check("Copy says it copied", El<TextBlock>("ToastText").Text == "Copied.");
+            if (clipboardWorks) Check("Copy puts the message's own text on the clipboard", Clipboard.GetText() == theirs.Text, Clipboard.GetText());
+            await ClickItemAsync(bubble, "Copy as Markdown");
+            Check("Copy as Markdown says so", El<TextBlock>("ToastText").Text == "Copied as Markdown.");
+            if (clipboardWorks) Check("…and puts who said it, when, and what", Clipboard.GetText().StartsWith("**Wren**") && Clipboard.GetText().Contains(theirs.Text), Clipboard.GetText());
+            await ShotAsync("22-message-menu-done");
+            await UntilAsync("the toast goes away by itself", () => El<Border>("Toast").Visibility != Visibility.Visible, timeoutMs: 8000);
+            Check("a toast ('Copied.') goes away on its own", true);
+            await ClickItemAsync(Row("TolkienAI"), "New conversation");
+            await UntilAsync("the new-conversation question", () => El<Grid>("DialogOverlay").Visibility == Visibility.Visible);
+            Check("New conversation on the chief's row asks first, then starts one",
+                OnScreen("Start a new conversation with the chief?"));
+            await ClickAsync(El<Button>("DialogYes"));
+            await UntilAsync("an empty chief chat", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && El<ItemsControl>("ChatList").Items.Count == 0);
+
+            Say();
+            Say("=== 7. The chief can be edited by its owner: name, blurb, brain, permissions ===");
+            await ClickAsync("Settings for TolkienAI");
+            await UntilAsync("the chief's panel", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "TolkienAI");
+            foreach (var sec in new[] { "Overview", "Identity", "Soul", "Skills", "Memory", "Library", "Routines", "Access", "Model", "Permissions", "Voice", "History", "Usage", "Commands" })
+                El<ToggleButton>("Sec" + sec).IsChecked = sec == "Identity";
+            await SettleAsync();
+            Check("the chief's Name and Blurb are fields now, not a locked note", El<StackPanel>("PanelNameRole").Visibility == Visibility.Visible && El<TextBlock>("PanelChiefIdentity").Visibility != Visibility.Visible);
+            await TypeAsync("PanelName", "Boss");
+            await TypeAsync("PanelRole", "runs the crew");
+            await ClickAsync(El<Button>("SaveIdentity"));
+            await UntilServiceAsync("the new name is on the service", async () => (await api.BotAsync(paired.Token, "chief")).Bot.Name == "Boss");
+            var boss = (await api.BotAsync(paired.Token, "chief")).Bot;
+            Check("the chief's name and blurb reached the service", boss.Name == "Boss" && boss.Role == "runs the crew");
+            await UntilAsync("the sidebar and the chat title follow", () => Named<Button>("bot Boss").Count == 1 && El<TextBlock>("ChatTitle").Text == "Boss");
+            Check("…the sidebar row, the chat title and the panel all say Boss", Named<Button>("bot Boss").Count == 1 && El<TextBlock>("ChatTitle").Text == "Boss" && El<TextBlock>("PanelTitle").Text == "Boss");
+            Check("…and its gear and menu follow the name", Named<Button>("Settings for Boss").Count == 1);
+            await ShotAsync("23-chief-renamed");
+
+            El<ToggleButton>("SecIdentity").IsChecked = false;
+            El<ToggleButton>("SecModel").IsChecked = true;
+            await SettleAsync();
+            Check("the chief's Model offers 'the chief's default' and every brain, editable",
+                Named<RadioButton>("The chief's default", startsWith: true).Count == 1 && Named<RadioButton>("gemini", startsWith: true).Count == 1 && Named<RadioButton>("gemini", startsWith: true)[0].IsEnabled);
+            var gem = Named<RadioButton>("gemini", startsWith: true)[0];
+            gem.IsChecked = true;
+            gem.RaiseEvent(new RoutedEventArgs(ToggleButton.CheckedEvent, gem));
+            await SettleAsync();
+            Check("…and picking one enables Save", El<Button>("SaveModel").IsEnabled);
+            await ClickAsync(El<Button>("SaveModel"));
+            await UntilServiceAsync("the brain is on the service", async () => (await api.BotAsync(paired.Token, "chief")).Bot.Brain == "gemini");
+            Check("the chief's own brain choice reached the service", (await api.BotAsync(paired.Token, "chief")).Bot.Brain == "gemini");
+            var radium = Named<RadioButton>("radium", startsWith: true).FirstOrDefault();
+            Check("a brain that cannot answer stays unavailable for the chief too", radium is not null && !radium.IsEnabled);
+
+            await UntilAsync("the model save has landed and the panel has refilled", () => !El<Button>("SaveModel").IsEnabled && El<TextBlock>("SavedModel").Visibility == Visibility.Visible);
+            await Task.Delay(800); await SettleAsync();
+            El<ToggleButton>("SecModel").IsChecked = false;
+            El<ToggleButton>("SecPermissions").IsChecked = true;
+            await SettleAsync();
+            Check("the chief's Permissions list every tool, all on, editable", Named<CheckBox>("run_command").Count == 1 && Named<CheckBox>("run_command")[0].IsChecked == true && Named<CheckBox>("run_command")[0].IsEnabled);
+            foreach (var toolName in new[] { "run_command", "web_fetch" })
+            {
+                var box = Named<CheckBox>(toolName)[0];
+                box.IsChecked = false;
+                box.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, box));
+            }
+            await SettleAsync();
+            Check("…switching tools off enables Save", El<Button>("SavePermissions").IsEnabled);
+            await ClickAsync(El<Button>("SavePermissions"));
+            await UntilServiceAsync("the chief's tools are narrowed on the service", async () => (await api.BotAsync(paired.Token, "chief")).Bot.Tools.Count == 3);
+            var narrowed = (await api.BotAsync(paired.Token, "chief")).Bot.Tools;
+            Check("the chief's permissions reached the service", narrowed.OrderBy(t => t).SequenceEqual(new[] { "list_files", "read_file", "write_file" }), string.Join(", ", narrowed));
+            await ShotAsync("24-chief-permissions");
+
+            // put everything back: the chief as shipped
+            await api.SaveSettingsAsync(paired.Token, "chief", new SettingsChange { Tools = new List<string> { "list_files", "read_file", "write_file", "run_command", "web_fetch" } });
+            await api.EditBotAsync(paired.Token, "chief", new BotFields(Name: "TolkienAI", Role: "", Brain: ""));
+            var shipped = (await api.BotAsync(paired.Token, "chief")).Bot;
+            Check("and it all goes back: name, blurb, brain and tools as shipped", shipped.Name == "TolkienAI" && shipped.Brain is null && shipped.Tools.Count == 5, $"{shipped.Name} / {shipped.Brain} / {shipped.Tools.Count}");
+            await ClickAsync("Close panel");
+
             // Pairing and Status stay as they were
             El<RadioButton>("NavStatus").IsChecked = true;
-            await UntilAsync("status loads", () => OnScreen("TOKEN COUNTERS") && Texts(El<ItemsControl>("ServiceFacts")).Contains("0.5.0"));
+            await UntilAsync("status loads", () => OnScreen("TOKEN COUNTERS") && Texts(El<ItemsControl>("ServiceFacts")).Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d+\.\d+\.\d+$")));
             Check("the Status screen still works", Texts(El<ItemsControl>("BrainList")).Contains("gemini"));
             await ShotAsync("17-status");
         }
