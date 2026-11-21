@@ -76,23 +76,32 @@ fun ReviewSheet(vm: AppViewModel) {
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
             }
-            items.forEach { item ->
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val avatar = item.botAvatar ?: vm.crew.bot(item.botId)?.avatar
-                        if (avatar != null && avatar.color.isNotBlank()) BotAvatar(avatar, 34.dp) else BotAvatar(AvatarPalette[0], "T", 34.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(item.botName.ifBlank { if (item.botIsChief) "TolkienAI" else item.botId.ifBlank { "the chief" } } + " asks",
-                                style = MaterialTheme.typography.titleSmall)
-                            if (item.taskTitle.isNotBlank()) Text("for: ${item.taskTitle}", color = cs.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        }
-                        if (item.taskId.isNotBlank() && item.approval.session.startsWith("crew-")) TextButton({
-                            vm.showReview(false); vm.openThread(item.approval.session, item.botId)
-                        }) { Text("Open chat") }
+            ReviewItems(vm)
+        }
+    }
+}
+
+/** Each pending approval across the team, with who asked and the buttons: in the To review sheet and on the Teams tab. */
+@Composable
+fun ReviewItems(vm: AppViewModel) {
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        vm.crew.review.forEach { item ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val avatar = item.botAvatar ?: vm.crew.bot(item.botId)?.avatar
+                    if (avatar != null && avatar.color.isNotBlank()) BotAvatar(avatar, 34.dp) else BotAvatar(AvatarPalette[0], "T", 34.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.botName.ifBlank { if (item.botIsChief) "TolkienAI" else item.botId.ifBlank { "the chief" } } + " asks",
+                            style = MaterialTheme.typography.titleSmall)
+                        if (item.taskTitle.isNotBlank()) Text("for: ${item.taskTitle}", color = cs.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
-                    ApprovalCard(item.approval, vm.busy, vm::decide)
+                    if (item.taskId.isNotBlank() && item.approval.session.startsWith("crew-")) TextButton({
+                        vm.showReview(false); vm.openThread(item.approval.session, item.botId)
+                    }) { Text("Open chat") }
                 }
+                ApprovalCard(item.approval, vm.busy, vm::decide)
             }
         }
     }
