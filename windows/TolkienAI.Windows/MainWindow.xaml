@@ -9,6 +9,51 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="Show" />
 
+        <!-- Right-click menus. Each item reads what it was clicked on from its menu's PlacementTarget (MainWindow.Menus.cs). -->
+        <!-- A bot's row: one menu for a bot, one for the chief. One menu is open at a time, so each is shared by its rows. -->
+        <ContextMenu x:Key="BotRowMenu">
+            <MenuItem Header="Open settings panel" Click="OnMenuOpenSettings" AutomationProperties.Name="Menu: open settings panel">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="New thread" Click="OnMenuNewThread" AutomationProperties.Name="Menu: new thread">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" /></MenuItem.Icon>
+            </MenuItem>
+        </ContextMenu>
+        <ContextMenu x:Key="ChiefRowMenu">
+            <MenuItem Header="Open settings panel" Click="OnMenuOpenSettings" AutomationProperties.Name="Menu: open settings panel">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="New conversation" Click="OnMenuNewConversation" AutomationProperties.Name="Menu: new conversation">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" /></MenuItem.Icon>
+            </MenuItem>
+        </ContextMenu>
+        <Style x:Key="BotRowButton" TargetType="Button" BasedOn="{StaticResource RowButton}">
+            <Setter Property="ContextMenu" Value="{StaticResource BotRowMenu}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChief}" Value="True">
+                    <Setter Property="ContextMenu" Value="{StaticResource ChiefRowMenu}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- One per bubble (x:Shared="False": a menu can belong to one element only). -->
+        <ContextMenu x:Key="ChatMessageMenu" x:Shared="False">
+            <MenuItem Header="Copy" Click="OnMenuCopyMessage" AutomationProperties.Name="Menu: copy message">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoCopy}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Copy as Markdown" Click="OnMenuCopyMessageMarkdown" AutomationProperties.Name="Menu: copy message as markdown">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoDownload}" /></MenuItem.Icon>
+            </MenuItem>
+        </ContextMenu>
+        <ContextMenu x:Key="ThreadRowMenu" x:Shared="False">
+            <MenuItem Header="Open" Click="OnMenuOpenThread" AutomationProperties.Name="Menu: open thread">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoArrow}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Copy as Markdown" Click="OnMenuCopyThread" AutomationProperties.Name="Menu: copy thread as markdown">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoCopy}" /></MenuItem.Icon>
+            </MenuItem>
+        </ContextMenu>
+
         <!-- The parts every approval card shares: the exact action, in full, above the buttons. -->
         <DataTemplate x:Key="ApprovalButtons" DataType="{x:Type local:ApprovalCard}">
             <StackPanel Orientation="Horizontal" Margin="0,12,0,0"
@@ -186,27 +231,35 @@
                                             <ItemsControl ItemsSource="{Binding Bots}" Focusable="False">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate DataType="{x:Type local:BotRow}">
-                                                        <Button Style="{StaticResource RowButton}" Click="OnBotClick" Margin="8,1" Background="{Binding RowBrush}"
-                                                                AutomationProperties.Name="{Binding AutomationName}">
-                                                            <DockPanel>
-                                                                <Image Source="{Binding Avatar}" Width="40" Height="40" Margin="0,0,11,0" VerticalAlignment="Top" />
-                                                                <Border DockPanel.Dock="Right" Background="{StaticResource Bg}" CornerRadius="9" Padding="7,1" Margin="6,2,0,0"
-                                                                        VerticalAlignment="Top" ToolTip="threads"
-                                                                        Visibility="{Binding HasThreads, Converter={StaticResource Show}}">
-                                                                    <TextBlock Text="{Binding Threads}" FontSize="11.5" Foreground="{StaticResource TextDim}" />
-                                                                </Border>
-                                                                <StackPanel>
-                                                                    <DockPanel>
-                                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                                                        <Border Background="{Binding TagBack}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" HorizontalAlignment="Left">
-                                                                            <TextBlock Text="{Binding RoleTag}" FontSize="11" Foreground="{Binding TagBrush}" TextTrimming="CharacterEllipsis" />
-                                                                        </Border>
-                                                                    </DockPanel>
-                                                                    <TextBlock Text="{Binding Preview}" Foreground="{Binding PreviewBrush}" FontSize="12.5"
-                                                                               TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
-                                                                </StackPanel>
-                                                            </DockPanel>
-                                                        </Button>
+                                                        <Grid Margin="8,1">
+                                                            <Button Style="{StaticResource BotRowButton}" Click="OnBotClick" Background="{Binding RowBrush}"
+                                                                    AutomationProperties.Name="{Binding AutomationName}">
+                                                                <DockPanel Margin="0,0,30,0">
+                                                                    <Image Source="{Binding Avatar}" Width="40" Height="40" Margin="0,0,11,0" VerticalAlignment="Top" />
+                                                                    <Border DockPanel.Dock="Right" Background="{StaticResource Bg}" CornerRadius="9" Padding="7,1" Margin="6,2,0,0"
+                                                                            VerticalAlignment="Top" ToolTip="threads"
+                                                                            Visibility="{Binding HasThreads, Converter={StaticResource Show}}">
+                                                                        <TextBlock Text="{Binding Threads}" FontSize="11.5" Foreground="{StaticResource TextDim}" />
+                                                                    </Border>
+                                                                    <StackPanel>
+                                                                        <DockPanel>
+                                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                                            <Border Background="{Binding TagBack}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" HorizontalAlignment="Left">
+                                                                                <TextBlock Text="{Binding RoleTag}" FontSize="11" Foreground="{Binding TagBrush}" TextTrimming="CharacterEllipsis" />
+                                                                            </Border>
+                                                                        </DockPanel>
+                                                                        <TextBlock Text="{Binding Preview}" Foreground="{Binding PreviewBrush}" FontSize="12.5"
+                                                                                   TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                                                    </StackPanel>
+                                                                </DockPanel>
+                                                            </Button>
+                                                            <!-- Always visible: the way into this bot's settings panel. -->
+                                                            <Button Style="{StaticResource Ghost}" Click="OnBotSettingsClick" Padding="6" Margin="0,0,6,0"
+                                                                    HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand"
+                                                                    ToolTip="{Binding SettingsTip}" AutomationProperties.Name="{Binding SettingsName}">
+                                                                <Viewbox Width="17" Height="17"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></Viewbox>
+                                                            </Button>
+                                                        </Grid>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
@@ -281,14 +334,27 @@
                                     </Viewbox>
                                 </Button>
                                 <Button x:Name="PanelButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnTogglePanel"
-                                        Margin="10,0,0,0" ToolTip="This bot's panel" AutomationProperties.Name="Bot panel">
-                                    <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPanel}" /></Viewbox>
+                                        Margin="10,0,0,0" Padding="11,6" Background="{StaticResource Surface}"
+                                        ToolTip="This bot's settings: name, soul, skills, memory, routines, access, model, permissions and more"
+                                        AutomationProperties.Name="Settings">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="17" Height="17"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></Viewbox>
+                                        <TextBlock Text="Settings" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </Button>
                                 <Popup x:Name="MoreMenu" PlacementTarget="{Binding ElementName=MoreButton}" Placement="Bottom"
                                        HorizontalOffset="-230" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True">
                                     <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
                                             CornerRadius="12" Padding="6" Width="272" Margin="0,0,8,8">
                                         <StackPanel>
+                                            <Button x:Name="MenuSettings" Style="{StaticResource MenuRow}" Click="OnMoreSettings" AutomationProperties.Name="Bot settings">
+                                                <DockPanel>
+                                                    <Viewbox Width="17" Height="17" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></Viewbox>
+                                                    <TextBlock Text="Bot settings" />
+                                                    <TextBlock Text="name, soul, skills, memory…" Foreground="{StaticResource TextFaint}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                </DockPanel>
+                                            </Button>
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="4,6" />
                                             <Button x:Name="MenuFind" Style="{StaticResource MenuRow}" Click="OnFind">
                                                 <DockPanel>
                                                     <Border DockPanel.Dock="Right" Background="{StaticResource SurfaceHi}" CornerRadius="5" Padding="6,1">
@@ -542,8 +608,9 @@
                                                             <TextBlock Text="{Binding Tag}" FontSize="11" Foreground="{StaticResource AccentHi}" />
                                                         </Border>
                                                         <Border Background="{Binding BubbleBrush}" CornerRadius="4,14,14,14" Padding="14,10"
-                                                                HorizontalAlignment="Left">
-                                                            <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}" />
+                                                                HorizontalAlignment="Left" ContextMenu="{StaticResource ChatMessageMenu}">
+                                                            <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}"
+                                                                     ContextMenu="{StaticResource ChatMessageMenu}" />
                                                         </Border>
                                                         <TextBlock Text="{Binding Meta}" Foreground="{StaticResource TextFaint}" FontSize="11.5"
                                                                    TextWrapping="Wrap" Margin="4,5,0,0"
@@ -554,8 +621,9 @@
                                                 </Grid>
                                                 <StackPanel x:Name="Mine" HorizontalAlignment="Right" MaxWidth="560" Visibility="Collapsed">
                                                     <Border Background="{StaticResource AccentDim}" CornerRadius="14,14,4,14" Padding="14,10"
-                                                            HorizontalAlignment="Right">
-                                                        <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}" />
+                                                            HorizontalAlignment="Right" ContextMenu="{StaticResource ChatMessageMenu}">
+                                                        <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}"
+                                                                 ContextMenu="{StaticResource ChatMessageMenu}" />
                                                     </Border>
                                                     <TextBlock Text="private · not kept by the service" Foreground="{StaticResource Gold}" FontSize="11"
                                                                HorizontalAlignment="Right" Margin="0,3,4,0" Visibility="{Binding IsPrivate, Converter={StaticResource Show}}" />
@@ -606,9 +674,14 @@
                         <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="22,12">
                             <DockPanel>
                                 <Image x:Name="ThreadsAvatar" Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" Margin="0,0,12,0" />
-                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnTogglePanel" Margin="10,0,0,0" ToolTip="This bot's panel"
-                                        AutomationProperties.Name="Bot panel (threads)">
-                                    <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPanel}" /></Viewbox>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnTogglePanel" Margin="10,0,0,0" Padding="11,6"
+                                        Background="{StaticResource Surface}"
+                                        ToolTip="This bot's settings: name, soul, skills, memory, routines, access, model, permissions and more"
+                                        AutomationProperties.Name="Settings (threads)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="17" Height="17"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></Viewbox>
+                                        <TextBlock Text="Settings" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </Button>
                                 <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnNewThread" AutomationProperties.Name="New thread">
                                     <StackPanel Orientation="Horizontal">
@@ -636,7 +709,8 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type local:ThreadRow}">
                                             <Button Style="{StaticResource RowButton}" Click="OnThreadClick" Background="{StaticResource Surface}" Padding="16,13"
-                                                    Margin="0,0,0,10" AutomationProperties.Name="{Binding AutomationName}">
+                                                    Margin="0,0,0,10" AutomationProperties.Name="{Binding AutomationName}"
+                                                    ContextMenu="{StaticResource ThreadRowMenu}">
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
                                                     <TextBlock Text="{Binding Line}" Foreground="{Binding LineBrush}" FontSize="12" Margin="0,3,0,0" />
@@ -1230,7 +1304,7 @@
                                             <TextBlock Style="{StaticResource Label}" Text="BLURB — ONE LINE ON WHAT IT IS FOR" Margin="0,10,0,4" />
                                             <TextBox x:Name="PanelRole" MaxLength="120" TextWrapping="Wrap" Background="{StaticResource Bg}" TextChanged="OnIdentityChanged"
                                                      Tag="One line on what this bot is for" AutomationProperties.Name="Blurb" />
-                                            <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0"
+                                            <TextBlock x:Name="PanelNameHint" Style="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0"
                                                        Text="Shown in the team list and on the map, and the chief matches tasks against it when you let it pick the bot. Standing instructions belong in Soul." />
                                         </StackPanel>
                                         <TextBlock x:Name="PanelChiefIdentity" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,12,0,0" Visibility="Collapsed"
@@ -1762,7 +1836,8 @@
                                         <ItemsControl x:Name="PanelHistory" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type local:ThreadRow}">
-                                                    <Button Style="{StaticResource RowButton}" Click="OnPanelThreadClick" Padding="8,6" Margin="-8,0" AutomationProperties.Name="{Binding AutomationName}">
+                                                    <Button Style="{StaticResource RowButton}" Click="OnPanelThreadClick" Padding="8,6" Margin="-8,0" AutomationProperties.Name="{Binding AutomationName}"
+                                                            ContextMenu="{StaticResource ThreadRowMenu}">
                                                         <StackPanel>
                                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
                                                             <TextBlock Text="{Binding Line}" Foreground="{Binding LineBrush}" FontSize="11.5" />
@@ -2088,5 +2163,12 @@
                 </StackPanel>
             </Border>
         </Grid>
+
+        <!-- A short line that goes away by itself ("Copied."). -->
+        <Border x:Name="Toast" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,96" Padding="16,9" CornerRadius="12"
+                Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="1" IsHitTestVisible="False"
+                Visibility="Collapsed" AutomationProperties.Name="Notice">
+            <TextBlock x:Name="ToastText" Foreground="{StaticResource Text}" FontSize="13" />
+        </Border>
     </Grid>
 </Window>

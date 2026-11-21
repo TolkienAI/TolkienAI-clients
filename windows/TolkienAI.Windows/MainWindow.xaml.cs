@@ -450,7 +450,7 @@ public partial class MainWindow : Window
         BrainChipBox.Visibility = chief && DetailPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         if (chief)
         {
-            ChatTitle.Text = "TolkienAI";
+            ChatTitle.Text = _crew.Chief?.Name is { Length: > 0 } chiefName ? chiefName : "TolkienAI";
             Draft.Tag = _crew.PrivateMode ? "A private question — answered alone, kept nowhere" : "Message the chief — tag a bot with @, or type / for a command";
             ComposerHint.Text = _crew.PrivateMode
                 ? "Private: no instructions, history, notes or tools go with it; @tags are not handed to bots.  ·  Enter sends."
@@ -783,6 +783,12 @@ public partial class MainWindow
     private async void OnStartFresh(object sender, RoutedEventArgs e)
     {
         MoreMenu.IsOpen = false;
+        await StartFreshAsync();
+    }
+
+    /// <summary>A new conversation with the chief (from its chat's ... menu, or its row's right-click menu).</summary>
+    private async Task StartFreshAsync()
+    {
         if (_crew is null || _client is null || _pairing is null) return;
         if (_view != View.Chief)
         {

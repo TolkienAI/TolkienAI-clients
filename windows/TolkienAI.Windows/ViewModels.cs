@@ -340,6 +340,9 @@ public sealed class BotRow
     public Brush TagBack => (Brush)Application.Current.Resources[IsChief ? "AccentDim" : "SurfaceHi"];
     public Brush RowBrush => IsSelected ? (Brush)Application.Current.Resources["Surface"] : Brushes.Transparent;
     public string AutomationName => "bot " + Name;
+    /// <summary>The gear on the row: what a screen reader and the tooltip call it.</summary>
+    public string SettingsName => "Settings for " + Name;
+    public string SettingsTip => $"{Name}'s settings";
 }
 
 /// <summary>A group in the sidebar: the owner's name for it, and its bots.</summary>

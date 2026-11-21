@@ -55,6 +55,8 @@
         <Geometry x:Key="IcoLock">M6,11 H18 V20 H6 Z M8.5,11 V8 A3.5,3.5 0 0 1 15.5,8 V11</Geometry>
         <Geometry x:Key="IcoMore">M5,12 H5.01 M12,12 H12.01 M19,12 H19.01</Geometry>
         <Geometry x:Key="IcoPanel">M3,5 H21 V19 H3 Z M15,5 V19</Geometry>
+        <!-- Settings: a ring with eight teeth and a hub. Drawn for TolkienAI. -->
+        <Geometry x:Key="IcoGear">M5.5,12 A6.5,6.5 0 1 1 18.5,12 A6.5,6.5 0 1 1 5.5,12 M9.5,12 A2.5,2.5 0 1 1 14.5,12 A2.5,2.5 0 1 1 9.5,12 M12,2.5 V5.5 M12,18.5 V21.5 M2.5,12 H5.5 M18.5,12 H21.5 M5.3,5.3 L7.4,7.4 M16.6,16.6 L18.7,18.7 M18.7,5.3 L16.6,7.4 M7.4,16.6 L5.3,18.7</Geometry>
         <Geometry x:Key="IcoSliders">M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M13,7 A2,2 0 1 0 17,7 A2,2 0 1 0 13,7 M7,17 A2,2 0 1 0 11,17 A2,2 0 1 0 7,17</Geometry>
         <Geometry x:Key="IcoClose">M6,6 L18,18 M18,6 L6,18</Geometry>
         <Geometry x:Key="IcoCopy">M9,9 H20 V20 H9 Z M5,15 H4 V4 H15 V5</Geometry>
@@ -238,6 +240,58 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
                         <ScrollViewer x:Name="PART_ContentHost" Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Right-click menus: the app's own dark card, not the Windows default. Applies to every ContextMenu. -->
+        <Style TargetType="ContextMenu">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="HasDropShadow" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                CornerRadius="12" Padding="6" MinWidth="200">
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="B" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <DockPanel>
+                                <Viewbox DockPanel.Dock="Left" Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center">
+                                    <ContentPresenter ContentSource="Icon" />
+                                </Viewbox>
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="False" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{StaticResource SurfaceHi}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Separator">
+            <Setter Property="Margin" Value="4,5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="{StaticResource Line}" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

@@ -343,11 +343,16 @@ public sealed record TeamCard(string Id, string Name, string RoleTag, string Ava
 
 public static class Team
 {
+    /// <summary>What the chief's row says when it has done nothing yet: the owner's own blurb if they wrote one, else the shipped line.</summary>
+    public static string ChiefBlurb(string role) =>
+        role.Length == 0 || role == "the chief" || role.StartsWith("the chief — ", StringComparison.Ordinal)
+            ? "Talks with you, hands out the work, reports back." : role;
+
     public static List<TeamCard> Cards(IEnumerable<Bot> bots) => bots.OrderByDescending(b => b.IsChief).Select(b => new TeamCard(
         b.Id, b.Name, b.IsChief ? "chief" : b.Role.Length == 0 ? "bot" : b.Role,
         string.IsNullOrEmpty(b.Avatar.Color) ? Departments.AvatarPalette[0] : b.Avatar.Color,
         string.IsNullOrEmpty(b.Avatar.Glyph) ? (b.Name.Length > 0 ? b.Name[..1].ToUpperInvariant() : "?") : b.Avatar.Glyph,
-        b.LastActivity?.Preview ?? (b.IsChief ? "Talks with you, hands out the work, reports back." : "No tasks yet."),
+        b.LastActivity?.Preview ?? (b.IsChief ? ChiefBlurb(b.Role) : "No tasks yet."),
         b.ThreadCount, b.Status, b.IsChief, b.Status == "waiting-review")).ToList();
 
     public static string ThreadLine(BotThread t) =>

@@ -137,7 +137,7 @@ Both apps use exactly these, and nothing else, for the team view:
 | `GET /api/v1/bots` | `chat` | The team list / inbox: every bot as a card (the chief first) plus `review_count` for the "To review" pill. A `404` means the service is older than 0.5.0: the apps show the chief alone and say so. |
 | `GET /api/v1/bots/{id}` | `chat` | A bot's page and its detail panel: the card with `personality`, its `tasks` (newest first) and its `threads`. |
 | `POST /api/v1/bots` | `approvals` | "+ New → bot" and "+ Add" on the team map. Only `name` is required. |
-| `PATCH /api/v1/bots/{id}` | `approvals` | The panel's Identity, Soul, Model and Access sections. Only changed fields are sent; `brain: null` means the chief's default; `tools: []` means chat-only. The chief accepts `avatar` and `group` only. |
+| `PATCH /api/v1/bots/{id}` | `approvals` | The panel's Identity, Soul, Model and Access sections. Only changed fields are sent; `brain: null` means the chief's default; `tools: []` means chat-only. The chief accepts `name`, `role`, `avatar`, `group`, `personality`, `brain` and `tools` (Chief-edit slice). |
 | `POST /api/v1/bots/{id}/tasks` | `chat` | A message in a bot's chat (`thread` continues the open thread), "+ New → task" (`delegate: true` on the chief lets it pick by role), and a department / `@everyone` tag in the chief's chat (one task per bot, `session_id` = the chief conversation, so each report comes back there). |
 | `GET /api/v1/review` | `approvals` | The "To review" pill and overlay: every pending approval with its `bot` and `task`. |
 | `GET /api/v1/chat/history?session_id=<thread id>` | `chat` | Older turns of a bot's thread. |
@@ -229,7 +229,9 @@ The reply keeps `bot`, `tasks`, `threads` exactly as in section 7 and adds six s
   `devices`: `null` = every paired device, or a list of device ids. A task from a door or device that is not
   allowed gets `403 forbidden`, and nothing is queued. The terminal always can. When the chief picks the bot
   (`delegate`), a bot that would refuse is not picked.
-- The chief: `identity.editable` is `["avatar"]`; `model`, `permissions` and `access` are read-only.
+- The chief: `identity.editable` is `["name", "blurb", "avatar"]`, `model.editable` and `permissions.editable` are
+  `true`, and `access` is read-only (the doors are the service's settings). An older service says `["avatar"]` and
+  `false`; the Windows panel follows these flags, so it is read-only against that service as before.
 - Removing a bot (terminal only) sets its folder aside as `~/.tolkienai/bots/.removed-<id>-<time>` and drops its
   routines, so a new bot with the same name starts clean.
 - On the ChatGPT brain the owner's block (soul, MEMORY.md, topics, skills) goes in with the conversation on
@@ -254,8 +256,15 @@ Send any of the sections; inside each, only what changes:
 ```
 
 → the same reply as `GET`, plus `"changed": ["avatar", "blurb", "soul", …]`. `model.brain: null` = the chief's
-default. Turning a tool off drops it from `ask_first`. The chief accepts `soul`, `identity.avatar` and `voice`
-only. `PATCH` (section 7) still works as before.
+default. Turning a tool off drops it from `ask_first`. The chief accepts every section except `access` (its doors
+are the service's own settings, changed on the server): since the Chief-edit slice its `identity.name` and
+`identity.blurb`, `model.brain` (its default brain: `null` = the service's default) and `permissions.tools` /
+`permissions.ask_first` are the owner's to set. The chief answers by them on every door: the brain it is
+given when no chat picks one, only the tools left on (a tool left off is neither offered nor allowed), and
+ask-first uses put to the owner. A chosen brain that is no longer available is said in the reply's `note` and the
+turn answers on the default brain. The name is refused (`400`, or `409` for a clash) if it is empty, reserved
+or another bot's; no bot may take the chief's current name. Setting the name, blurb, brain or tools back to what
+ships removes the override. `PATCH` (section 7) still works as before.
 
 ### 7.3 The uploaded picture
 
