@@ -785,17 +785,23 @@
                                 </StackPanel>
                             </Border>
 
-                            <ItemsControl x:Name="MapDepartments" Focusable="False">
+                            <!-- Hub-and-spoke, not a chain: every card below hangs off the chief above, side by side,
+                                 never off the card before it. Each card draws its own short spoke back up to the
+                                 hub with the same caption; there is no line and no label between two cards. -->
+                            <ItemsControl x:Name="MapDepartments" Focusable="False" Margin="0,10,0,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:DeptCard}">
-                                        <StackPanel>
-                                            <!-- who hands work to whom -->
-                                            <StackPanel Orientation="Horizontal" Margin="26,4,0,4">
-                                                <Viewbox Width="18" Height="26"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoArrowDown}" Stroke="{StaticResource Accent}" StrokeThickness="2" /></Viewbox>
-                                                <TextBlock Text="{Binding Flow}" Foreground="{StaticResource TextFaint}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                        <StackPanel Margin="0,16,20,0" VerticalAlignment="Top">
+                                            <!-- this card's own spoke to the hub — identical wording on every card -->
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,3">
+                                                <Viewbox Width="13" Height="17"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoArrowUp}" Stroke="{StaticResource Accent}" StrokeThickness="2" /></Viewbox>
+                                                <TextBlock Text="{Binding Spoke}" Foreground="{StaticResource TextFaint}" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0" />
                                             </StackPanel>
-                                            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="18" Padding="16,14"
-                                                    HorizontalAlignment="Left" MinWidth="420">
+                                            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Accent}" BorderThickness="3,0,0,0" CornerRadius="3,14,14,3" Padding="16,14"
+                                                    MinWidth="300">
                                                 <StackPanel>
                                                     <DockPanel Margin="0,0,0,10">
                                                         <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="+ Add" Click="OnAddToGroup" Foreground="{StaticResource Accent}"

@@ -401,7 +401,9 @@ public static class UiTest
             var map = El<ItemsControl>("MapDepartments");
             Say("      team map: " + string.Join("  |  ", Texts(map)));
             Check("the team map: department cards holding bot cards", Texts(map).Contains("writing") && Texts(map).Contains("apps") && Named<Button>("map bot ", startsWith: true).Count == 3);
-            Check("…with role tags, model badges and the flow from the chief", Texts(map).Contains("drafts blog posts") && Texts(map).Contains("gemini") && Texts(map).Contains("hands work to writing"));
+            Check("…with role tags, model badges, and every card its own spoke straight from the chief (never a chain between cards)",
+                Texts(map).Contains("drafts blog posts") && Texts(map).Contains("gemini")
+                && Texts(map).Contains("direct from the chief") && !Texts(map).Any(t => t.StartsWith("hands work to")));
             Check("…and + Add, for the map and for a department", Named<Button>("Add a bot").Count == 1 && Named<Button>("Add a bot to writing").Count == 1);
             await ShotAsync("13-team-map");
             await ClickAsync("Add a bot to writing");

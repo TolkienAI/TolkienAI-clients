@@ -180,7 +180,9 @@ public partial class MainWindow
                 return new DeptCard
                 {
                     Title = d.Title, Group = d.Group, Count = $"{bots.Count} bot{(bots.Count == 1 ? "" : "s")}",
-                    Flow = d.Group.Length == 0 ? "hands work to" : $"hands work to {d.Title}",
+                    // Hub-and-spoke: every card reports straight to the chief, never to another card — so this
+                    // never names a group (that reads as a chain) and it is never empty (that reads as nothing).
+                    Spoke = "direct from the chief",
                     Bots = bots.Select(b => new MapBot(b)).ToList(),
                 };
             }).ToList();

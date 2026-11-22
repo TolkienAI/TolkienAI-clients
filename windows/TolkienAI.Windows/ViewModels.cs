@@ -422,7 +422,8 @@ public sealed class DeptCard
     public string Group { get; init; } = "";
     public bool CanAdd => Group.Length > 0;
     public string Count { get; init; } = "";
-    public string Flow { get; init; } = "";
+    /// <summary>Every card's own spoke back to the hub — the same words for every card, never a link to another card.</summary>
+    public string Spoke { get; init; } = "";
     public List<MapBot> Bots { get; init; } = new();
     public string AddName => "Add a bot to " + Title;
 }

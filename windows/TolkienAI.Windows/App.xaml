@@ -70,6 +70,8 @@
         <Geometry x:Key="IcoTask">M9,4 H15 V7 H9 Z M9,5.5 H6 V20 H18 V5.5 H15 M9,12 H15 M9,16 H13</Geometry>
         <Geometry x:Key="IcoBot">M6,9 H18 V19 H6 Z M12,9 V5 M12,5 H12.01 M9.5,13.5 H9.51 M14.5,13.5 H14.51 M3.5,13 V16 M20.5,13 V16</Geometry>
         <Geometry x:Key="IcoArrowDown">M12,3 V20 M6.5,14.5 L12,20 L17.5,14.5</Geometry>
+        <!-- A short spoke from the hub, never a link between two spokes: used only on the Crew map. -->
+        <Geometry x:Key="IcoArrowUp">M12,20 V5 M6.5,10.3 L12,5 L17.5,10.3</Geometry>
         <Geometry x:Key="IcoCheck">M5,12.5 L10,17.5 L19,7</Geometry>
         <!-- The bot panel's sections -->
         <Geometry x:Key="IcoGrid">M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z</Geometry>
