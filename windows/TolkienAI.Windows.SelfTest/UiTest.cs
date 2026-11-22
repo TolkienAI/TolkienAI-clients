@@ -276,7 +276,7 @@ public static class UiTest
             await TypeAsync("Draft", "draft a post about owls");
             await ClickAsync("Send");
             await UntilAsync("the chief's words show", () => El<Border>("NoticeBar").Visibility == Visibility.Visible);
-            Check("the chief's hand-over line is shown in that chat", El<TextBlock>("NoticeText").Text.StartsWith("Handing this to Wren (drafts blog posts). Task t-"));
+            Check("the chief's hand-over line is shown in that chat", El<TextBlock>("NoticeText").Text.StartsWith("Handing this to Wren. Task t-"));
             await UntilAsync("Wren answers", () => OnScreen("Wren here. You said: draft a post about owls"), poll: true);
             await UntilAsync("Wren's answer is in the chat itself", () => Texts(El<ItemsControl>("ChatList")).Contains("Wren here. You said: draft a post about owls"), poll: true);
             var bubbles = Texts(El<ItemsControl>("ChatList"));

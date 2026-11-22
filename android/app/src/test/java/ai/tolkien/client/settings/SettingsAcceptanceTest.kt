@@ -209,6 +209,6 @@ class SettingsAcceptanceTest {
         val history = runCatching { api.history(token, "android-$nodeId-private") }.getOrDefault(emptyList())
         assertTrue(history.none { it.text.contains("2+2") }, "a private exchange is not written into the conversation")
         say("private chat: the reply says private=true, and the conversation keeps no record of it")
-        assertTrue(api.botSettings(token, "chief").identity!!.editable == listOf("avatar"), "the chief: only its look")
+        assertEquals(setOf("name", "blurb", "avatar"), api.botSettings(token, "chief").identity!!.editable.toSet(), "the chief: its owner can set name, blurb and look")
     }
 }

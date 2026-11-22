@@ -225,7 +225,7 @@ public static class Acceptance
             Say("=== 3. Assigning a task from the app works end to end ===");
             var sent = (await crew.SendToBotAsync("now tighten the first paragraph [slow]"))!;
             Say($"composer in Wren's thread → chief: \"{sent.Chief}\"");
-            t.Check("the chief names the bot and the task", sent.Chief.StartsWith($"Handing this to Wren (drafts blog posts). Task {sent.Task.Id}."));
+            t.Check("the chief names the bot and the task", sent.Chief.StartsWith($"Handing this to Wren. Task {sent.Task.Id}."));
             t.Equal("it continued the open thread", crew.OpenThreadId, sent.Task.Thread);
             await UntilAsync("the bot is seen working", async () => { await crew.RefreshOpenBotAsync(); return crew.OpenBot!.Tasks.First(x => x.Id == sent.Task.Id).Status == "running"; });
             var working = crew.ThreadItems[^1];
@@ -264,7 +264,7 @@ public static class Acceptance
             t.Check("reports name their bots", crew.ChiefItems.Where(m => m.IsReport).Select(m => m.Speaker).ToHashSet()
                 .SetEquals(new[] { "TolkienAI · report on Wren", "TolkienAI · report on Quill" }));
             t.Equal("the hand-over line shows once (the local copy gave way to the server's record)", 1,
-                crew.ChiefItems.Count(m => m.Text.StartsWith("Handing this to Wren (drafts blog posts). Task") && !m.Text.Contains('\n')));
+                crew.ChiefItems.Count(m => m.Text.StartsWith("Handing this to Wren. Task") && !m.Text.Contains('\n')));
             await crew.SendToChiefAsync("@nobody do a thing");
             Say("an unknown tag: " + crew.ChiefItems[^1].Text);
             t.Equal("an unknown tag is not sent", ChatItemKind.Note, crew.ChiefItems[^1].Kind);
