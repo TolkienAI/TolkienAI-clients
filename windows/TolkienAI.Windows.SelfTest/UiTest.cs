@@ -392,7 +392,7 @@ public static class UiTest
             El<RadioButton>("NavHistory").IsChecked = true;
             await UntilAsync("history loads", () => Texts(El<ItemsControl>("HistoryList")).Contains("touch denied-from-windows.txt"));
             var history = Texts(El<ItemsControl>("HistoryList"));
-            Check("Approvals History holds the past decisions, newest first", history.IndexOf("Denied") >= 0 && history.IndexOf("Denied") < history.IndexOf("Approved"));
+            Check("the decision log holds the past decisions, newest first", history.IndexOf("Denied") >= 0 && history.IndexOf("Denied") < history.IndexOf("Approved"));
             Check("…and says who asked", history.Any(t => t.Contains("asked by Ada")));
             await ShotAsync("12-approvals-history");
 
@@ -415,7 +415,7 @@ public static class UiTest
             await UntilAsync("the panel opens", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
             var sections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
             Check("the panel has every settings section", sections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Skills section",
-                "Memory section", "Library section", "Routines section", "Access section", "Model section", "Permissions section", "Voice section",
+                "Recall section", "Shelf section", "Schedules section", "Doors section", "Brain section", "Permissions section", "Voice section",
                 "History section", "Usage section", "Commands section" }), string.Join(", ", sections));
             Check("Overview reads from the service", Texts(El<ItemsControl>("PanelOverview")).Contains("drafts blog posts") && Texts(El<ItemsControl>("PanelOverview")).Contains("chat-only"));
             await ShotAsync("14-panel-overview");

@@ -324,7 +324,8 @@ public partial class MainWindow : Window
         TemplatesView.Visibility = view == View.Templates ? Visibility.Visible : Visibility.Collapsed;
         if (view is not (View.Team or View.History or View.Status or View.Templates))
         {
-            // A bot is selected in the inbox: no tool is.
+            // A bot's thread is open: no tool is. The chief's own inbox is NavInbox itself.
+            NavInbox.IsChecked = view == View.Chief;
             NavTeam.IsChecked = false;
             NavHistory.IsChecked = false;
             NavStatus.IsChecked = false;
@@ -351,7 +352,8 @@ public partial class MainWindow : Window
     private async void OnNav(object sender, RoutedEventArgs e)
     {
         if (ChatView is null || StatusView is null) return; // still loading the XAML
-        if (NavTeam.IsChecked == true) Go(View.Team);
+        if (NavInbox.IsChecked == true) Go(View.Chief);
+        else if (NavTeam.IsChecked == true) Go(View.Team);
         else if (NavHistory.IsChecked == true) { Go(View.History); await RefreshHistoryAsync(); }
         else if (NavStatus.IsChecked == true) { Go(View.Status); await RefreshStatusAsync(); }
         else if (NavTemplates.IsChecked == true) { Go(View.Templates); await RefreshTemplatesAsync(); }

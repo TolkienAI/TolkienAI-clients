@@ -195,10 +195,11 @@ public partial class MainWindow
     private static readonly string[] Shapes = { "mascot", "circle", "rounded", "square" };
 
     // What the owner may change is what the service says it may (each section's `editable`); an older service
-    // that does not say keeps the old rule: a bot's everything, the chief's nothing but look, group and soul.
-    private static bool CanEditNameBlurb(BotDetail d) => d.Identity is { } i ? i.Editable.Contains("name") : !d.Bot.IsChief;
-    private static bool CanEditModel(BotDetail d) => d.Model?.Editable ?? !d.Bot.IsChief;
-    private static bool CanEditPermissions(BotDetail d) => d.Permissions?.Editable ?? !d.Bot.IsChief;
+    // that does not say defaults to editable for every bot, chief included — only the service's own contract
+    // may restrict the chief, never a default this client invents.
+    private static bool CanEditNameBlurb(BotDetail d) => d.Identity is { } i ? i.Editable.Contains("name") : true;
+    private static bool CanEditModel(BotDetail d) => d.Model?.Editable ?? true;
+    private static bool CanEditPermissions(BotDetail d) => d.Permissions?.Editable ?? true;
 
     private void FillIdentity(BotDetail detail)
     {
@@ -288,7 +289,7 @@ public partial class MainWindow
 
     private BotFields IdentityChanges(Bot bot)
     {
-        var nameEditable = PanelDetail is { } d ? CanEditNameBlurb(d) : !bot.IsChief;
+        var nameEditable = PanelDetail is not { } d || CanEditNameBlurb(d);
         var name = PanelName.Text.Trim();
         var role = PanelRole.Text.Trim();
         var glyph = PanelGlyph.Text.Trim();
