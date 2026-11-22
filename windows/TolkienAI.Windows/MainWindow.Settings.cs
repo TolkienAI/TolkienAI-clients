@@ -457,6 +457,15 @@ public partial class MainWindow
             await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Personality: PanelSoul.Text.Trim())), SavedSoul, FillSoul, UpdateSoulSave);
     }
 
+    // "Restore default" only fills the box with the approved text — it still needs Save to persist,
+    // same as typing it by hand, so there's no separate undo path to build or explain.
+    private void OnRestoreDefaultSoul(object sender, RoutedEventArgs e)
+    {
+        if (PanelSoul.IsReadOnly) return;
+        PanelSoul.Text = DefaultSoul.Text;
+        PanelSoul.CaretIndex = PanelSoul.Text.Length;
+    }
+
     // ================================================================== Skills
 
     private void FillSkills(List<Skill> skills)

@@ -223,7 +223,7 @@ public partial class MainWindow
         NewBotName.Clear();
         NewBotRole.Clear();
         NewBotGlyph.Clear();
-        NewBotSoul.Clear();
+        NewBotSoul.Text = DefaultSoul.Text;
         NewBotGroup.Text = group;
         NewBotGroups.ItemsSource = Departments.GroupNames(_crew.Bots);
         NewBotError.Visibility = Visibility.Collapsed;
