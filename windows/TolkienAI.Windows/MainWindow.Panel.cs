@@ -17,7 +17,6 @@ public partial class MainWindow
     private List<ChatMessage> _findHits = new();
     private int _findIndex;
     private string _panelBotId = "";
-    private string _panelColor = "";
     private bool _filling;                      // the forms are being filled from the bot: not the owner typing
 
     private void InitPanel()
@@ -106,7 +105,7 @@ public partial class MainWindow
             new("Status", Transcript.StatusWord(bot.Status)),
             new("Blurb", chief && (bot.Role.Length == 0 || bot.Role == "the chief") ? "talks with you, hands out the work, reports back" : bot.Role.Length == 0 ? "—" : bot.Role),
             new("Group", bot.Group.Length > 0 ? bot.Group : chief ? Departments.Headquarters : "none yet"),
-            new("Brain", (string.IsNullOrEmpty(bot.BrainEffective) ? "—" : bot.BrainEffective!) + (bot.Brain is null ? " (the chief's default)" : "")),
+            new("LLM (brain)", (string.IsNullOrEmpty(bot.BrainEffective) ? "—" : bot.BrainEffective!) + (bot.Brain is null ? " (the chief's default)" : "")),
             new("Tools", bot.Tools.Count == 0 ? "chat-only" : $"{bot.Tools.Count} allowed"),
             new("Tasks", $"{bot.Tasks.Open} open · {bot.Tasks.Done} done · {bot.Tasks.Failed} failed"),
             new("Threads", bot.ThreadCount.ToString()),
@@ -124,7 +123,7 @@ public partial class MainWindow
         // Usage: the bot's own bucket in the token counter
         PanelUsage.ItemsSource = new[] { Tile("Since reset", bot.Usage.SinceReset), Tile("All time", bot.Usage.AllTime) };
         PanelUsageNote.Text = (chief ? "The chief's bucket is everything no bot spent. " : "")
-            + "Cost is only meaningful on metered brains; subscription and free-tier brains read $0.";
+            + "Cost is only meaningful on metered LLMs (brains); subscription and free-tier ones read $0.";
 
         DevicesLine.Text = chief && _lastStatus is { } st
             ? $"{st.PairedNodes} device(s) are paired with the chief, this PC included. Pair or remove devices on the server; this PC is under Status."

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -223,6 +224,38 @@ public static class UiTest
         Say($"      [picture] {name}.png ({new FileInfo(path).Length / 1024} KB)");
     }
 
+    private sealed class FakeSource : PresentationSource
+    {
+        private Visual? _v;
+        public FakeSource(Visual v) => _v = v;
+        public override Visual RootVisual { get => _v!; set => _v = value; }
+        public override bool IsDisposed => false;
+        protected override CompositionTarget? GetCompositionTargetCore() => null;
+    }
+
+    private static string WriteProbePng()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"tolkienai-avatar-probe-{Guid.NewGuid():N}.png");
+        var bmp = new WriteableBitmap(64, 64, 96, 96, PixelFormats.Bgra32, null);
+        var px = new byte[64 * 64 * 4];
+        for (var i = 0; i < px.Length; i += 4) { px[i] = 0x60; px[i + 1] = 0xC0; px[i + 2] = 0xF0; px[i + 3] = 0xFF; }
+        bmp.WritePixels(new Int32Rect(0, 0, 64, 64), px, 64 * 4, 0);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+        return path;
+    }
+
+    private static string ImageDigest(ImageSource? source)
+    {
+        if (source is not BitmapSource bmp) return "";
+        var stride = bmp.PixelWidth * ((bmp.Format.BitsPerPixel + 7) / 8);
+        var buf = new byte[stride * bmp.PixelHeight];
+        bmp.CopyPixels(buf, stride, 0);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(buf));
+    }
+
     // ---- the run ----
 
     private static async Task<int> RunAsync(string rigUrl)
@@ -243,6 +276,77 @@ public static class UiTest
 
         try
         {
+            Say();
+            Say("=== 0. Track LOOK: splash, TolkienAI palette, wave dots, Simple/Advanced ===");
+            _window.ShowSplashForTest();
+            _window.SplashLastFrameForTest();
+            await SettleAsync();
+            Check("the opening splash shows while the shell is already live underneath",
+                _window.SplashUp && El<Grid>("MainPanel").Visibility == Visibility.Visible);
+            await ShotAsync("00-splash");
+            _window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent });
+            await SettleAsync();
+            Check("a click dismisses the splash immediately", !_window.SplashUp);
+            _window.ShowSplashForTest();
+            await SettleAsync();
+            _window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new FakeSource(_window), 0, Key.Space) { RoutedEvent = UIElement.PreviewKeyDownEvent });
+            await SettleAsync();
+            Check("any keypress dismisses the splash immediately", !_window.SplashUp);
+            _window.ShowSplashForTest();
+            _window.SplashReadyForTest();
+            await UntilAsync("the splash dismisses on its own once the app is ready", () => !_window.SplashUp, timeoutMs: 3500);
+            Check("the splash dismisses on its own once ready", !_window.SplashUp);
+
+            // Palette: TolkienAI's own dark charcoal, ink, gold and sage — zero teal/mint anywhere
+            static string HexOf(string key) => ((SolidColorBrush)Application.Current.Resources[key]).Color.ToString().ToUpperInvariant();
+            Check("palette uses TolkienAI's charcoal/surface/ink/gold/sage tokens",
+                HexOf("Bg") == "#FF15171A" && HexOf("Surface") == "#FF1E2126" && HexOf("Text") == "#FFE8E6E1"
+                && HexOf("Gold") == "#FFF0C060" && HexOf("Accent") == "#FFF0C060" && HexOf("Sage") == "#FF6FB39F",
+                $"{HexOf("Bg")} {HexOf("Surface")} {HexOf("Text")} {HexOf("Gold")} {HexOf("Sage")}");
+            var forbiddenTeal = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "#FF5FC9C3", "#FF84C4B1", "#FF4FD1C5", "#FF38B2AC", "#FF008080", "#FF2DD4BF", "#FF14B8A6" };
+            var tealResources = Application.Current.Resources.Keys.Cast<object>()
+                .Select(k => (Key: k.ToString() ?? "", Val: Application.Current.Resources[k]))
+                .Where(kv => kv.Val is SolidColorBrush sb && forbiddenTeal.Contains(sb.Color.ToString())
+                             || kv.Val is Color c && forbiddenTeal.Contains(c.ToString()))
+                .Select(kv => kv.Key).ToList();
+            Check("no teal or mint colours anywhere in the app theme", tealResources.Count == 0, string.Join(", ", tealResources));
+
+            // Typing indicator: three gold dots moving in a staggered wave
+            var wave = El<WaveDots>("ChatBusyDots");
+            var wavePeaks = new[] { 0, 1, 2 }.Select(i => WaveDots.Rise(i).KeyFrames[2]).ToList();
+            Check("typing indicator has 3 dots with staggered wave lift keyframes",
+                wave.Children.Count == 3 && wavePeaks[0].KeyTime.TimeSpan < wavePeaks[1].KeyTime.TimeSpan
+                && wavePeaks[1].KeyTime.TimeSpan < wavePeaks[2].KeyTime.TimeSpan
+                && wavePeaks.All(k => k.Value == -WaveDots.Lift));
+
+            // Fresh install starts in Simple mode, switches instantly to Advanced and back, persists in prefs
+            Check("fresh install opens in Simple mode",
+                !_window.Advanced && El<RadioButton>("ModeSimple").IsChecked == true && El<RadioButton>("ModeAdvanced").IsChecked != true);
+            Check("Simple mode keeps Advanced chrome out of the way (Templates, TokenChip, BrainButton)",
+                El<RadioButton>("NavTemplates").Visibility != Visibility.Visible
+                && El<Border>("TokenChip").Visibility != Visibility.Visible
+                && El<Button>("BrainButton").Visibility != Visibility.Visible);
+            await ClickAsync("Settings for TolkienAI");
+            await UntilAsync("chief panel opens in Simple", () => El<Border>("DetailPanel").Visibility == Visibility.Visible);
+            var simpleSections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
+            Check("Simple mode shows the 5 essential settings sections",
+                simpleSections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Memory section", "History section" }),
+                string.Join(", ", simpleSections));
+            await ShotAsync("01b-simple-panel");
+            await ClickAsync(El<Button>("PanelModeSwitch"));
+            var advSections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
+            Check("switching to Advanced from the settings sheet works instantly and shows all 14 sections",
+                _window.Advanced && advSections.Count == 14 && El<RadioButton>("ModeAdvanced").IsChecked == true
+                && El<Button>("BrainButton").Visibility == Visibility.Visible,
+                $"adv={_window.Advanced} sections={advSections.Count}");
+            var prefsField = typeof(MainWindow).GetField("_prefs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            Check("Advanced choice is written to local preferences", ((LocalPrefs)prefsField.GetValue(_window)!).UiMode == UiModes.Advanced);
+            await ClickAsync(El<Button>("PanelModeSwitch"));
+            Check("switching back to Simple works instantly and persists",
+                !_window.Advanced && ((LocalPrefs)prefsField.GetValue(_window)!).UiMode == UiModes.Simple
+                && El<RadioButton>("ModeSimple").IsChecked == true);
+            await ClickAsync("Close panel");
+
             Say();
             Say("=== 1. Team list renders the bots with avatars, roles, thread counts ===");
             Check("the shell is up and the pairing screen is gone", El<Grid>("MainPanel").Visibility == Visibility.Visible && El<Grid>("PairPanel").Visibility != Visibility.Visible);
@@ -293,7 +397,7 @@ public static class UiTest
             Say("      inbox: " + string.Join("  |  ", rows.Select(r => string.Join(" · ", Texts(r)))));
             Check("the chief is the first card, then the bots", rows.Select(AutomationProperties.GetName).SequenceEqual(new[] { "bot TolkienAI", "bot Wren", "bot Quill", "bot Ada" }),
                 string.Join(", ", rows.Select(AutomationProperties.GetName)));
-            Check("each row draws an avatar", rows.All(r => Tree(r).OfType<Image>().Any(i => i.Source is DrawingImage)));
+            Check("each row draws a template avatar", rows.All(r => Tree(r).OfType<Image>().Any(i => i.Source is BitmapSource)));
             var wren = Texts(rows[1]);
             Check("a row: name, role tag, last-activity preview, thread count", wren.Contains("Wren") && wren.Contains("drafts blog posts")
                 && wren.Any(t => t.StartsWith("draft a post about owls — ")) && wren.Contains("1"), string.Join(" · ", wren));
@@ -323,7 +427,7 @@ public static class UiTest
                 && El<Border>("NoticeBar").Visibility == Visibility.Visible);
             Say("      the chief said: " + El<TextBlock>("NoticeText").Text);
             Check("the chief picked Quill by role match and the app opened Quill's thread, showing the chief's words",
-                El<Border>("NoticeBar").Visibility == Visibility.Visible && El<TextBlock>("NoticeText").Text.StartsWith("I picked Quill (proofreads and tightens copy)"));
+                El<Border>("NoticeBar").Visibility == Visibility.Visible && El<TextBlock>("NoticeText").Text.StartsWith("I picked Quill"));
             await UntilAsync("Quill answers", () => OnScreen("Quill here. You said: proofreads this page please"), poll: true);
 
             await ClickAsync("bot TolkienAI");
@@ -355,6 +459,13 @@ public static class UiTest
             Check("the request is inline in Ada's chat, with the exact action", Texts(chat).Contains("touch from-windows.txt") && Texts(chat).Any(t => t.StartsWith("Approval needed · command")));
             Check("…and pinned above the composer while it waits", Texts(El<ItemsControl>("PinnedList")).Contains("touch from-windows.txt"));
             Check("Ada's row says it is waiting for the owner", Texts(Named<Button>("bot Ada")[0]).Contains("waiting for your yes"));
+            var adaBot = session.Bots.First(b => b.Name == "Ada");
+            var adaTpl = AvatarTemplates.For(adaBot.Id, false, AvatarsFor.Picks.GetValueOrDefault(adaBot.Id)).Id;
+            var adaRowImg = Tree(Named<Button>("bot Ada")[0]).OfType<Image>().FirstOrDefault(i => i.Source is BitmapSource)?.Source;
+            Check("Ada's avatar expression switches to needs-you while waiting for approval",
+                AvatarsFor.State(adaBot) == AvatarState.NeedsYou
+                && ImageDigest(adaRowImg) == ImageDigest(AvatarArt.Face(adaTpl, AvatarState.NeedsYou))
+                && ImageDigest(adaRowImg) != ImageDigest(AvatarArt.Face(adaTpl, AvatarState.Idle)));
             await ShotAsync("09-approval-inline-and-pinned");
             await ClickAsync("To review");
             var review = El<ItemsControl>("ReviewList");
@@ -408,6 +519,12 @@ public static class UiTest
             Check("+ Add on a department opens the new-bot form with that group", El<TextBox>("NewBotGroup").Text == "writing" && El<StackPanel>("NewBotForm").Visibility == Visibility.Visible);
             await ClickAsync("Close new");
 
+            // Switch to Advanced via the top-bar toggle before testing the full 14-section settings sheet
+            var modeAdv = El<RadioButton>("ModeAdvanced");
+            modeAdv.IsChecked = true;
+            await SettleAsync();
+            Check("top-bar switch turns Advanced on", _window.Advanced);
+
             // the bot detail panel: read, then a real edit (PATCH)
             await ClickAsync("map bot Wren");
             await UntilAsync("Wren's page", () => El<TextBlock>("ThreadsTitle").Text == "Wren" && El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
@@ -440,20 +557,70 @@ public static class UiTest
             stored = (await ControlAsync("/state")).GetProperty("bots").EnumerateArray().First(b => b.GetProperty("id").GetString() == "wren");
             Check("the Permissions edit reached the service", stored.GetProperty("tools").EnumerateArray().Select(t => t.GetString()).SequenceEqual(new[] { "run_command" }));
 
-            // Identity: the mascot builder
+            // Identity: Avatar templates (Faces + Folk), live 6-state preview, Letter, and clickable Picture upload/remove
             foreach (var s in new[] { "Soul", "Model", "Permissions", "Identity" }) El<ToggleButton>("Sec" + s).IsChecked = s == "Identity";
             await SettleAsync();
-            El<RadioButton>("StyleMascot").IsChecked = true;   // a raised Click does not check a radio button; a real click does
-            await SettleAsync();
-            Check("the mascot builder opens with its ten bodies and ten expressions", Named<Button>("body ", startsWith: true).Count == 10 && Named<Button>("expression ", startsWith: true).Count == 10);
-            await ClickAsync("body drop");
-            await ClickAsync("expression wink");
+            Check("the old blob mascot picker and AI generator are gone",
+                _window.FindName("StyleMascot") is null && _window.FindName("GenerateAvatar") is null);
+            var tplTiles = Named<Button>("Template ", startsWith: true);
+            var tplNames = tplTiles.Select(b => AutomationProperties.GetName(b).Replace("Template ", "").Replace(", chosen", "")).ToList();
+            Check("8 avatar templates in favourites-first order (Robot + Sketch lead, Folk included, no sigils)",
+                tplNames.SequenceEqual(new[] { "Robot", "Sketch", "Ring", "Line", "Neon", "Tile", "Folk", "Folk pixel" }),
+                string.Join(", ", tplNames));
+            var stateFaces = Tree(El<ItemsControl>("StatePreview")).OfType<StackPanel>()
+                .Select(AutomationProperties.GetName).Where(n => n.StartsWith("Face when ")).ToList();
+            Check("template preview shows all six live states",
+                stateFaces.SequenceEqual(new[] { "Face when idle", "Face when working", "Face when thinking", "Face when done", "Face when needs you", "Face when failed" }),
+                string.Join(", ", stateFaces));
+            var robotDigests = AvatarTemplates.States.Select(s => ImageDigest(AvatarArt.Face("faces-robot", s))).Distinct().Count();
+            var folkDigests = AvatarTemplates.States.Select(s => ImageDigest(AvatarArt.Face("folk-flat", s))).Distinct().Count();
+            Check("every live state renders a distinct face image (faces-robot & folk-flat)",
+                robotDigests == 6 && folkDigests == 6, $"robot={robotDigests} folk={folkDigests}");
+            var pickTile = tplTiles.First(b => !AutomationProperties.GetName(b).EndsWith(", chosen"));
+            var pickedId = ((TemplateTile)pickTile.DataContext).Id;
+            await ClickAsync(pickTile);
+            Check("picking a template lights up Save", El<Button>("SaveIdentity").IsEnabled);
             await ClickAsync("Save identity");
             await UntilAsync("the identity save lands", () => El<TextBlock>("SavedIdentity").Visibility == Visibility.Visible);
-            var look = (await api.BotAsync(paired.Token, "wren")).Identity!.Avatar;
-            Check("the mascot reached the service", (look.Style, look.Body, look.Expression) == ("mascot", "drop", "wink"), $"{look.Style} {look.Body} {look.Expression}");
-            Check("Generate with AI is off and says why", !El<Button>("GenerateAvatar").IsEnabled && El<TextBlock>("GenerateWhy").Text.Contains("image provider"));
-            await ShotAsync("16-panel-identity-mascot");
+            Check("the picked template is saved on this PC", AvatarsFor.Picks.GetValueOrDefault("wren") == pickedId, AvatarsFor.Picks.GetValueOrDefault("wren") ?? "(none)");
+            await ShotAsync("16-panel-identity-templates");
+
+            // Letter option works
+            El<RadioButton>("StyleGlyph").IsChecked = true;
+            await SettleAsync();
+            await TypeAsync("PanelGlyph", "W");
+            await ClickAsync("Save identity");
+            await UntilAsync("letter identity saved", () => El<TextBlock>("SavedIdentity").Visibility == Visibility.Visible);
+            Check("switching to Letter draws the bot as a letter glyph", AvatarsFor.Picks.GetValueOrDefault("wren") == AvatarTemplates.Letter);
+
+            // Drawn-as Picture is clickable even with no picture yet, and upload + remove work end to end
+            var stylePic = El<RadioButton>("StyleImage");
+            Check("Drawn-as Picture option is enabled and clickable before any upload", stylePic.IsEnabled);
+            var probePng = WriteProbePng();
+            var prevPicker = MainWindow.PickPicture;
+            try
+            {
+                MainWindow.PickPicture = (_, _) => probePng;
+                stylePic.IsChecked = true;
+                await UntilAsync("uploaded picture is active on the service",
+                    () => El<Button>("RemovePicture").IsEnabled && El<TextBlock>("PictureNote").Text.Contains("Uploaded:"), timeoutMs: 15_000);
+                var uploadedLook = (await api.BotAsync(paired.Token, "wren")).Identity!.Avatar;
+                Check("clicking Picture uploads the image and sets style=image on the service",
+                    stylePic.IsChecked == true && uploadedLook.Style == "image" && uploadedLook.Image is not null,
+                    $"{uploadedLook.Style} bytes={uploadedLook.Image?.Bytes}");
+                await ShotAsync("16b-panel-identity-picture");
+                await ClickAsync(El<Button>("RemovePicture"));
+                await UntilAsync("remove picture confirmation", () => El<Grid>("DialogOverlay").Visibility == Visibility.Visible);
+                await ClickAsync(El<Button>("DialogYes"));
+                await UntilAsync("picture is removed", () => !El<Button>("RemovePicture").IsEnabled, timeoutMs: 15_000);
+                var afterRemove = (await api.BotAsync(paired.Token, "wren")).Identity!.Avatar;
+                Check("Remove picture clears the uploaded image", afterRemove.Style != "image" && afterRemove.Image is null);
+            }
+            finally
+            {
+                MainWindow.PickPicture = prevPicker;
+                try { File.Delete(probePng); } catch (IOException) { }
+            }
 
             // Memory: MEMORY.md, a topic, the change list
             El<ToggleButton>("SecIdentity").IsChecked = false;
@@ -551,7 +718,13 @@ public static class UiTest
             pill.IsChecked = true;
             pill.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, pill));
             await SettleAsync();
-            Check("private mode says so, plainly", El<Border>("PrivateBar").Visibility == Visibility.Visible);
+            var privateBannerText = string.Join(" ", Texts(El<Border>("PrivateBar")));
+            var privateTip = pill.ToolTip as string ?? "";
+            Check("private mode says so, plainly, with 'LLM (brain)' and the one-line identity note",
+                El<Border>("PrivateBar").Visibility == Visibility.Visible
+                && privateBannerText.Contains("LLM (brain)") && privateBannerText.Contains("one-line TolkienAI identity")
+                && privateTip.Contains("LLM (brain)") && privateTip.Contains("one-line TolkienAI identity"),
+                $"banner={privateBannerText} | tip={privateTip}");
             await TypeAsync("Draft", "what is 2+2? [private]");
             await ClickAsync("Send");
             await UntilAsync("the private answer", () => OnScreen("You said: what is 2+2? [private]"));
@@ -572,7 +745,10 @@ public static class UiTest
             var pick = typeof(MainWindow).GetMethod("OnBrainOption", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             pick.Invoke(_window, new object[] { new Button { DataContext = options.First(c => c.Name == "gemini") }, new RoutedEventArgs() });
             await SettleAsync();
-            Check("the pick shows in the header", El<TextBlock>("BrainChip").Text == "brain: gemini");
+            Check("the pick shows in the header with 'LLM (brain)' copy",
+                El<TextBlock>("BrainChip").Text == "LLM (brain): gemini"
+                && (El<Button>("BrainButton").ToolTip as string ?? "").Contains("LLM (brain)"),
+                El<TextBlock>("BrainChip").Text);
 
             // Activity: the audit log, read-only (a row of the "more" pop-up)
             await ClickAsync(El<Button>("MenuActivity"));
@@ -742,7 +918,7 @@ public static class UiTest
             // Pairing and Status stay as they were
             El<RadioButton>("NavStatus").IsChecked = true;
             await UntilAsync("status loads", () => OnScreen("TOKEN COUNTERS") && Texts(El<ItemsControl>("ServiceFacts")).Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d+\.\d+\.\d+$")));
-            Check("the Status screen still works", Texts(El<ItemsControl>("BrainList")).Contains("gemini"));
+            Check("the Status screen still works and labels the section LLMS (BRAINS)", Texts(El<ItemsControl>("BrainList")).Contains("gemini") && OnScreen("LLMS (BRAINS)"));
             await ShotAsync("17-status");
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or ApiException)

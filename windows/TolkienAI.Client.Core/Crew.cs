@@ -15,11 +15,31 @@ public static class Departments
     public const string Headquarters = "Headquarters";
     public const string Ungrouped = "No group yet";
 
-    /// <summary>The avatar colours offered when making a bot: TolkienAI's own palette (sage is the chief's).</summary>
+    /// <summary>The avatar colours offered when making a bot: TolkienAI's own palette (sage is the chief's; no teal).</summary>
     public static readonly string[] AvatarPalette =
     {
-        "#6fb39f", "#d98c5f", "#7aa2d6", "#c58fc9", "#d9c35f", "#8fc97a", "#d97a8c", "#5fc9c3", "#b3a16f", "#9a8fd9", "#d9a05f", "#6f9fb3",
+        "#6fb39f", "#d98c5f", "#7aa2d6", "#c58fc9", "#d9c35f", "#8fc97a", "#d97a8c", "#a3b36f", "#b3a16f", "#9a8fd9", "#d9a05f", "#6f9fb3",
     };
+
+    /// <summary>
+    /// The colour a bot is drawn in. Teal and mint are retired: a bot that still has one (the service's own list and
+    /// older bots may) is drawn in the colour that replaced it.
+    /// </summary>
+    public static string Drawn(string? hex) => (hex ?? "").Trim().ToLowerInvariant() switch
+    {
+        "#5fc9c3" or "#84c4b1" => "#a3b36f",
+        _ => hex ?? "",
+    };
+
+    /// <summary>
+    /// A colour for a new bot: the first in the palette (after the chief's sage) that no bot has yet, else the next in
+    /// turn. Sent with the new bot, so the service never falls back to a colour of its own.
+    /// </summary>
+    public static string FreeColor(IEnumerable<string?> taken)
+    {
+        var used = taken.Select(h => (h ?? "").Trim().ToLowerInvariant()).ToList();
+        return AvatarPalette.Skip(1).FirstOrDefault(h => !used.Contains(h)) ?? AvatarPalette[1 + used.Count % (AvatarPalette.Length - 1)];
+    }
 
     /// <summary>
     /// Bots sorted into the owner's groups. A group is only a field on the bot: naming one creates it.

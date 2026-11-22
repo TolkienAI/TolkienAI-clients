@@ -70,7 +70,7 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         var on = 1;
         _ = DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int));          // DWMWA_USE_IMMERSIVE_DARK_MODE
-        var caption = 0x001A1715;                                          // #15171a as 0x00BBGGRR
+        var caption = 0x00151210;                                          // #101215 (the top bar) as 0x00BBGGRR
         _ = DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));     // DWMWA_CAPTION_COLOR (Windows 11)
     }
 
@@ -79,6 +79,7 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (_crew is not null) return; // started by a test with its own client
+        BeginSplash();
         try
         {
             _pairing = _store.Load();
@@ -94,6 +95,8 @@ public partial class MainWindow : Window
     /// <summary>Shows the pairing screen or the shell, and reads the team if this PC is paired.</summary>
     private async Task StartAsync()
     {
+        ApplyMode(UiModes.IsAdvanced(_prefs.UiMode), save: false);   // a fresh install has no choice saved: Simple
+        AvatarsFor.Picks = _prefs.AvatarPicks;
         var paired = _pairing is not null && _client is not null;
         if (paired)
         {
@@ -104,13 +107,14 @@ public partial class MainWindow : Window
             _crew.Changed += Render;
         }
         ShowPaired(paired);
-        if (!paired) return;
+        if (!paired) { SplashReady(); return; }
         ApplyPrivate();
         await RefreshChiefAsync();
         try { await _crew!.LoadChiefHistoryAsync(); } catch (ApiException) { /* an empty chat is fine */ }
         try { await _crew!.RefreshTeamAsync(); } catch (ApiException ex) { ShowError(ex); }
         try { await _crew!.RefreshCommandsAsync(); } catch (ApiException) { /* an older service has no commands */ }
         Render();
+        SplashReady();                                 // the team is drawn: the opening can go
         EnsurePictures();
         await LoadSettingsForAlertsAsync();
     }
@@ -148,6 +152,7 @@ public partial class MainWindow : Window
     {
         LocalPrefs.InMemoryOnly = true;                // never the owner's own preferences file
         _prefs = new LocalPrefs();
+        BeginSplash();                                 // the window is never shown here, so Loaded never runs
         _client = client;
         _pairing = pairing;
         await StartAsync();
@@ -299,7 +304,7 @@ public partial class MainWindow : Window
         catch (NeedsConfirmationException blocked)
         {
             // Served contract: nothing was sent to the brain. Show the warning; only a yes resends.
-            if (!await AskAsync("Before this goes to that brain", blocked.Message, "Send it anyway", "Do not send"))
+            if (!await AskAsync("Before this goes to that LLM (brain)", blocked.Message, "Send it anyway", "Do not send"))
             {
                 notSent?.Invoke(blocked.Message);
                 return false;
@@ -384,7 +389,7 @@ public partial class MainWindow : Window
         TokenChip.ToolTip = $"This conversation: {_crew.SessionTokens:N0} tokens over {turns:N0} turn(s), as the service's token counter has them"
                             + (_crew.LastTurnTokens > 0 ? $"; the last reply used {_crew.LastTurnTokens:N0}." : ".");
         var brain = _crew.ChiefBrain ?? _lastStatus?.DefaultBrain ?? "—";
-        BrainChip.Text = _crew.ChiefBrain is null ? $"brain: {brain} (default)" : $"brain: {brain}";
+        BrainChip.Text = _crew.ChiefBrain is null ? $"LLM (brain): {brain} (default)" : $"LLM (brain): {brain}";
     }
 
     /// <summary>Fills the chief's status line and the brain chip from /api/status. Quiet on failure.</summary>
@@ -413,6 +418,9 @@ public partial class MainWindow : Window
     private void Render()
     {
         if (_crew is null || MainPanel.Visibility != Visibility.Visible) return;
+        // While the chief is answering in the open chat, it wears its thinking face.
+        AvatarsFor.Busy.Clear();
+        if (_crew.Sending) AvatarsFor.Busy.Add(_crew.Chief?.Id ?? "chief");
         RenderSidebar();
         RenderReview();
         switch (_view)

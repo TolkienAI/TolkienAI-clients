@@ -7,25 +7,30 @@ using TolkienAI.Client;
 
 namespace TolkienAI.Windows;
 
-/// <summary>Bot avatars: a colour and a glyph from the service, drawn here. No image files.</summary>
+/// <summary>
+/// Bot letters: a bot drawn as its letter instead of a template face (the owner's choice on this PC, or the
+/// fallback when the art cannot be read). A colour and a glyph from the service, drawn here.
+/// </summary>
 public static class Avatars
 {
     private static readonly Dictionary<string, ImageSource> Cache = new();
-    private static readonly Typeface Face = new(new FontFamily("Segoe UI Variable Text, Segoe UI, Segoe UI Emoji"),
+    private static readonly Typeface Face = new(new FontFamily("Sitka Heading, Georgia, Segoe UI Emoji"),
         FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly Color Gold = Color.FromRgb(0xf0, 0xc0, 0x60);
+    private static readonly Color Tile = Color.FromRgb(0x23, 0x26, 0x2b);
 
-    /// <summary>The chief (TolkienAI itself): sage, with a T.</summary>
-    public static ImageSource Chief { get; } = For("#6fb39f", "T");
+    /// <summary>The chief (TolkienAI itself) at rest: the robot face; its gold letter if the art cannot be read.</summary>
+    public static ImageSource Chief => AvatarArt.Face("faces-robot", AvatarState.Idle) ?? For("#f0c060", "T");
 
     public static Color Parse(string? hex)
     {
-        var h = (hex ?? "").Trim().TrimStart('#');
+        var h = Departments.Drawn(hex).Trim().TrimStart('#'); // a retired teal is drawn in its replacement
         return h.Length == 6 && int.TryParse(h, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v)
             ? Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v)
-            : Color.FromRgb(0x6f, 0xb3, 0x9f);
+            : Gold;
     }
 
-    /// <summary>A soft tinted tile, an open ring in the bot's colour, and its glyph in the middle.</summary>
+    /// <summary>A dark tile edged in the bot's colour, a facet in its corner as on the TolkienAI mark, and its glyph in the serif.</summary>
     public static ImageSource For(string? colorHex, string? glyph)
     {
         var key = $"{colorHex}|{glyph}";
@@ -34,15 +39,20 @@ public static class Avatars
         var ink = new SolidColorBrush(color);
         var group = new DrawingGroup();
         group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 40, 40))));
-        var tile = new LinearGradientBrush(Color.FromArgb(0x58, color.R, color.G, color.B), Color.FromArgb(0x24, color.R, color.G, color.B), 45);
-        group.Children.Add(new GeometryDrawing(tile, null, new RectangleGeometry(new Rect(0, 0, 40, 40), 12, 12)));
-        // an open ring: most of a circle, as on the TolkienAI mark
-        var ring = Geometry.Parse("M32.2,14.6 A13.6,13.6 0 1 0 33.4,22.4");
-        group.Children.Add(new GeometryDrawing(null, new Pen(ink, 2.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, ring));
+        var tile = new RectangleGeometry(new Rect(1.5, 1.5, 37, 37), 7, 7);
+        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Tile), null, tile));
+        var facet = new DrawingGroup { ClipGeometry = tile };
+        facet.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x5a, color.R, color.G, color.B)), null,
+            Geometry.Parse("M24,0 L40,0 L40,16 Z")));
+        group.Children.Add(facet);
+        group.Children.Add(new GeometryDrawing(null, new Pen(ink, 1.6), tile));
         var text = string.IsNullOrWhiteSpace(glyph) ? "?" : glyph!.Trim();
         var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face,
-            text.Length > 1 && text.All(c => c < 0x2000) ? 12.5 : 16.5, ink, 1.0);
-        var mark = formatted.BuildGeometry(new Point(20 - formatted.WidthIncludingTrailingWhitespace / 2, 20 - formatted.Height / 2));
+            text.Length > 1 && text.All(c => c < 0x2000) ? 14 : 20, ink, 1.0);
+        var mark = formatted.BuildGeometry(new Point(0, 0));
+        var bounds = mark.Bounds;
+        if (!bounds.IsEmpty)
+            mark.Transform = new TranslateTransform(20 - (bounds.X + bounds.Width / 2), 20.5 - (bounds.Y + bounds.Height / 2));
         group.Children.Add(new GeometryDrawing(ink, null, mark));
         group.Freeze();
         var image = new DrawingImage(group);
@@ -52,7 +62,7 @@ public static class Avatars
     }
 
     public static ImageSource For(Avatar? avatar, string fallbackName = "") =>
-        For(string.IsNullOrEmpty(avatar?.Color) ? "#6fb39f" : avatar!.Color,
+        For(string.IsNullOrEmpty(avatar?.Color) ? "#f0c060" : avatar!.Color,
             string.IsNullOrEmpty(avatar?.Glyph) ? (fallbackName.Length > 0 ? fallbackName[..1].ToUpperInvariant() : "?") : avatar!.Glyph);
 }
 
@@ -82,7 +92,10 @@ public sealed class ChatMessage
     public bool IsError { get; init; }
     /// <summary>The owner's line of a private (Q&amp;A-only) exchange: kept in this window only.</summary>
     public bool IsPrivate { get; init; }
-    public Brush BubbleBrush => (Brush)Application.Current.Resources[IsError ? "BadSurface" : "Surface"];
+    /// <summary>A bot's words sit on the page; only an error gets a ground of its own.</summary>
+    public Brush BubbleBrush => IsError ? (Brush)Application.Current.Resources["BadSurface"] : Brushes.Transparent;
+    /// <summary>The rule in the margin beside a bot's words: gold, or red for an error.</summary>
+    public Brush RuleBrush => (Brush)Application.Current.Resources[IsError ? "Bad" : "Rule"];
 }
 
 /// <summary>A bot at work on an open task: the three dots, its status and what it is doing now.</summary>
@@ -159,7 +172,7 @@ public sealed class ApprovalCard : Observable
 
     public Brush OutcomeBrush => (Brush)Application.Current.Resources[_a.Status switch
     {
-        "approved" or "running" or "done" => "Accent",
+        "approved" or "running" or "done" => "Ok",
         "denied" => "Bad",
         _ => "Warn",
     }];
@@ -242,7 +255,7 @@ public sealed class HistoryRow
         };
         DecisionBrush = (Brush)Application.Current.Resources[Decision switch
         {
-            "Approved" => "Accent",
+            "Approved" => "Ok",
             "Denied" => "Bad",
             _ => "Warn",
         }];
@@ -283,7 +296,7 @@ public sealed class BrainRow
     public string OwnerAction { get; init; } = "";
     public bool HasOwnerAction => OwnerAction.Length > 0;
     public bool IsDefault { get; init; }
-    public Brush StateBrush => (Brush)Application.Current.Resources[State == "ready" ? "Accent" : "Warn"];
+    public Brush StateBrush => (Brush)Application.Current.Resources[State == "ready" ? "Ok" : "Warn"];
 }
 
 public sealed class DoorChip
@@ -291,7 +304,7 @@ public sealed class DoorChip
     public string Name { get; init; } = "";
     public bool On { get; init; }
     public string State => On ? "on" : "off";
-    public Brush Dot => (Brush)Application.Current.Resources[On ? "Accent" : "TextFaint"];
+    public Brush Dot => (Brush)Application.Current.Resources[On ? "Ok" : "TextFaint"];
 }
 
 public sealed class CounterTile
@@ -338,14 +351,30 @@ public sealed class BotRow
     public Brush PreviewBrush => (Brush)Application.Current.Resources[NeedsYou ? "Warn" : "TextDim"];
     public Brush TagBrush => (Brush)Application.Current.Resources[IsChief ? "AccentHi" : "TextDim"];
     public Brush TagBack => (Brush)Application.Current.Resources[IsChief ? "AccentDim" : "SurfaceHi"];
-    public Brush RowBrush => IsSelected ? (Brush)Application.Current.Resources["Surface"] : Brushes.Transparent;
+    /// <summary>A card on the bench: raised when it is the open bot, plain otherwise.</summary>
+    public Brush RowBrush => (Brush)Application.Current.Resources[IsSelected ? "SurfaceHi" : "Surface"];
     public string AutomationName => "bot " + Name;
+    /// <summary>What the bot's face shows right now (idle, working, thinking, done, needs you, failed).</summary>
+    public AvatarState? Face { get; init; }
+    /// <summary>The face in words, for screen readers and the tooltip: "Ada needs you".</summary>
+    public string FaceHelp => Face switch
+    {
+        AvatarState.Idle => $"{Name} is resting",
+        AvatarState.Working => $"{Name} is working",
+        AvatarState.Thinking => $"{Name} is thinking",
+        AvatarState.Done => $"{Name} has just finished",
+        AvatarState.NeedsYou => $"{Name} needs you",
+        AvatarState.Failed => $"{Name}'s last task failed",
+        _ => "",
+    };
+    /// <summary>The selected card's top rule on the bench.</summary>
+    public Brush Rule => IsSelected ? (Brush)Application.Current.Resources["Gold"] : Brushes.Transparent;
     /// <summary>The gear on the row: what a screen reader and the tooltip call it.</summary>
     public string SettingsName => "Settings for " + Name;
     public string SettingsTip => $"{Name}'s settings";
 }
 
-/// <summary>A group in the sidebar: the owner's name for it, and its bots.</summary>
+/// <summary>A group on the bench: the owner's name for it, and its bots.</summary>
 public sealed class GroupRow
 {
     public string Title { get; init; } = "";
@@ -382,7 +411,7 @@ public sealed class MapBot
         Id = bot.Id;
         Name = bot.Name;
         Role = bot.Role.Length == 0 ? "no role yet" : bot.Role;
-        Model = (string.IsNullOrEmpty(bot.BrainEffective) ? "default brain" : bot.BrainEffective!)
+        Model = (string.IsNullOrEmpty(bot.BrainEffective) ? "default LLM (brain)" : bot.BrainEffective!)
                 + (bot.BrainKind == "abliterated" ? " · abliterated" : "");
         Avatar = AvatarsFor.Bot(bot);
         Status = Transcript.StatusWord(bot.Status);
@@ -432,31 +461,46 @@ public sealed class Choice : Observable
     }
 }
 
-/// <summary>A colour swatch in the avatar picker.</summary>
-public sealed class Swatch
-{
-    public string Hex { get; init; } = "";
-    public bool Selected { get; init; }
-    public Brush Fill => new SolidColorBrush(Avatars.Parse(Hex));
-    public Brush Ring => Selected ? (Brush)Application.Current.Resources["Text"] : Brushes.Transparent;
-    public string AutomationName => "colour " + Hex;
-}
-
 /// <summary>A row of the @ hint above the composer.</summary>
 public sealed record HintRow(string Tag, string Label);
 
 // ---- the bot panel's settings sections (MainWindow.Settings.cs) ----
 
-/// <summary>One tile in the mascot builder: an expression or a body, drawn in the bot's colour.</summary>
-public sealed class LookTile
+/// <summary>
+/// One template in the avatar picker: its resting face and its name, outlined in gold when it is the bot's.
+/// Picking another flips Selected in place, so the tile under the keyboard keeps its focus.
+/// </summary>
+public sealed class TemplateTile : Observable
 {
-    /// <summary>"expression" or "body": which part of the look this tile sets.</summary>
-    public string Kind { get; init; } = "";
+    private bool _selected;
+    public string Id { get; init; } = "";
     public string Name { get; init; } = "";
-    public ImageSource Image { get; init; } = Avatars.Chief;
-    public bool Selected { get; init; }
-    public Brush Ring => Selected ? (Brush)Application.Current.Resources["Gold"] : Brushes.Transparent;
-    public string AutomationName { get; init; } = "";
+    public string Blurb { get; init; } = "";
+    public ImageSource? Image { get; init; }
+    public bool Selected
+    {
+        get => _selected;
+        set
+        {
+            if (_selected == value) return;
+            _selected = value;
+            Changed();
+            Changed(nameof(Ring));
+            Changed(nameof(NameBrush));
+            Changed(nameof(AutomationName));
+        }
+    }
+    public Brush Ring => (Brush)Application.Current.Resources[Selected ? "Gold" : "Line"];
+    public Brush NameBrush => (Brush)Application.Current.Resources[Selected ? "Gold" : "TextDim"];
+    public string AutomationName => $"Template {Name}{(Selected ? ", chosen" : "")}";
+}
+
+/// <summary>One face in the picker's preview: a state and how the chosen template draws it.</summary>
+public sealed class StateFace
+{
+    public string Word { get; init; } = "";
+    public ImageSource? Image { get; init; }
+    public string AutomationName => "Face when " + Word;
 }
 
 public sealed class SkillRow : Observable
