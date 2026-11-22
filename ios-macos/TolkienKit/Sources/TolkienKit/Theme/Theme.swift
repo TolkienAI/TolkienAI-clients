@@ -47,5 +47,5 @@ public extension View {
 /// The credit line, in ONE place. Its wording belongs to a separate job — this file carries the line exactly
 /// as the build brief quotes it and must not be edited as part of the iOS/macOS layout.
 public enum Credit {
-    public static let line = "Dreamed by Tolkien · Coded by Muse"
+    public static let line = "Dreamed by Tolkien · Coded by Muse & Claude"
 }

@@ -57,7 +57,7 @@ fun PairingScreen(vm: AppViewModel) {
         ) {
             PairingHero(210.dp)
             Text("TolkienAI", style = MaterialTheme.typography.headlineMedium)
-            Text("Dreamed by Tolkien · Coded by Muse", color = cs.onSurfaceVariant,
+            Text("Dreamed by Tolkien · Coded by Muse & Claude", color = cs.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall, letterSpacing = 0.5.sp)
             Spacer(Modifier.height(24.dp))
             Panel(Modifier.fillMaxWidth()) {
