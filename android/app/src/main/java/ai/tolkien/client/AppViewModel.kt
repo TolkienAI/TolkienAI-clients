@@ -46,9 +46,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Where the owner is. The team list is home once paired; Back walks towards it. */
-enum class Screen { Team, Chief, Bot, Thread, TeamMap, History, Status, Settings, Commands, Library, Routines, Templates }
-
 /** One page of a bot's settings. */
 enum class Section(val title: String) {
     Identity("Identity"), Soul("Soul"), Skills("Skills"), Memory("Memory"), Library("Library"), Routines("Routines"),
@@ -83,7 +80,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The team: bots, threads, approvals, the chief's chat. Mirrored from [controller] on every change. */
     var crew by mutableStateOf(CrewState()); private set
-    var screen by mutableStateOf(Screen.Team); private set
+    /** Where the owner is: the selected tab and each tab's own back stack. */
+    var nav by mutableStateOf(NavState()); private set
+    val screen: Screen get() = nav.screen
+    val tab: Tab get() = nav.tab
     var reviewOpen by mutableStateOf(false); private set
     var newSheet by mutableStateOf<NewSheet?>(null); private set
     /** The chief's words about the last task handed over ("Handing this to Wren…"), shown once. */
@@ -101,7 +101,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var settings by mutableStateOf(SettingsState()); private set
     /** The settings page open, when [screen] is [Screen.Settings]; null is the list of sections. */
     var section by mutableStateOf<Section?>(null); private set
-    private var settingsFrom = Screen.Team
 
     /** Private mode (this phone only): the chief answers as plain Q&A. */
     var privateMode by mutableStateOf(prefs.privateMode); private set
@@ -179,7 +178,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         templatesCtl = null
         templates = TemplatesState()
         avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
-        crew = CrewState(); screen = Screen.Team; reviewOpen = false; newSheet = null; notice = null; flash = null
+        crew = CrewState(); nav = NavState(); reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
         privateMode = false; chatBrain = ""
         status = null; statusError = null; confirm = null; working = false; reachable = null
@@ -191,9 +190,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         controller = CrewController(c, ::token, sessionId) { crew = it }
         settingsCtl = SettingsController(c, ::token) { settings = it }
         templatesCtl = TemplatesController(c, ::token) { templates = it }
-        screen = Screen.Team
+        nav = NavState()
         run(quiet = true) { ctl().loadChiefHistory() }
-        run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts() }
+        run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts(); ctl().refreshRecent() }
         run(quiet = true) { sctl().loadCommands() }
         refreshStatus(quiet = true)
         pollJob?.cancel()
@@ -202,7 +201,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(5_000) // the contract's poll interval
                 if (foreground && paired) {
-                    run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts() }
+                    run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts(); if (tab == Tab.Chat) ctl().refreshRecent() }
                     if (screen == Screen.Bot || screen == Screen.Thread) run(quiet = true) { ctl().refreshOpenBot() }
                     if (tick % 3 == 0) refreshStatus(quiet = true)
                     tick++
@@ -263,9 +262,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- getting around ----
 
+    /** A tab tapped in the bar. Tapping the tab you are on returns to its root; another tab comes back as you left it. */
+    fun selectTab(t: Tab) {
+        nav = nav.select(t)
+        resume(nav.current)
+        onShown(nav.current.screen)
+    }
+
+    /** Open a screen: a tab's root switches to that tab; anything else is pushed on the current tab. */
     fun go(to: Screen) {
-        screen = to
+        val root = Tab.entries.firstOrNull { it.root == to }
+        if (root != null) return selectTab(root)
+        nav = nav.push(Dest(to))
+        onShown(to)
+    }
+
+    /** What a screen needs read when it opens (quietly: the screen says if a read failed). */
+    private fun onShown(to: Screen) {
         when (to) {
+            Screen.Chat -> run(quiet = true) { ctl().refreshRecent() }
             Screen.History -> refreshApprovals(quiet = true)
             Screen.Commands -> run(quiet = true) { sctl().loadCommands() }
             Screen.Library -> run(quiet = true) { sctl().loadLibrary() }
@@ -275,13 +290,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Tap the chief: straight into its chat. */
-    fun openChief() { screen = Screen.Chief }
+    /**
+     * After the place on screen changed (a tab switch, Back): make the open bot, thread or settings match it,
+     * since each tab's stack can hold a different bot than the one the controllers last opened.
+     */
+    private fun resume(d: Dest) {
+        val bot = d.botId ?: return
+        when (d.screen) {
+            Screen.Bot, Screen.Thread -> run {
+                if (crew.openBot?.bot?.id != bot) ctl().openBot(bot)
+                if (d.screen == Screen.Bot) {
+                    if (crew.openThreadId != null) ctl().closeThread()
+                } else d.threadId?.let { t ->
+                    if (crew.openThreadId != t) { if (t == CrewController.NEW_THREAD) ctl().startThread() else ctl().openThread(t) }
+                }
+            }
+            Screen.Settings -> if (settings.botId != bot) { section = null; loadSettings(bot) }
+            else -> Unit
+        }
+    }
 
-    /** Tap a bot: its threads and tasks. (The chief opens its chat instead.) */
+    /** Tap the chief: its chat, on the Chat tab, from wherever you are. */
+    fun openChief() { nav = nav.show(Tab.Chat, Dest(Screen.Chief)) }
+
+    /** Tap a bot: its threads and tasks, on the current tab. (The chief opens its chat instead.) */
     fun openBot(id: String) {
         if (crew.bot(id)?.isChief == true) return openChief()
-        run { ctl().openBot(id); screen = Screen.Bot }
+        run { ctl().openBot(id); nav = nav.push(Dest(Screen.Bot, id)) }
     }
 
     /** Tap a thread: the chat with that bot. [botId] is given when the tap comes from outside the bot's page. */
@@ -289,21 +324,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (botId != null && crew.openBot?.bot?.id != botId) ctl().openBot(botId)
         ctl().openThread(threadId)
         section = null
-        screen = Screen.Thread
+        nav = nav.push(Dest(Screen.Thread, crew.openBot?.bot?.id, threadId))
     }
 
-    fun newThread() { controller?.startThread(); screen = Screen.Thread }
+    fun newThread() {
+        controller?.startThread()
+        nav = nav.push(Dest(Screen.Thread, crew.openBot?.bot?.id, CrewController.NEW_THREAD))
+    }
 
-    /** Back: one step towards the team list. False when already home (the activity then leaves). */
+    /** The thread on top got its real id (the first task was sent): keep the stack pointing at it. */
+    private fun adoptOpenThread() {
+        if (screen == Screen.Thread) nav = nav.replaceTop(Dest(Screen.Thread, crew.openBot?.bot?.id, crew.openThreadId))
+    }
+
+    /** Whether Back would do anything here; false only on the home tab's root (where it leaves the app). */
+    val canGoBack: Boolean get() = nav.canGoBack || section != null
+
+    /**
+     * Back: out of a settings page, else one level up this tab's stack, else to the home tab. False when
+     * already at the home tab's root (the activity then leaves).
+     */
     fun back(): Boolean {
         when {
             screen == Screen.Settings && section == Section.Memory && settings.topic !is Load.Idle -> settingsCtl?.closeTopic()
             screen == Screen.Settings && section != null -> section = null
-            screen == Screen.Settings -> screen = settingsFrom.takeIf { it != Screen.Settings } ?: Screen.Team
-            screen == Screen.Thread -> { controller?.closeThread(); screen = Screen.Bot }
-            screen == Screen.Bot -> { controller?.closeBot(); screen = Screen.Team }
-            screen != Screen.Team -> screen = Screen.Team
-            else -> return false
+            else -> {
+                val next = nav.back() ?: return false
+                nav = next
+                resume(next.current)
+            }
         }
         return true
     }
@@ -312,9 +361,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The settings of one bot: a page of sections, each with a one-line summary of where it stands. */
     fun openSettings(botId: String) {
-        if (screen != Screen.Settings) settingsFrom = screen
         section = null
-        screen = Screen.Settings
+        val dest = Dest(Screen.Settings, botId)
+        nav = if (screen == Screen.Settings) nav.replaceTop(dest) else nav.push(dest)
+        loadSettings(botId)
+    }
+
+    private fun loadSettings(botId: String) {
         run {
             sctl().open(botId)
             settings.settings.valueOrNull?.let(::learn)
@@ -432,7 +485,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val names = done.botNames.ifEmpty { listOf(card.name) }
             notice = if (card.isTeam) "${card.name} is on your team: ${names.joinToString(", ")}."
                 else "${names.first()} is on your team — say hello."
-            screen = Screen.Team
+            nav = nav.show(Tab.Bots)   // the new bot(s) are in the contact list
         }
     }
 
@@ -502,7 +555,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             PendingConfirm(warning, retry = { sendBot(text, confirmWarning = true) })
         }) {
             val sent = ctl().sendToBot(wire, confirmWarning)
-            if (sent != null) { notice = sent.chief; screen = Screen.Thread }
+            if (sent != null) { notice = sent.chief; adoptOpenThread() }
         }
     }
 
@@ -514,7 +567,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             PendingConfirm(warning, retry = { newTask(botId, text, confirmWarning = true) })
         }) {
             val sent = ctl().newTask(botId, expand(text), confirmWarning)
-            newSheet = null; notice = sent.chief; screen = Screen.Thread
+            newSheet = null; notice = sent.chief
+            nav = nav.push(Dest(Screen.Thread, crew.openBot?.bot?.id, crew.openThreadId))
         }
     }
 
@@ -525,7 +579,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         run(onDone = { working = false }) {
             val bot = ctl().createBot(fields)
             newSheet = null
-            ctl().openBot(bot.id); screen = Screen.Bot
+            ctl().openBot(bot.id); nav = nav.push(Dest(Screen.Bot, bot.id))
         }
     }
 

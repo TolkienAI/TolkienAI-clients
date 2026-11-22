@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only to scan the pairing QR code; asked for when the user taps Scan QR. Not required: the camera is optional hardware. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Only for the per-bot alerts the owner switches on (Voice & alerts); asked for at that moment. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

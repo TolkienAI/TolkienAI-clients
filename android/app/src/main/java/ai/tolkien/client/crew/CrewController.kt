@@ -29,6 +29,8 @@ data class CrewState(
     val threadHistory: List<HistoryMessage> = emptyList(),
     val chiefHistory: List<HistoryMessage> = emptyList(),
     val chiefLocal: List<LocalLine> = emptyList(),
+    /** Each bot's threads as last read, for the Chat tab's inbox (see [Inbox.recent]). */
+    val threadsByBot: Map<String, List<ai.tolkien.client.api.BotThread>> = emptyMap(),
     val footers: Map<String, String> = emptyMap(),
     /** A turn with the chief is in flight (it can wait on an approval for up to ten minutes). */
     val sending: Boolean = false,
@@ -42,6 +44,8 @@ data class CrewState(
     val teamCards: List<TeamCard> get() = Team.cards(bots)
     val departments: List<Department> get() = Departments.of(bots)
     val chief: Bot? get() = bots.firstOrNull { it.isChief }
+    /** Threads across bots, newest first: the inbox under the chief's conversation. */
+    val recentThreads: List<RecentThread> get() = Inbox.recent(bots, threadsByBot)
     fun bot(id: String): Bot? = bots.firstOrNull { it.id == id }
     /** Approvals History: past decisions only, newest first. */
     val history: List<Approval> get() = approvals.filter { !it.pending }
@@ -118,6 +122,30 @@ class CrewController(
             reviewCount = maxOf(list.reviewCount, review.size), approvals = approvals, loaded = true))
         noteChiefApprovals()
         if (awaited.isNotEmpty()) loadChiefHistory()
+    }
+
+    private val threadSigs = mutableMapOf<String, String>()
+
+    /**
+     * The Chat tab's inbox: every bot's threads. They come from GET /bots/{id} (already served); a bot is
+     * read again only when its card changed (new task, new status), so a quiet team costs no calls.
+     */
+    suspend fun refreshRecent() {
+        val crew = state.bots.filter { !it.isChief }
+        val byBot = state.threadsByBot.filterKeys { id -> crew.any { it.id == id } }.toMutableMap()
+        var changed = byBot.size != state.threadsByBot.size
+        for (b in crew) {
+            val sig = Inbox.signature(b)
+            if (threadSigs[b.id] == sig && b.id in byBot) continue
+            try {
+                byBot[b.id] = learn(api.bot(token(), b.id)).threads
+                threadSigs[b.id] = sig
+                changed = true
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) throw e   // anything else: this bot's threads just stay as they were
+            }
+        }
+        if (changed) set(state.copy(threadsByBot = byBot))
     }
 
     suspend fun refreshApprovals() = set(state.copy(approvals = api.approvals(token(), includeClosed = true)))

@@ -2,33 +2,34 @@ package ai.tolkien.client
 
 import ai.tolkien.client.crew.Mentions
 import ai.tolkien.client.crew.Transcript
+import ai.tolkien.client.settings.SlashCommands
+import ai.tolkien.client.ui.AlertsScreen
+import ai.tolkien.client.ui.AppSettingsScreen
 import ai.tolkien.client.ui.ApprovalsHistoryScreen
 import ai.tolkien.client.ui.BotAvatar
 import ai.tolkien.client.ui.BotPage
-import ai.tolkien.client.ui.BottomBar
+import ai.tolkien.client.ui.BotsScreen
+import ai.tolkien.client.ui.BottomNav
 import ai.tolkien.client.ui.BrandMark
+import ai.tolkien.client.ui.ChatInboxScreen
 import ai.tolkien.client.ui.ChatPane
 import ai.tolkien.client.ui.ChiefStrip
 import ai.tolkien.client.ui.CommandsScreen
-import ai.tolkien.client.ui.LibraryScreen
-import ai.tolkien.client.ui.RoutinesScreen
-import ai.tolkien.client.ui.SettingsScreen
-import ai.tolkien.client.ui.ThreadStrip
-import ai.tolkien.client.settings.SlashCommands
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import ai.tolkien.client.ui.EmptyState
 import ai.tolkien.client.ui.Ico
 import ai.tolkien.client.ui.Illustration
+import ai.tolkien.client.ui.LibraryScreen
 import ai.tolkien.client.ui.NewSheetHost
 import ai.tolkien.client.ui.PairingScreen
 import ai.tolkien.client.ui.Pill
 import ai.tolkien.client.ui.ReviewSheet
-import ai.tolkien.client.ui.Sidebar
+import ai.tolkien.client.ui.RoutinesScreen
+import ai.tolkien.client.ui.SettingsScreen
 import ai.tolkien.client.ui.Speaker
 import ai.tolkien.client.ui.StatusScreen
 import ai.tolkien.client.ui.TeamMapScreen
-import ai.tolkien.client.ui.TeamScreen
+import ai.tolkien.client.ui.TeamsScreen
+import ai.tolkien.client.ui.ThreadStrip
 import ai.tolkien.client.ui.TolkienTheme
 import ai.tolkien.client.ui.Tone
 import android.os.Bundle
@@ -37,7 +38,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,38 +50,32 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -112,26 +106,22 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * The shell once paired. Home is the team list. The sidebar (search, inbox by group, tools, the owner)
- * is a drawer; the bot detail panel slides in from the right; "To review" and "+ New" sit in the
- * bottom bar. There is no Approvals tab: requests are answered in their chat or from "To review".
+ * The shell once paired: a top bar for where you are, the screen, and four tabs along the bottom
+ * (Bots, Chat, Teams, Settings), each with its own back stack. There is no drawer. "To review" is
+ * counted on the Teams tab and sits above the composer in a chat; "+ New" lives on Bots (a bot) and Teams (a task).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AppShell(vm: AppViewModel) {
     val cs = MaterialTheme.colorScheme
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     var confirmUnpair by remember { mutableStateOf(false) }
     val keyboard = WindowInsets.isImeVisible
     val screen = vm.screen
-    val inChat = screen == Screen.Chief || screen == Screen.Thread
     val snack = remember { SnackbarHostState() }
     vm.flash?.let { said -> LaunchedEffect(said) { snack.showSnackbar(said); vm.clearFlash() } }
 
-    BackHandler(enabled = drawer.isOpen || screen != Screen.Team) {
-        if (drawer.isOpen) scope.launch { drawer.close() } else vm.back()
-    }
+    // Back walks out one level at a time, then to the Chat tab; only there does it let the app close.
+    BackHandler(enabled = vm.canGoBack) { vm.back() }
 
     if (confirmUnpair) AlertDialog(
         onDismissRequest = { confirmUnpair = false },
@@ -151,49 +141,43 @@ private fun AppShell(vm: AppViewModel) {
         )
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer, gesturesEnabled = screen == Screen.Team || !inChat,
-        drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = cs.surfaceContainerLowest) {
-                Sidebar(vm, close = { scope.launch { drawer.close() } }, onUnpair = { scope.launch { drawer.close() }; confirmUnpair = true })
+    Scaffold(
+        modifier = Modifier.imePadding(),
+        containerColor = cs.background,
+        topBar = { Header(vm) },
+        // The tabs are always there; only the keyboard (typing in a composer) takes their place.
+        bottomBar = { if (!keyboard) BottomNav(vm) },
+        snackbarHost = { SnackbarHost(snack) },
+    ) { inner ->
+        Column(Modifier.fillMaxSize().padding(inner)) {
+            vm.notice?.let { said ->
+                LaunchedEffect(said) { delay(8_000); vm.clearNotice() }
+                Surface(color = cs.primaryContainer, modifier = Modifier.fillMaxWidth().clickable { vm.clearNotice() }) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BrandMark(22.dp)
+                        Text(said, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    }
+                }
             }
-        },
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            Scaffold(
-                modifier = Modifier.imePadding(),
-                containerColor = cs.background,
-                topBar = { Header(vm) { scope.launch { drawer.open() } } },
-                bottomBar = { if (!keyboard && !inChat && screen != Screen.Settings) BottomBar(vm) },
-                snackbarHost = { SnackbarHost(snack) },
-            ) { inner ->
-                Column(Modifier.fillMaxSize().padding(inner)) {
-                    vm.notice?.let { said ->
-                        LaunchedEffect(said) { delay(8_000); vm.clearNotice() }
-                        Surface(color = cs.primaryContainer, modifier = Modifier.fillMaxWidth().clickable { vm.clearNotice() }) {
-                            Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                BrandMark(22.dp)
-                                Text(said, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                    Box(Modifier.weight(1f)) {
-                        when (screen) {
-                            Screen.Team -> TeamScreen(vm)
-                            Screen.Chief -> ChiefChat(vm)
-                            Screen.Bot -> BotPage(vm)
-                            Screen.Thread -> ThreadChat(vm)
-                            Screen.TeamMap -> TeamMapScreen(vm)
-                            Screen.History -> ApprovalsHistoryScreen(vm)
-                            Screen.Status -> StatusScreen(vm)
-                            Screen.Settings -> SettingsScreen(vm)
-                            Screen.Commands -> CommandsScreen(vm)
-                            Screen.Library -> LibraryScreen(vm)
-                            Screen.Routines -> RoutinesScreen(vm)
-                            Screen.Templates -> ai.tolkien.client.ui.TemplatesScreen(vm)
-                        }
-                    }
+            Box(Modifier.weight(1f)) {
+                when (screen) {
+                    Screen.Bots -> BotsScreen(vm)
+                    Screen.Chat -> ChatInboxScreen(vm)
+                    Screen.Teams -> TeamsScreen(vm)
+                    Screen.AppSettings -> AppSettingsScreen(vm) { confirmUnpair = true }
+                    Screen.Alerts -> AlertsScreen(vm)
+                    Screen.Chief -> ChiefChat(vm)
+                    Screen.Bot -> BotPage(vm)
+                    Screen.Thread -> ThreadChat(vm)
+                    Screen.TeamMap -> TeamMapScreen(vm)
+                    Screen.History -> ApprovalsHistoryScreen(vm)
+                    Screen.Status -> StatusScreen(vm)
+                    Screen.Settings -> SettingsScreen(vm)
+                    Screen.Commands -> CommandsScreen(vm)
+                    Screen.Library -> LibraryScreen(vm)
+                    Screen.Routines -> RoutinesScreen(vm)
+                    Screen.Templates -> ai.tolkien.client.ui.TemplatesScreen(vm)
                 }
             }
         }
@@ -204,7 +188,7 @@ private fun AppShell(vm: AppViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Header(vm: AppViewModel, openDrawer: () -> Unit) {
+private fun Header(vm: AppViewModel) {
     val cs = MaterialTheme.colorScheme
     val screen = vm.screen
     val bot = when (screen) {
@@ -212,16 +196,22 @@ private fun Header(vm: AppViewModel, openDrawer: () -> Unit) {
         Screen.Settings -> vm.settings.settings.valueOrNull?.bot ?: vm.crew.bot(vm.settings.botId)
         else -> vm.crew.openBot?.bot
     }
-    val deep = screen == Screen.Chief || screen == Screen.Bot || screen == Screen.Thread || screen == Screen.Settings
+    // A bot's page, thread, or settings show that bot; a tab's root shows the app.
+    val aboutBot = screen == Screen.Chief || screen == Screen.Bot || screen == Screen.Thread || screen == Screen.Settings
+    val atRoot = vm.nav.atRoot && vm.section == null
     TopAppBar(
         navigationIcon = {
-            if (deep) IconButton({ vm.back() }, Modifier.semantics { contentDescription = "Back" }) { Icon(Ico.Back, null) }
-            else IconButton(openDrawer, Modifier.semantics { contentDescription = "Menu" }) { Icon(Ico.Menu, null) }
+            if (!atRoot) IconButton({ vm.back() }, Modifier.semantics { contentDescription = "Back" }) { Icon(Ico.Back, null) }
         },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val bots = vm.crew.bots.count { !it.isChief }
                 val (title, sub) = when (screen) {
-                    Screen.Team -> "TolkienAI" to vm.baseUrl.removePrefix("https://").removePrefix("http://")
+                    Screen.Bots -> "Bots" to if (bots == 0) "just the chief" else "$bots bot${if (bots == 1) "" else "s"} + the chief"
+                    Screen.Chat -> "TolkienAI" to vm.baseUrl.removePrefix("https://").removePrefix("http://")
+                    Screen.Teams -> "Teams" to when (val n = vm.crew.reviewCount) { 0 -> "nothing waiting for you"; else -> "$n waiting for your yes" }
+                    Screen.AppSettings -> "Settings" to "this phone and the app"
+                    Screen.Alerts -> "Voice & alerts" to "notifications and reading aloud"
                     Screen.Chief -> "TolkienAI" to "chief · " + when {
                         vm.pinned(chief = true).isNotEmpty() -> "waiting for your yes"
                         vm.sending -> "thinking…"
@@ -239,8 +229,8 @@ private fun Header(vm: AppViewModel, openDrawer: () -> Unit) {
                     Screen.Templates -> "Templates" to "ready-made bots and teams"
                 }
                 when {
-                    screen == Screen.Team || screen == Screen.Chief -> BrandMark(30.dp)
-                    deep && bot != null -> BotAvatar(if (screen == Screen.Settings) vm.settings.settings.valueOrNull?.look ?: bot.avatar else bot.avatar,
+                    screen == Screen.Chat || screen == Screen.Chief -> BrandMark(30.dp)
+                    aboutBot && bot != null -> BotAvatar(if (screen == Screen.Settings) vm.settings.settings.valueOrNull?.look ?: bot.avatar else bot.avatar,
                         32.dp, status = bot.status)
                 }
                 Column {
@@ -251,12 +241,12 @@ private fun Header(vm: AppViewModel, openDrawer: () -> Unit) {
             }
         },
         actions = {
-            // In a chat the bottom bar gives way to the composer, so "To review" moves up here.
+            // In a chat the composer takes the screen, so "To review" is up here too (it is also on the Teams tab).
             val n = vm.crew.reviewCount
             if ((screen == Screen.Chief || screen == Screen.Thread) && n > 0) {
                 Pill("To review · $n", Tone.Warn, Modifier.clickable { vm.showReview(true) }, dot = true)
             }
-            if (deep && bot != null && screen != Screen.Settings) IconButton({ vm.openSettings(bot.id) },
+            if (aboutBot && bot != null && screen != Screen.Settings) IconButton({ vm.openSettings(bot.id) },
                 Modifier.semantics { contentDescription = "${bot.name} settings" }) { Icon(Ico.Gear, null) }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
