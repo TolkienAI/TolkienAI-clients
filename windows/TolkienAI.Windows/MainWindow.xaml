@@ -2044,7 +2044,7 @@
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>
-                                <Button Style="{StaticResource RowButton}" Background="{StaticResource Surface}" Padding="16,14" Click="OnNewTaskChoice"
+                                <Button Style="{StaticResource RowButton}" Background="{StaticResource Surface}" Padding="16,14" Margin="0,0,0,10" Click="OnNewTaskChoice"
                                         AutomationProperties.Name="New task">
                                     <DockPanel>
                                         <Border Background="{StaticResource AccentDim}" CornerRadius="12" Width="44" Height="44" Margin="0,0,14,0">
@@ -2056,6 +2056,41 @@
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>
+                                <Button Style="{StaticResource RowButton}" Background="{StaticResource Surface}" Padding="16,14" Click="OnNewTemplateChoice"
+                                        AutomationProperties.Name="New bot from a template">
+                                    <DockPanel>
+                                        <Border Background="{StaticResource AccentDim}" CornerRadius="12" Width="44" Height="44" Margin="0,0,14,0">
+                                            <Viewbox Width="22" Height="22"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSparkle}" Stroke="{StaticResource Accent}" /></Viewbox>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="From a template" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Text="Start from a ready-made bot, then change whatever you like." />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- a new bot, starting from a template's name, role, personality and avatar -->
+                            <StackPanel x:Name="NewFromTemplateForm" Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,0,0,10"
+                                           Text="Pick one to start from — you review it and can change anything before it is created." />
+                                <TextBlock x:Name="NewFromTemplateEmpty" Style="{StaticResource Dim}" Visibility="Collapsed" />
+                                <ItemsControl x:Name="NewFromTemplateList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:TemplateRow}">
+                                            <Button Style="{StaticResource RowButton}" Background="{StaticResource Surface}" Padding="12,10" Margin="0,0,0,8"
+                                                    Tag="{Binding}" Click="OnPickTemplate" AutomationProperties.Name="{Binding Name}">
+                                                <DockPanel>
+                                                    <Image DockPanel.Dock="Left" Source="{Binding Avatar}" Width="34" Height="34" Margin="0,0,12,0" />
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Sub}" Style="{StaticResource Dim}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
 
                             <!-- a new bot -->
@@ -2106,6 +2141,7 @@
                                 <TextBlock Style="{StaticResource Label}" Text="SOUL — PERSONALITY, IN YOUR WORDS (OPTIONAL)" Margin="0,12,0,4" />
                                 <TextBox x:Name="NewBotSoul" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84" MaxHeight="160" MaxLength="2000" VerticalScrollBarVisibility="Auto"
                                          VerticalContentAlignment="Top" Background="{StaticResource Bg}" AutomationProperties.Name="New bot soul" />
+                                <TextBlock x:Name="NewFromTemplateNote" Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
                                 <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,10,0,0"
                                            Text="It starts chat-only on the chief's default brain. Its tools (Access) and brain (Model) are in its panel once it exists." />
                                 <TextBlock x:Name="NewBotError" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />

@@ -256,7 +256,7 @@ public partial class MainWindow
     private void ShowNew(string title, FrameworkElement part)
     {
         NewTitle.Text = title;
-        foreach (var p in new FrameworkElement[] { NewChoice, NewBotForm, NewTaskForm })
+        foreach (var p in new FrameworkElement[] { NewChoice, NewBotForm, NewTaskForm, NewFromTemplateForm })
             p.Visibility = ReferenceEquals(p, part) ? Visibility.Visible : Visibility.Collapsed;
         NewOverlay.Visibility = Visibility.Visible;
     }
@@ -277,6 +277,8 @@ public partial class MainWindow
         NewBotGroup.Text = group;
         NewBotGroups.ItemsSource = Departments.GroupNames(_crew.Bots);
         NewBotError.Visibility = Visibility.Collapsed;
+        NewFromTemplateNote.Text = "";
+        NewFromTemplateNote.Visibility = Visibility.Collapsed;
         _newColor = "";
         RenderNewBot();
         ShowNew("New bot", NewBotForm);
