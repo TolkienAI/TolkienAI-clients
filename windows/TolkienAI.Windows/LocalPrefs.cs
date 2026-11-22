@@ -6,8 +6,8 @@ namespace TolkienAI.Windows;
 
 /// <summary>
 /// What this PC remembers for itself (not the service): private mode, the brain picked for the chief's chat,
-/// and which conversation with the chief is the current one. %APPDATA%\TolkienAI\desktop.json — no secrets
-/// (the token stays in Credential Manager).
+/// which conversation with the chief is the current one, and app-level settings like the open-threads cap.
+/// %APPDATA%\TolkienAI\desktop.json — no secrets (the token stays in Credential Manager).
 /// </summary>
 public sealed class LocalPrefs
 {
@@ -15,6 +15,8 @@ public sealed class LocalPrefs
     [JsonPropertyName("chief_brain")] public string? ChiefBrain { get; set; }
     /// <summary>After "Start fresh": the new conversation's id. Null = the first one, windows-&lt;node id&gt;.</summary>
     [JsonPropertyName("chief_session")] public string? ChiefSession { get; set; }
+    /// <summary>Threads a bot may have open at once before "New thread" is blocked. Settings, default 3.</summary>
+    [JsonPropertyName("max_open_threads")] public int MaxOpenThreads { get; set; } = 3;
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 

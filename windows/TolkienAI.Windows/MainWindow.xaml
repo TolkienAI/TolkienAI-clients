@@ -199,6 +199,10 @@
                     <!-- The owner -->
                     <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,12">
                         <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnSettingsOpen" Padding="6" VerticalAlignment="Center"
+                                    ToolTip="App settings" AutomationProperties.Name="App settings">
+                                <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></Viewbox>
+                            </Button>
                             <Border Width="34" Height="34" CornerRadius="17" Background="{StaticResource SurfaceHi}" Margin="0,0,10,0">
                                 <TextBlock Text="ET" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Accent}"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -2205,6 +2209,37 @@
                         </ScrollViewer>
                     </Border>
                 </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- ===== App-level settings: how the app behaves, not any one bot's panel ===== -->
+        <Grid x:Name="SettingsOverlay" Visibility="Collapsed" Background="#C00B0C0E">
+            <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" Width="460"
+                    VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24,20">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,16">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnSettingsClose" Padding="6" AutomationProperties.Name="Close app settings">
+                            <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
+                        </Button>
+                        <TextBlock Text="Settings" FontSize="18" FontWeight="SemiBold" />
+                    </DockPanel>
+
+                    <TextBlock Text="THREADS" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextFaint}" Margin="0,0,0,8" />
+                    <Border Background="{StaticResource Bg}" CornerRadius="10" Padding="14,12">
+                        <StackPanel>
+                            <TextBlock Text="Open threads per bot" FontWeight="SemiBold" />
+                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" Margin="0,2,0,10"
+                                       Text="Blocks new threads once a bot has this many open at once. 1 to 20." />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="SettingsMaxThreads" Width="70" TextChanged="OnSettingsMaxThreadsChanged" AutomationProperties.Name="Open threads per bot" />
+                                <Button x:Name="SettingsSave" Content="Save" Style="{StaticResource Primary}" Click="OnSettingsSave" IsEnabled="False"
+                                        Padding="14,6" Margin="10,0,0,0" />
+                                <TextBlock x:Name="SettingsSaved" Text="Saved." Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed" />
+                            </StackPanel>
+                            <TextBlock x:Name="SettingsMaxThreadsError" Foreground="{StaticResource Bad}" FontSize="12.5" Margin="0,8,0,0" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </Border>
         </Grid>
 

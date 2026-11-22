@@ -62,10 +62,20 @@ public partial class MainWindow
         try
         {
             await _crew.OpenBotAsync(id);
-            Go(View.Threads);
+            await OpenLatestOrNewThreadAsync();
             if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: true);
         }
         catch (Exception ex) { ShowError(ex); }
+    }
+
+    /// <summary>Chat-first: a bot's page is its chat, not a list to pick from first. Lands in whichever open
+    /// thread last had activity, or starts one if it has none. "Back to threads" still reaches the list.</summary>
+    private async Task OpenLatestOrNewThreadAsync()
+    {
+        if (_crew?.OpenBot is not { } open) return;
+        var latest = open.Threads.OrderByDescending(t => Times.Epoch(t.UpdatedAt ?? t.CreatedAt)).FirstOrDefault();
+        if (latest is null) { StartNewThread(); return; }
+        await OpenThreadAsync(latest.Id);
     }
 
     // ----- a bot's page: its threads -----
@@ -89,8 +99,8 @@ public partial class MainWindow
         }
         else
         {
-            ThreadsLine.Text = $"{bot.Tasks.Open} open · {bot.Tasks.Done} done" + (bot.Tasks.Failed > 0 ? $" · {bot.Tasks.Failed} failed" : "")
-                               + " · click a thread to open the chat";
+            ThreadsLine.Text = $"{open.Threads.Count} of {_prefs.MaxOpenThreads} threads open · {bot.Tasks.Done} done"
+                               + (bot.Tasks.Failed > 0 ? $" · {bot.Tasks.Failed} failed" : "") + " · click a thread to open the chat";
             ThreadList.ItemsSource = open.Threads.Select(t => new ThreadRow(t)).ToList();
             ThreadsEmpty.Visibility = open.Threads.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             ThreadsEmptyText.Text = $"Give {bot.Name} its first task with New thread. Each task starts a thread; you can keep talking in it afterwards.";
@@ -149,9 +159,20 @@ public partial class MainWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void OnNewThread(object sender, RoutedEventArgs e)
+    private void OnNewThread(object sender, RoutedEventArgs e) => StartNewThread();
+
+    /// <summary>The one place a thread is started client-side: enforces the open-threads cap (Settings) first.
+    /// CrewSession.StartThread only flips local state — the thread itself is made server-side by the first
+    /// message or task sent in it.</summary>
+    private void StartNewThread()
     {
-        if (_crew?.OpenBot is null) return;
+        if (_crew?.OpenBot is not { } open) return;
+        if (open.Threads.Count >= _prefs.MaxOpenThreads)
+        {
+            ShowToast($"{open.Bot.Name} already has {open.Threads.Count} threads open — the limit set in Settings. Close one first, or raise the limit there.");
+            Go(View.Threads);
+            return;
+        }
         _crew.StartThread();
         Go(View.Thread);
         Draft.Focus();

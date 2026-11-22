@@ -33,6 +33,7 @@ public partial class MainWindow
             else if (e.Key == Key.Escape)
             {
                 if (ViewerOverlay.Visibility == Visibility.Visible) { e.Handled = true; ViewerOverlay.Visibility = Visibility.Collapsed; }
+                else if (SettingsOverlay.Visibility == Visibility.Visible) { e.Handled = true; SettingsOverlay.Visibility = Visibility.Collapsed; }
                 else if (FindBar.Visibility == Visibility.Visible) { e.Handled = true; CloseFind(); }
                 else if (NewOverlay.Visibility == Visibility.Visible) { e.Handled = true; NewOverlay.Visibility = Visibility.Collapsed; }
                 else if (ReviewOverlay.Visibility == Visibility.Visible) { e.Handled = true; OnReviewClose(this, e); }
