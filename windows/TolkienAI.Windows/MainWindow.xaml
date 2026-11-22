@@ -125,7 +125,7 @@
                     <Image Source="{StaticResource BrandMark}" Width="64" Height="64" HorizontalAlignment="Left" />
                     <TextBlock Text="Welcome to TolkienAI" FontSize="24" FontWeight="SemiBold" Margin="0,16,0,6" />
                     <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,20"
-                               Text="Pair this PC with your agent. Tailscale must be on. Make a one-time code on the server (tolkienai pair), then enter it here — it works once." />
+                               Text="Pair this PC with your agent. Tailscale must be on. Make a one-time code on the machine running the service (tolkienai pair), then enter it here — it works once." />
                     <TextBlock Style="{StaticResource Label}" Text="TAILNET ADDRESS" />
                     <TextBox x:Name="PairUrl" Text="https://" Margin="0,6,0,14" Background="{StaticResource Bg}" />
                     <TextBlock Style="{StaticResource Label}" Text="ONE-TIME CODE" />
@@ -184,11 +184,11 @@
                     <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,12">
                         <DockPanel>
                             <Border Width="34" Height="34" CornerRadius="17" Background="{StaticResource SurfaceHi}" Margin="0,0,10,0">
-                                <TextBlock Text="ET" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Accent}"
+                                <TextBlock Text="O" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Accent}"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Errin Tolkien" FontWeight="SemiBold" />
+                                <TextBlock Text="Owner" FontWeight="SemiBold" />
                                 <TextBlock x:Name="OwnerLine" Text="owner" Foreground="{StaticResource TextFaint}" FontSize="12"
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
@@ -451,7 +451,7 @@
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                                 <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="10,6,10,6"
-                                                           Text="Bots use their own brain — Model, in each bot's panel. The service's default is set on the server." />
+                                                           Text="Bots use their own brain — Model, in each bot's panel. The default is set where the service runs." />
                                             </StackPanel>
                                         </Border>
                                     </Popup>
@@ -1179,7 +1179,7 @@
                     <Border x:Name="PanelOlder" DockPanel.Dock="Top" Background="{StaticResource GoldDim}" CornerRadius="10" Padding="12,9" Margin="12,0,12,8"
                             Visibility="Collapsed">
                         <TextBlock Foreground="{StaticResource Gold}" FontSize="12.5" TextWrapping="Wrap"
-                                   Text="This service is older than the bot-settings update, so only Overview, History and Usage can be shown. The rest appears once the service on the server is restarted on the new version." />
+                                   Text="This service is older than the bot-settings update, so only Overview, History and Usage can be shown. The rest appears once the service is restarted on the new version." />
                     </Border>
                     <ScrollViewer x:Name="PanelScroll" VerticalScrollBarVisibility="Auto" Padding="12,0,6,12">
                         <StackPanel x:Name="PanelSections">
@@ -1236,7 +1236,7 @@
                                             <Button x:Name="RemovePicture" Content="Remove picture" Click="OnRemovePicture" Padding="11,7" Margin="0,0,8,6" />
                                         </WrapPanel>
                                         <TextBlock x:Name="PictureNote" Style="{StaticResource Dim}" FontSize="12"
-                                                   Text="PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the server." />
+                                                   Text="PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the machine running the service." />
                                         <StackPanel x:Name="GlyphRow" Margin="0,12,0,0">
                                             <TextBlock Style="{StaticResource Label}" Text="LETTER — ONE OR TWO CHARACTERS, OR ONE EMOJI" />
                                             <TextBox x:Name="PanelGlyph" MaxLength="4" Width="90" HorizontalAlignment="Left" Margin="0,4,0,0" Background="{StaticResource Bg}"

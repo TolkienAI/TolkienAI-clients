@@ -748,7 +748,7 @@ public partial class MainWindow
         var def = _lastStatus?.DefaultBrain ?? "";
         var options = new List<Choice>
         {
-            new() { Name = "", Title = "The service's default" + (def.Length > 0 ? $" ({def})" : ""), On = picked is null, Detail = "Whatever the server's settings say." },
+            new() { Name = "", Title = "The service's default" + (def.Length > 0 ? $" ({def})" : ""), On = picked is null, Detail = "Whatever the service's settings say." },
         };
         if (_chiefDetail?.Model?.Choices is { Count: > 0 } choices)
             options.AddRange(choices.Select(c => new Choice

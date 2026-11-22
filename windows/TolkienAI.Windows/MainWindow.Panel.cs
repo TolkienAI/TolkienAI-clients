@@ -127,7 +127,7 @@ public partial class MainWindow
             + "Cost is only meaningful on metered brains; subscription and free-tier brains read $0.";
 
         DevicesLine.Text = chief && _lastStatus is { } st
-            ? $"{st.PairedNodes} device(s) are paired with the chief, this PC included. Pair or remove devices on the server; this PC is under Status."
+            ? $"{st.PairedNodes} device(s) are paired with the chief, this PC included. Pair or remove devices on the machine running the service; this PC is under Status."
             : "";
 
         if (!refill) return;

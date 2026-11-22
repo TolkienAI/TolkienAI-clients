@@ -225,8 +225,8 @@ public partial class MainWindow
         RemovePicture.IsEnabled = hasImage;
         ResetMascot.IsEnabled = detail.HasSettings;
         PictureNote.Text = !detail.HasSettings ? "Pictures and mascots need the updated service (see the note at the top)."
-            : hasImage ? $"Uploaded: {Words.Bytes(detail.Identity!.Avatar.Image!.Bytes)}, {Words.Ago(detail.Identity.Avatar.Image.UpdatedAt)}. Kept in the bot's own folder on the server."
-            : "PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the server.";
+            : hasImage ? $"Uploaded: {Words.Bytes(detail.Identity!.Avatar.Image!.Bytes)}, {Words.Ago(detail.Identity.Avatar.Image.UpdatedAt)}. Kept in the bot's own folder on the machine running the service."
+            : "PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the machine running the service.";
         var why = detail.Identity?.Generate.Why ?? "Generating an avatar needs the updated service and an image provider; neither is here.";
         GenerateWhy.Text = why;
         GenerateAvatar.ToolTip = why;
@@ -390,7 +390,7 @@ public partial class MainWindow
     private async void OnRemovePicture(object sender, RoutedEventArgs e)
     {
         if (PanelBot is not { } bot || _client is null) return;
-        if (!await AskAsync($"Remove {bot.Name}'s picture?", "It is deleted from the bot's folder on the server; the bot is drawn as its mascot again.", "Remove", "Keep it")) return;
+        if (!await AskAsync($"Remove {bot.Name}'s picture?", "It is deleted from the bot's folder on the machine running the service; the bot is drawn as its mascot again.", "Remove", "Keep it")) return;
         await SaveStepAsync(() => _client.DeleteAvatarAsync(Token, bot.Id), null, FillIdentity, RenderIdentity);
     }
 
@@ -900,9 +900,9 @@ public partial class MainWindow
         AccessNote.Text = chief
             ? "The chief is reached through every door switched on in the service's settings: "
               + string.Join(", ", (access?.ServiceDoors ?? _lastStatus?.Doors ?? new Dictionary<string, bool>()).Select(d => $"{d.Key} {(d.Value ? "on" : "off")}"))
-              + ". Doors are changed on the server, not from here."
+              + ". Doors are changed on the machine running the service, not from here."
             : _nodesProblem.Length > 0 ? _nodesProblem
-            : "The terminal on the server can always give it work.";
+            : "The terminal on the machine running the service can always give it work.";
     }
 
     private void OnAccessChanged(object sender, RoutedEventArgs e)
@@ -972,7 +972,7 @@ public partial class MainWindow
         if (now.Editable && next.Devices is not null)
             AccessNote.Text = next.Devices.Count == 0 ? "No device ticked: no app could give it work (the terminal still can)."
                 : !next.Devices.Contains(me) ? "This PC is not ticked: once saved, this PC cannot give it work."
-                : "Only the ticked devices can give it work. The terminal on the server always can.";
+                : "Only the ticked devices can give it work. The terminal on the machine running the service always can.";
         else if (now.Editable && !next.Doors.Values.Any(v => v))
             AccessNote.Text = "Both doors off: no app or browser can give it work (the terminal and its routines still can).";
     }
