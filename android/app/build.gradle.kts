@@ -12,8 +12,8 @@ android {
         applicationId = "ai.tolkien.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.5.1"
     }
     buildTypes {
         debug {
@@ -62,6 +62,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    // QR pairing: CameraX (Apache-2.0) for the preview, ZXing core (Apache-2.0) to decode. Not ML Kit.
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("org.testng:testng:7.10.2")
     testImplementation("org.jetbrains.kotlin:kotlin-test-testng:2.0.21")
