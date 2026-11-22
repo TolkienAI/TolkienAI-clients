@@ -213,7 +213,7 @@ public static class Transcript
         if (!string.IsNullOrWhiteSpace(t.Note)) lines.Add(t.Note!);
         foreach (var u in t.ToolsUsed ?? new List<ToolUse>())
             lines.Add($"{(u.Tool.Length == 0 ? "tool" : u.Tool)} · {u.Status} · {u.Action}");
-        if (!string.IsNullOrEmpty(t.Brain)) lines.Add($"{t.Brain} · {t.TotalTokens ?? 0} tok");
+        if (!string.IsNullOrEmpty(t.Brain)) lines.Add($"{t.Brain} · {t.TotalTokens ?? 0} tokens");
         return string.Join("\n", lines);
     }
 

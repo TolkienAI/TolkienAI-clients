@@ -390,7 +390,7 @@ public sealed class CrewSession
             lines.Add("reminder: " + r.Text + (r.SwitchOptions.Count > 0 ? $" (switch to: {string.Join(", ", r.SwitchOptions)})" : ""));
         lines.Add(reply.Task is not null
             ? $"handed to {reply.Bot?.Name ?? reply.Task.BotName} · no brain called"
-            : $"{reply.Brain} · {reply.Counter.Turn.TotalTokens:N0} tok this turn · {reply.Counter.Session.TotalTokens:N0} in session");
+            : $"{reply.Brain} · {reply.Counter.Turn.TotalTokens:N0} tokens this turn · {reply.Counter.Session.TotalTokens:N0} in session");
         var footer = string.Join("\n", lines);
         if (reply.Task is not null) _awaited.Add(reply.Task.Id);
         SessionTokens = reply.Counter.Session.TotalTokens;

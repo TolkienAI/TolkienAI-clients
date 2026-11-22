@@ -380,7 +380,7 @@ public partial class MainWindow : Window
         ChatBusyText.Text = waiting > 0 ? "waiting for your answer below…" : _crew.PrivateMode ? "thinking (private)…" : "thinking…";
         ChatBusy.Visibility = _crew.Sending ? Visibility.Visible : Visibility.Collapsed;
         var turns = _crew.SessionTurns > 0 ? _crew.SessionTurnsKnown + _crew.SessionTurns : _crew.SessionTurnsKnown;
-        TokenText.Text = $"{_crew.SessionTokens:N0} tok" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
+        TokenText.Text = $"{_crew.SessionTokens:N0} tokens" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
         TokenChip.ToolTip = $"This conversation: {_crew.SessionTokens:N0} tokens over {turns:N0} turn(s), as the service's token counter has them"
                             + (_crew.LastTurnTokens > 0 ? $"; the last reply used {_crew.LastTurnTokens:N0}." : ".");
         var brain = _crew.ChiefBrain ?? _lastStatus?.DefaultBrain ?? "—";
@@ -461,8 +461,9 @@ public partial class MainWindow : Window
         else if (bot is not null)
         {
             var thread = _crew.OpenBot!.Threads.FirstOrDefault(t => t.Id == _crew.OpenThreadId);
+            var brainLine = bot.BrainEffective is { Length: > 0 } eff ? $" · brain: {eff}" : "";
             ChatTitle.Text = bot.Name;
-            ChatSubtitle.Text = thread?.Title ?? "new thread";
+            ChatSubtitle.Text = (thread?.Title ?? "new thread") + brainLine;
             ChatBusy.Visibility = Visibility.Collapsed;
             Draft.Tag = $"Message {bot.Name} — or type / for a command";
             ComposerHint.Text = $"This goes to {bot.Name} as a task. To tag a department or @everyone, use the chief's chat. Private mode is for the chief's chat only.  ·  Enter sends.";

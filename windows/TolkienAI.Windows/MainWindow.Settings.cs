@@ -1146,6 +1146,8 @@ public partial class MainWindow
     {
         var voice = detail.Voice ?? new VoiceSection();
         ReadAloud.IsChecked = voice.ReadAloud;
+        ReadAloud.IsEnabled = voice.Playback.Available;
+        ReadAloudComingSoon.Text = voice.Playback.Available ? "" : " · Coming soon";
         PlaybackWhy.Text = voice.Playback.Why.Length > 0 ? voice.Playback.Why
             : "Read-aloud is not built yet: no speech is wired into TolkienAI. The choice is kept for when it is.";
         var installed = InstalledVoices();
@@ -1232,10 +1234,10 @@ public partial class MainWindow
     {
         PanelUsage.ItemsSource = new[] { Tile("Since reset", report.SinceReset), Tile("All time", report.AllTime) };
         UsageByBrain.ItemsSource = report.AllTimeByBrain.Where(b => b.Value.Turns > 0)
-            .Select(b => new Fact(b.Key, $"{b.Value.TotalTokens:N0} tok · {b.Value.Turns:N0} turn(s) · ${b.Value.EstCostUsd:0.0000}")).ToList();
+            .Select(b => new Fact(b.Key, $"{Words.Tokens(b.Value.TotalTokens)} · {b.Value.Turns:N0} turn(s) · ${b.Value.EstCostUsd:0.0000}")).ToList();
         UsageByBrainLabel.Visibility = report.AllTimeByBrain.Any(b => b.Value.Turns > 0) ? Visibility.Visible : Visibility.Collapsed;
         UsageRecent.ItemsSource = report.Recent.Take(10)
-            .Select(t => new Fact(Times.Short(t.At), $"{t.TotalTokens:N0} tok · {t.Brain}" + (t.UsageKnown ? "" : " (usage unknown)"))).ToList();
+            .Select(t => new Fact(Times.Short(t.At), $"{Words.Tokens(t.TotalTokens)} · {t.Brain}" + (t.UsageKnown ? "" : " (usage unknown)"))).ToList();
         UsageRecentLabel.Visibility = report.Recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (report.SinceResetAt is { Length: > 0 } reset) PanelUsageNote.Text = $"Since reset counts from {Times.Short(reset)}. " + PanelUsageNote.Text;
     }

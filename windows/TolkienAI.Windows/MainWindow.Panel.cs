@@ -145,7 +145,7 @@ public partial class MainWindow
     {
         MenuUsage.Text = _view != View.Chief ? "see this bot's panel"
             : _crew is null || _crew.SessionTurns == 0 ? "no turns yet"
-            : $"{_crew.SessionTokens:N0} tok this conversation";
+            : $"{_crew.SessionTokens:N0} tokens this conversation";
         var any = _rows.Count > 0;
         MenuFind.IsEnabled = any;
         MenuCopy.IsEnabled = any;

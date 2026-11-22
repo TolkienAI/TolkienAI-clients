@@ -555,6 +555,9 @@ public static class Words
 
     public static string Counts(MemoryChange c) => $"+{c.Added} −{c.Removed}";
 
+    /// <summary>"1 token", "1,204 tokens" — the honesty rule says spell the word out, never "tok".</summary>
+    public static string Tokens(long count) => count == 1 ? "1 token" : $"{count:N0} tokens";
+
     /// <summary>A routine's last outcome in a few words.</summary>
     public static string LastRun(Routine r) =>
         r.LastRunAt is null ? "has not run yet"
