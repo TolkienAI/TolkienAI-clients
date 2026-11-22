@@ -180,21 +180,45 @@ public static class Mascot
             source.CacheOption = BitmapCacheOption.OnLoad;
             source.UriSource = new Uri(path);
             source.EndInit();
-            var scale = Math.Min(1.0, 256.0 / Math.Max(source.PixelWidth, source.PixelHeight));
-            BitmapSource small = scale < 1.0 ? new TransformedBitmap(source, new ScaleTransform(scale, scale)) : source;
-            foreach (var encoder in new BitmapEncoder[] { new PngBitmapEncoder(), new JpegBitmapEncoder { QualityLevel = 88 }, new JpegBitmapEncoder { QualityLevel = 70 } })
-            {
-                encoder.Frames.Add(BitmapFrame.Create(small));
-                using var output = new MemoryStream();
-                encoder.Save(output);
-                if (output.Length <= maxBytes) return (output.ToArray(), "");
-            }
-            return (null, "Even shrunk to 256 px it is too large to send. Try a simpler picture.");
+            return Shrink(source, maxBytes);
         }
         catch (Exception ex) when (ex is NotSupportedException or FileFormatException or IOException or ArgumentException or UnauthorizedAccessException)
         {
             return (null, "That file could not be read as a picture (PNG, JPEG, GIF or WebP).");
         }
+    }
+
+    /// <summary>The same shrink, from bytes already in memory (a generated picture, say) rather than a file on disk.</summary>
+    public static (byte[]? Data, string Why) Shrink(byte[] data, long maxBytes)
+    {
+        try
+        {
+            var source = new BitmapImage();
+            using var stream = new MemoryStream(data);
+            source.BeginInit();
+            source.CacheOption = BitmapCacheOption.OnLoad;
+            source.StreamSource = stream;
+            source.EndInit();
+            return Shrink(source, maxBytes);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or IOException or ArgumentException)
+        {
+            return (null, "That could not be read as a picture.");
+        }
+    }
+
+    private static (byte[]? Data, string Why) Shrink(BitmapSource source, long maxBytes)
+    {
+        var scale = Math.Min(1.0, 256.0 / Math.Max(source.PixelWidth, source.PixelHeight));
+        BitmapSource small = scale < 1.0 ? new TransformedBitmap(source, new ScaleTransform(scale, scale)) : source;
+        foreach (var encoder in new BitmapEncoder[] { new PngBitmapEncoder(), new JpegBitmapEncoder { QualityLevel = 88 }, new JpegBitmapEncoder { QualityLevel = 70 } })
+        {
+            encoder.Frames.Add(BitmapFrame.Create(small));
+            using var output = new MemoryStream();
+            encoder.Save(output);
+            if (output.Length <= maxBytes) return (output.ToArray(), "");
+        }
+        return (null, "Even shrunk to 256 px it is too large to send. Try a simpler picture.");
     }
 }
 

@@ -389,6 +389,30 @@ public partial class MainWindow
         }, null, FillIdentity, RenderIdentity);
     }
 
+    private async void OnGenerateFreeAvatar(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null || _working) return;
+        var prompt = FreeAvatarPrompt.Text;
+        GenerateFreeAvatar.IsEnabled = false;
+        FreeAvatarStatus.Text = "Asking Pollinations…";
+        try
+        {
+            using var generator = new PollinationsImageGenerator();
+            var (picture, generateWhy) = await generator.GenerateAsync(prompt);
+            if (picture is null) { FreeAvatarStatus.Text = generateWhy; return; }
+            var max = PanelDetail?.Identity?.Options.ImageMaxBytes is > 0 and var m ? m : 196_608;
+            var (data, shrinkWhy) = Mascot.Shrink(picture, max);
+            if (data is null) { FreeAvatarStatus.Text = shrinkWhy; return; }
+            var ok = await SaveStepAsync(async () =>
+            {
+                var detail = await _client.UploadAvatarAsync(Token, bot.Id, data);
+                Mascot.Remember(bot.Id, detail.Identity?.Avatar.Image?.UpdatedAt, data);
+            }, null, FillIdentity, RenderIdentity);
+            FreeAvatarStatus.Text = ok ? "Done — that's the new avatar." : "";
+        }
+        finally { GenerateFreeAvatar.IsEnabled = true; }
+    }
+
     private async void OnRemovePicture(object sender, RoutedEventArgs e)
     {
         if (PanelBot is not { } bot || _client is null) return;

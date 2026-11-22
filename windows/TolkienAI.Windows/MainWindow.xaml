@@ -1379,6 +1379,22 @@
                                                 <TextBlock x:Name="GenerateWhy" Style="{StaticResource Dim}" FontSize="12" Margin="0,6,0,0" />
                                             </StackPanel>
                                         </Border>
+                                        <Border Background="{StaticResource Bg}" CornerRadius="10" Padding="12,10" Margin="0,8,0,0">
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Viewbox Width="16" Height="16" Margin="0,0,8,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSparkle}" /></Viewbox>
+                                                    <TextBlock Text="Generate a free avatar" FontWeight="SemiBold" />
+                                                </StackPanel>
+                                                <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,6,0,0"
+                                                           Text="No key, no sign-up: this asks Pollinations' free, keyless image service directly from this PC. It gives about one picture every 15 to 45 seconds, may watermark, and your description goes to Pollinations' own servers — not TolkienAI's." />
+                                                <TextBox x:Name="FreeAvatarPrompt" MaxLength="200" Margin="0,8,0,0" Background="{StaticResource Bg}"
+                                                         Tag="Describe a look, e.g. a friendly fox in a blue scarf" AutomationProperties.Name="Describe a free avatar" />
+                                                <DockPanel Margin="0,8,0,0">
+                                                    <Button x:Name="GenerateFreeAvatar" DockPanel.Dock="Right" Content="Generate (free)" Click="OnGenerateFreeAvatar" Padding="10,5" />
+                                                    <TextBlock x:Name="FreeAvatarStatus" Style="{StaticResource Dim}" FontSize="12" VerticalAlignment="Center" />
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Border>
                                         <StackPanel x:Name="PanelNameRole">
                                             <TextBlock Style="{StaticResource Label}" Text="NAME" Margin="0,14,0,4" />
                                             <TextBox x:Name="PanelName" MaxLength="32" Background="{StaticResource Bg}" TextChanged="OnIdentityChanged" AutomationProperties.Name="Name" />

@@ -453,6 +453,10 @@ public static class UiTest
             var look = (await api.BotAsync(paired.Token, "wren")).Identity!.Avatar;
             Check("the mascot reached the service", (look.Style, look.Body, look.Expression) == ("mascot", "drop", "wink"), $"{look.Style} {look.Body} {look.Expression}");
             Check("Generate with AI is off and says why", !El<Button>("GenerateAvatar").IsEnabled && El<TextBlock>("GenerateWhy").Text.Contains("image provider"));
+            // The free Pollinations avatar generator sits alongside it: no key, works even with no image provider
+            // configured. Its own network call is not exercised here (no live Pollinations dependency in headless CI).
+            Check("the free avatar generator is on with no key needed", El<Button>("GenerateFreeAvatar").IsEnabled && El<TextBox>("FreeAvatarPrompt") is not null);
+            Check("its status line starts empty", El<TextBlock>("FreeAvatarStatus").Text == "");
             await ShotAsync("16-panel-identity-mascot");
 
             // Memory: MEMORY.md, a topic, the change list
