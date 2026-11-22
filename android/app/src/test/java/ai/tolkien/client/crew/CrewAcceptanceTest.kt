@@ -118,7 +118,7 @@ class CrewAcceptanceTest {
         // (a) in the open thread with Wren: the composer continues that thread
         val sent = assertNotNull(crew.sendToBot("now tighten the first paragraph [slow]"))
         say("composer in Wren's thread → chief: \"${sent.chief}\"")
-        assertTrue(sent.chief.startsWith("Handing this to Wren (drafts blog posts). Task ${sent.task.id}."))
+        assertTrue(sent.chief.startsWith("Handing this to Wren. Task ${sent.task.id}."))
         assertEquals(crew.state.openThreadId, sent.task.thread, "it continued the open thread")
         until("the bot is seen working") { crew.refreshOpenBot(); crew.state.openBot!!.tasks.first { it.id == sent.task.id }.status == "running" }
         val working = assertIs<ChatItem.Working>(crew.threadItems.last())
@@ -155,7 +155,7 @@ class CrewAcceptanceTest {
         crew.chiefItems.forEach { if (it is ChatItem.Message) say("chief chat  ${if (it.fromOwner) "you ▸" else "${it.speaker} ▸"} ${it.text.lines().first()}") }
         val texts = crew.chiefItems.filterIsInstance<ChatItem.Message>()
         assertEquals(listOf("@wren give me a title", "@writing say hello"), texts.filter { it.fromOwner }.map { it.text.lowercase() })
-        assertEquals(1, crew.chiefItems.count { it is ChatItem.Message && it.text.startsWith("Handing this to Wren (drafts blog posts). Task") && !it.text.contains("\n") },
+        assertEquals(1, crew.chiefItems.count { it is ChatItem.Message && it.text.startsWith("Handing this to Wren. Task") && !it.text.contains("\n") },
             "the hand-over line shows once: the local copy gave way to the server's record")
         assertEquals(setOf("TolkienAI · report on Wren", "TolkienAI · report on Quill"), texts.filter { it.isReport }.map { it.speaker }.toSet())
         crew.sendToChief("@nobody do a thing")
