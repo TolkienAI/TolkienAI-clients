@@ -1,9 +1,11 @@
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.CSharp.RuntimeBinder;
 using TolkienAI.Client;
 
 namespace TolkienAI.Windows;
@@ -1171,6 +1173,51 @@ public partial class MainWindow
         AlertFailed.IsChecked = voice.Alert("task_failed");
         _voiceLoaded = VoiceSignature();
         _alertPrefs[detail.Bot.Id] = voice;
+        var chosenSound = MainWindow.AlertSounds.ContainsKey(_prefs.AlertSound ?? "") ? _prefs.AlertSound! : "Asterisk";
+        AlertSoundList.ItemsSource = MainWindow.AlertSounds.Keys.Select(s => new Choice { Name = s, Title = s, On = s == chosenSound }).ToList();
+    }
+
+    /// <summary>The alert sound is kept on this PC, not the service — it takes effect the moment it's picked.</summary>
+    private void OnAlertSoundChanged(object sender, RoutedEventArgs e)
+    {
+        if (_filling || sender is not FrameworkElement { DataContext: Choice c }) return;
+        _prefs.AlertSound = c.Name;
+        _prefs.Save();
+    }
+
+    /// <summary>Speaks a short sample in the given SAPI voice (by its registry display name) so the user can
+    /// hear volume and tone before picking it. "" asks for Windows' current default voice. Quietly does
+    /// nothing if SAPI is not available on this PC (no speech engine installed) — there is nothing to fall
+    /// back to, and a silent no-op is better than an error dialog over a preview button.</summary>
+    private static void SpeakSample(string voiceName)
+    {
+        try
+        {
+            var voiceType = Type.GetTypeFromProgID("SAPI.SpVoice");
+            if (voiceType is null) return;
+            dynamic spVoice = Activator.CreateInstance(voiceType)!;
+            if (voiceName.Length > 0)
+            {
+                dynamic tokens = spVoice.GetVoices("", "");
+                int count = tokens.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    dynamic token = tokens.Item(i);
+                    if (string.Equals((string)token.GetDescription(0, 0), voiceName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        spVoice.Voice = token;
+                        break;
+                    }
+                }
+            }
+            spVoice.Speak("This is what I sound like.", 1); // 1 = SVSFlagsAsync, so the UI thread never blocks
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or MissingMemberException or RuntimeBinderException) { }
+    }
+
+    private void OnTestVoice(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: Choice c }) SpeakSample(c.Name);
     }
 
     private string PickedVoice => (VoiceList.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On)?.Name ?? "";

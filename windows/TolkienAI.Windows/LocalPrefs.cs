@@ -15,6 +15,8 @@ public sealed class LocalPrefs
     [JsonPropertyName("chief_brain")] public string? ChiefBrain { get; set; }
     /// <summary>After "Start fresh": the new conversation's id. Null = the first one, windows-&lt;node id&gt;.</summary>
     [JsonPropertyName("chief_session")] public string? ChiefSession { get; set; }
+    /// <summary>Which System.Media.SystemSounds member plays for an alert on this PC. Null/unknown = Asterisk.</summary>
+    [JsonPropertyName("alert_sound")] public string? AlertSound { get; set; }
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 

@@ -1776,10 +1776,14 @@
                                         <ItemsControl x:Name="VoiceList" Focusable="False" Margin="0,4,0,0">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type local:Choice}">
-                                                    <RadioButton Style="{StaticResource Radio}" GroupName="PanelVoice" IsChecked="{Binding On, Mode=TwoWay}" Checked="OnVoiceChanged"
-                                                                 AutomationProperties.Name="{Binding Title}">
-                                                        <TextBlock Text="{Binding Title}" FontSize="13" />
-                                                    </RadioButton>
+                                                    <DockPanel Margin="0,2">
+                                                        <Button DockPanel.Dock="Right" Content="Test" Click="OnTestVoice" FontSize="11" Padding="8,2"
+                                                                AutomationProperties.Name="{Binding Title, StringFormat='Test {0}'}" />
+                                                        <RadioButton Style="{StaticResource Radio}" GroupName="PanelVoice" IsChecked="{Binding On, Mode=TwoWay}" Checked="OnVoiceChanged"
+                                                                     AutomationProperties.Name="{Binding Title}">
+                                                            <TextBlock Text="{Binding Title}" FontSize="13" />
+                                                        </RadioButton>
+                                                    </DockPanel>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
@@ -1797,7 +1801,21 @@
                                             <TextBlock Text="When a task fails" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,6,0,0"
-                                                   Text="An alert plays the Windows notification sound and, while TolkienAI is not the window in front, flashes its taskbar button. Kept on the service, so the phone app can follow the same switches." />
+                                                   Text="An alert plays, and while TolkienAI is not the window in front, flashes its taskbar button. Which switches fire is kept on the service, so the phone app can follow them; which SOUND plays is kept on this PC only." />
+                                        <TextBlock Style="{StaticResource Label}" Text="ALERT SOUND ON THIS PC" Margin="0,12,0,4" />
+                                        <ItemsControl x:Name="AlertSoundList" Focusable="False">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:Choice}">
+                                                    <RadioButton Style="{StaticResource Radio}" GroupName="PanelAlertSound" IsChecked="{Binding On, Mode=TwoWay}" Checked="OnAlertSoundChanged"
+                                                                 Margin="0,0,14,0" AutomationProperties.Name="{Binding Title, StringFormat='Alert sound: {0}'}">
+                                                        <TextBlock Text="{Binding Title}" FontSize="13" />
+                                                    </RadioButton>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                             <Button x:Name="SaveVoice" Style="{StaticResource Primary}" Content="Save" Click="OnSaveVoice" IsEnabled="False" AutomationProperties.Name="Save voice" />
                                             <Button Content="Test alert" Click="OnTestAlert" Margin="8,0,0,0" AutomationProperties.Name="Test alert" />

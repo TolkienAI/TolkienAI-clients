@@ -880,9 +880,19 @@ public partial class MainWindow
         _alertsPrimed = true;
     }
 
+    /// <summary>Every alert sound this PC can offer, by the name <see cref="LocalPrefs.AlertSound"/> stores.</summary>
+    internal static readonly Dictionary<string, System.Media.SystemSound> AlertSounds = new()
+    {
+        ["Asterisk"] = System.Media.SystemSounds.Asterisk,
+        ["Beep"] = System.Media.SystemSounds.Beep,
+        ["Exclamation"] = System.Media.SystemSounds.Exclamation,
+        ["Hand"] = System.Media.SystemSounds.Hand,
+        ["Question"] = System.Media.SystemSounds.Question,
+    };
+
     private void Alert(bool force = false)
     {
-        System.Media.SystemSounds.Asterisk.Play();
+        (AlertSounds.TryGetValue(_prefs.AlertSound ?? "", out var sound) ? sound : System.Media.SystemSounds.Asterisk).Play();
         if (IsActive && !force) return;
         var info = new FlashInfo
         {
