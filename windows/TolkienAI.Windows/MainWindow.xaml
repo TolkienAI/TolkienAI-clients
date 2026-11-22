@@ -820,7 +820,9 @@
                                                         </ItemsControl.ItemsPanel>
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate DataType="{x:Type local:MapBot}">
-                                                                <Button Style="{StaticResource RowButton}" Click="OnBotClick" Background="{StaticResource Surface}" BorderBrush="{Binding Edge}"
+                                                                <!-- Never the chief (RenderTeamMap excludes it), so BotRowMenu always fits — no IsChief trigger to carry. -->
+                                                                <Button Style="{StaticResource RowButton}" ContextMenu="{StaticResource BotRowMenu}" Click="OnBotClick"
+                                                                        Background="{StaticResource Surface}" BorderBrush="{Binding Edge}"
                                                                         Width="190" Padding="12" Margin="0,0,10,10" AutomationProperties.Name="{Binding AutomationName}">
                                                                     <StackPanel>
                                                                         <StackPanel Orientation="Horizontal">
