@@ -1157,6 +1157,20 @@
                                     </ItemsControl>
                                 </StackPanel>
                             </Border>
+
+                            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Label}" Text="APP UPDATES" Margin="0,0,0,10" />
+                                    <TextBlock x:Name="UpdateLine" Style="{StaticResource Dim}" Text="You're on the latest version." Margin="0,0,0,10" />
+                                    <StackPanel x:Name="UpdateActions" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,10">
+                                        <Button Content="Update now" Click="OnUpdateNow" Margin="0,0,8,0" />
+                                        <Button Content="Later" Click="OnUpdateLater" Margin="0,0,8,0" />
+                                        <Button Content="Skip this version" Click="OnUpdateSkip" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="AutoUpdateToggle" Content="Check for updates on launch" Click="OnAutoUpdateToggleClick" />
+                                    <Button Content="Check now" Click="OnCheckForUpdateNow" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
                     <!-- API keys (Vault): one key per provider, never the key itself after saving -->

@@ -105,6 +105,8 @@ public partial class MainWindow : Window
             _crew.Changed += Render;
         }
         ShowPaired(paired);
+        InitAutoUpdateToggle();
+        _ = CheckForUpdatesOnLaunchAsync();
         if (!paired) return;
         ApplyPrivate();
         await RefreshChiefAsync();
@@ -148,6 +150,7 @@ public partial class MainWindow : Window
     internal async Task StartForTestAsync(ApiClient client, Pairing pairing)
     {
         LocalPrefs.InMemoryOnly = true;                // never the owner's own preferences file
+        DisableUpdateCheckForTest = true;              // never phones GitHub for a real check
         _prefs = new LocalPrefs();
         _client = client;
         _pairing = pairing;
