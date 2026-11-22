@@ -23,6 +23,9 @@ public sealed class CrewSession
     private readonly List<LocalLine> _chiefLocal = new();
     private readonly Dictionary<string, string> _footers = new();
     private string? _pendingOwnerKey;                    // the owner's line of the turn in flight, until its turn id is known
+    // The private tab's own transcript: never merged with the chief's chat, never written to history, cleared on close.
+    private readonly List<LocalLine> _privateLocal = new();
+    private string? _pendingPrivateKey;
     private int _seq;
 
     public CrewSession(ApiClient api, Func<string> token, string chiefSession)
@@ -50,6 +53,8 @@ public sealed class CrewSession
     public IReadOnlyList<HistoryMessage> ChiefHistory { get; private set; } = Array.Empty<HistoryMessage>();
     /// <summary>A turn with the chief is in flight (it can wait on an approval for up to ten minutes).</summary>
     public bool Sending { get; private set; }
+    /// <summary>A turn in the private tab is in flight — tracked apart from <see cref="Sending"/> since the two chats are independent.</summary>
+    public bool SendingPrivate { get; private set; }
 
     /// <summary>The owner's custom /commands (section 10.7), as last read.</summary>
     public IReadOnlyList<CustomCommand> Commands { get; private set; } = Array.Empty<CustomCommand>();
@@ -264,6 +269,12 @@ public sealed class CrewSession
         ? Transcript.ForThread(thread, open.Bot.Name, open.Tasks, ThreadHistory, Approvals)
         : new List<ChatItem>();
 
+    /// <summary>
+    /// The private tab's own transcript: local only (the service keeps nothing of it either), so there is no
+    /// history to merge in. Gone for good once <see cref="ClosePrivateTab"/> runs.
+    /// </summary>
+    public List<ChatItem> PrivateItems => _privateLocal.Select(l => l.Item).ToList();
+
     /// <summary>Pending approvals of the chat on screen: pinned above the composer until answered.</summary>
     public List<Approval> Pinned(bool chief) => Transcript.Pinned(chief ? ChiefSession : OpenThreadId ?? "", Approvals);
 
@@ -420,9 +431,79 @@ public sealed class CrewSession
         }
     }
 
+    /// <summary>
+    /// A message typed in the private tab — its own place, not a toggle on the chief's chat. Always private
+    /// (no @tag, no /task hand-over), kept in <see cref="PrivateItems"/> only, never in <see cref="ChiefItems"/>
+    /// or on disk. <see cref="ClosePrivateTab"/> is the only thing that clears it.
+    /// </summary>
+    public async Task SendPrivateTabAsync(string typed, bool confirmWarning = false)
+    {
+        var shown = (typed ?? "").Trim();
+        if (shown.Length == 0 || SendingPrivate) return;
+        if (Expand(shown) is not { } text) return;
+        var ran = text == shown ? "" : $"ran /{SlashCommands.NameIn(shown)}";
+        if (!confirmWarning || _pendingPrivateKey is null)
+        {
+            _pendingPrivateKey = Key("pv");
+            _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Message, _pendingPrivateKey)
+                { FromOwner = true, Text = shown, At = Now(), Footer = "private" }, 0));
+            Raise();
+        }
+        SendingPrivate = true;
+        Raise();
+        try
+        {
+            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true);
+            var mine = _pendingPrivateKey;
+            _pendingPrivateKey = null;
+            if (!reply.Private)
+            {
+                // Same honesty check as the chief's chat: never let a kept exchange sit here looking private.
+                for (var i = 0; i < _privateLocal.Count; i++)
+                    if (_privateLocal[i].Item.Key == mine)
+                        _privateLocal[i] = _privateLocal[i] with { Item = _privateLocal[i].Item with { Footer = "" } };
+                _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Note, Key("pv"))
+                {
+                    Text = "Not private: this service is older than private mode, so that message went out as an ordinary turn — "
+                         + "with the chief's instructions and the conversation — and it was kept. Restart the service on the new version to use private mode.",
+                }, 0));
+            }
+            var footer = ReplyFooter(reply, ran);
+            SessionTokens = reply.Counter.Session.TotalTokens;
+            LastTurnTokens = reply.Counter.Turn.TotalTokens;
+            _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Message, Key("pv"))
+            {
+                Text = string.IsNullOrEmpty(reply.Text) ? "(no text)" : reply.Text, At = Now(), Footer = footer, Speaker = "TolkienAI",
+            }, 0));
+        }
+        catch (ApiException e) when (e.NeedsConfirmation)
+        {
+            throw new NeedsConfirmationException(string.IsNullOrEmpty(e.Warning) ? e.Message : e.Warning);
+        }
+        catch (ApiException e)
+        {
+            _pendingPrivateKey = null;
+            _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Note, Key("pv")) { Text = "Not answered — " + e.Message }, 0));
+            throw;
+        }
+        finally
+        {
+            SendingPrivate = false;
+            Raise();
+        }
+    }
+
+    /// <summary>Closing the private tab: wipe its transcript. There is nothing to tell the service — it kept nothing either.</summary>
+    public void ClosePrivateTab()
+    {
+        _privateLocal.Clear();
+        _pendingPrivateKey = null;
+        Raise();
+    }
+
     private static string Now() => DateTimeOffset.Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
 
-    private async Task FinishTurnAsync(ChatReply reply, string ran = "")
+    private static string ReplyFooter(ChatReply reply, string ran)
     {
         var lines = new List<string>();
         if (reply.Private) lines.Add("private — this exchange was not kept; the brain saw this message alone");
@@ -436,7 +517,12 @@ public sealed class CrewSession
         lines.Add(reply.Task is not null
             ? $"handed to {reply.Bot?.Name ?? reply.Task.BotName} · no brain called"
             : $"{reply.Brain} · {reply.Counter.Turn.TotalTokens:N0} tok this turn · {reply.Counter.Session.TotalTokens:N0} in session");
-        var footer = string.Join("\n", lines);
+        return string.Join("\n", lines);
+    }
+
+    private async Task FinishTurnAsync(ChatReply reply, string ran = "")
+    {
+        var footer = ReplyFooter(reply, ran);
         if (reply.Task is not null) _awaited.Add(reply.Task.Id);
         SessionTokens = reply.Counter.Session.TotalTokens;
         LastTurnTokens = reply.Counter.Turn.TotalTokens;
