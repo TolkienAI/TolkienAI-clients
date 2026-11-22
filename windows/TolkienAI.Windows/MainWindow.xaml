@@ -18,6 +18,9 @@
             <MenuItem Header="New thread" Click="OnMenuNewThread" AutomationProperties.Name="Menu: new thread">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" /></MenuItem.Icon>
             </MenuItem>
+            <MenuItem Header="Delete bot" Click="OnMenuDeleteBot" AutomationProperties.Name="Menu: delete bot">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTrash}" /></MenuItem.Icon>
+            </MenuItem>
         </ContextMenu>
         <ContextMenu x:Key="ChiefRowMenu">
             <MenuItem Header="Open settings panel" Click="OnMenuOpenSettings" AutomationProperties.Name="Menu: open settings panel">

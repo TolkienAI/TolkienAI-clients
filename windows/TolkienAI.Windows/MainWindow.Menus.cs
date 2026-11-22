@@ -44,6 +44,7 @@ public partial class MainWindow
     }
 
     private static string? BotIdOf(object? data) => data switch { BotRow row => row.Id, MapBot bot => bot.Id, _ => null };
+    private static string? BotNameOf(object? data) => data switch { BotRow row => row.Name, MapBot bot => bot.Name, _ => null };
 
     // ----- the ways into the settings panel -----
 
@@ -90,6 +91,28 @@ public partial class MainWindow
         if (_crew is null) return;
         Go(View.Chief);
         await StartFreshAsync();
+    }
+
+    /// <summary>Destroys the bot for good — the owner confirms first. The chief has no such item (ChiefRowMenu, not this one).</summary>
+    private async void OnMenuDeleteBot(object sender, RoutedEventArgs e)
+    {
+        var data = MenuTarget(sender).Data;
+        if (_crew is null || BotIdOf(data) is not { } id) return;
+        var name = BotNameOf(data) ?? id;
+        if (!await AskAsync($"Delete {name} for good?",
+                "Its threads, settings and memory go with it — this cannot be undone.",
+                "Delete", "Keep it"))
+            return;
+        var wasOpen = _crew.OpenBot?.Bot.Id == id;
+        try
+        {
+            await _crew.DeleteBotAsync(id);
+            if (_panelBotId == id) OnClosePanel(this, e);
+            if (wasOpen && _view is View.Threads or View.Thread) Go(View.Chief);
+            ShowToast($"{name} deleted.");
+        }
+        catch (ApiException ex) when (ex.IsMissingEndpoint()) { ShowToast("This service cannot delete bots yet."); }
+        catch (ApiException ex) { ShowError(ex); }
     }
 
     // ----- right-click: a thread -----

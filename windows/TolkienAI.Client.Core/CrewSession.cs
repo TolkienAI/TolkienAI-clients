@@ -563,6 +563,14 @@ public sealed class CrewSession
         return bot;
     }
 
+    /// <summary>Delete a bot for good. The caller confirms with the owner first — see MainWindow.Menus.cs.</summary>
+    public async Task DeleteBotAsync(string id)
+    {
+        await _api.DeleteBotAsync(_token(), id);
+        if (OpenBot?.Bot.Id == id) CloseBot();
+        await RefreshTeamAsync();
+    }
+
     // ---- approvals ----
 
     /// <summary>The owner's click. One yes is for one exact action, once; the server's record is read back after.</summary>

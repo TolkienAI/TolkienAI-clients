@@ -126,6 +126,10 @@ public sealed partial class ApiClient : IDisposable
         (await SendAsync<BotEnvelope>(HttpMethod.Patch, $"/api/v1/bots/{Uri.EscapeDataString(id)}", token, changes.ToBody(),
             DefaultTimeout, ct)).Bot;
 
+    /// <summary>Delete a bot for good. The caller confirms with the owner first — see MainWindow.Menus.cs.</summary>
+    public Task DeleteBotAsync(string token, string id, CancellationToken ct = default) =>
+        SendAsync<JsonElement>(HttpMethod.Delete, $"/api/v1/bots/{Uri.EscapeDataString(id)}", token, null, DefaultTimeout, ct);
+
     /// <summary>
     /// Give a bot a task. <paramref name="sessionId"/> is the conversation the chief's report is written
     /// into; <paramref name="thread"/> continues one of that bot's threads; <paramref name="delegateToChief"/>
