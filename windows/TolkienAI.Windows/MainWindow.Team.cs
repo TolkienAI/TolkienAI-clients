@@ -9,6 +9,8 @@ namespace TolkienAI.Windows;
 public partial class MainWindow
 {
     private string _newColor = "";
+    /// <summary>The Threads page shows the open list unless this is set; reset whenever a different bot's page opens.</summary>
+    private bool _showClosedThreads;
 
     // ----- sidebar: the inbox is the team list, the chief first -----
 
@@ -49,6 +51,7 @@ public partial class MainWindow
     {
         if (_crew is null) return;
         ClearError();
+        _showClosedThreads = false;
         if (_crew.Bot(id)?.IsChief == true)
         {
             Go(View.Chief);
@@ -74,17 +77,62 @@ public partial class MainWindow
         ThreadsAvatar.Source = AvatarsFor.Bot(bot);
         ThreadsTitle.Text = bot.Name;
         ThreadsSubtitle.Text = $"{(bot.Role.Length == 0 ? "bot" : bot.Role)} · {Transcript.StatusWord(bot.Status)}";
-        ThreadsLine.Text = $"{bot.Tasks.Open} open · {bot.Tasks.Done} done" + (bot.Tasks.Failed > 0 ? $" · {bot.Tasks.Failed} failed" : "")
-                           + " · click a thread to open the chat";
-        ThreadList.ItemsSource = open.Threads.Select(t => new ThreadRow(t)).ToList();
-        ThreadsEmpty.Visibility = open.Threads.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ThreadsEmptyText.Text = $"Give {bot.Name} its first task with New thread. Each task starts a thread; you can keep talking in it afterwards.";
+        ThreadsClosedToggle.Content = _showClosedThreads ? "Back to open" : "Closed";
+        NewThreadButton.Visibility = _showClosedThreads ? Visibility.Collapsed : Visibility.Visible;
+        if (_showClosedThreads)
+        {
+            var closed = _crew.ClosedThreads;
+            ThreadsLine.Text = (closed.Count == 0 ? "Nothing closed." : $"{closed.Count} closed") + " · click one to reopen it";
+            ThreadList.ItemsSource = closed.Select(s => new ThreadRow(s)).ToList();
+            ThreadsEmpty.Visibility = closed.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ThreadsEmptyText.Text = "Nothing here yet. Right-click a thread and choose Close, and it lands here, ready to reopen.";
+        }
+        else
+        {
+            ThreadsLine.Text = $"{bot.Tasks.Open} open · {bot.Tasks.Done} done" + (bot.Tasks.Failed > 0 ? $" · {bot.Tasks.Failed} failed" : "")
+                               + " · click a thread to open the chat";
+            ThreadList.ItemsSource = open.Threads.Select(t => new ThreadRow(t)).ToList();
+            ThreadsEmpty.Visibility = open.Threads.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ThreadsEmptyText.Text = $"Give {bot.Name} its first task with New thread. Each task starts a thread; you can keep talking in it afterwards.";
+        }
+    }
+
+    /// <summary>Open ↔ Closed for the bot whose page is on screen.</summary>
+    private async void OnToggleClosedThreads(object sender, RoutedEventArgs e)
+    {
+        if (_crew is null) return;
+        ClearError();
+        _showClosedThreads = !_showClosedThreads;
+        if (_showClosedThreads)
+        {
+            try { await _crew.RefreshClosedThreadsAsync(); }
+            catch (ApiException ex) when (ex.IsMissingEndpoint()) { ShowToast("This service cannot list closed threads yet."); _showClosedThreads = false; }
+            catch (Exception ex) { ShowError(ex); _showClosedThreads = false; }
+        }
+        RenderThreads();
     }
 
     private async void OnThreadClick(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: ThreadRow row } || _crew is null) return;
+        if (row.Closed) { await ReopenAndOpenThreadAsync(row.Id); return; }
         await OpenThreadAsync(row.Id);
+    }
+
+    /// <summary>A click on a Closed row: reopen it, then go straight into its chat — the point of the Closed view.</summary>
+    private async Task ReopenAndOpenThreadAsync(string threadId)
+    {
+        if (_crew is null) return;
+        ClearError();
+        try
+        {
+            await _crew.ReopenThreadAsync(threadId);
+            _showClosedThreads = false;
+            RenderThreads();
+            await OpenThreadAsync(threadId);
+        }
+        catch (ApiException ex) when (ex.IsMissingEndpoint()) { ShowToast("This service cannot reopen threads yet."); }
+        catch (Exception ex) { ShowError(ex); }
     }
 
     private async Task OpenThreadAsync(string threadId, string? botId = null)

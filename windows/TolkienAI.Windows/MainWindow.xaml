@@ -45,12 +45,22 @@
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoDownload}" /></MenuItem.Icon>
             </MenuItem>
         </ContextMenu>
-        <ContextMenu x:Key="ThreadRowMenu" x:Shared="False">
-            <MenuItem Header="Open" Click="OnMenuOpenThread" AutomationProperties.Name="Menu: open thread">
+        <!-- Shared by the open and the Closed list; OnThreadRowMenuOpened shows/hides by Tag for the row clicked (ThreadRow.Closed). -->
+        <ContextMenu x:Key="ThreadRowMenu" x:Shared="False" Opened="OnThreadRowMenuOpened">
+            <MenuItem Header="Open" Tag="open" Click="OnMenuOpenThread" AutomationProperties.Name="Menu: open thread">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoArrow}" /></MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="Copy as Markdown" Click="OnMenuCopyThread" AutomationProperties.Name="Menu: copy thread as markdown">
+            <MenuItem Header="Copy as Markdown" Tag="any" Click="OnMenuCopyThread" AutomationProperties.Name="Menu: copy thread as markdown">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoCopy}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Close" Tag="open" Click="OnMenuCloseThread" AutomationProperties.Name="Menu: close thread">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Reopen" Tag="closed" Click="OnMenuReopenThread" AutomationProperties.Name="Menu: reopen thread">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoUndo}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Delete" Tag="any" Click="OnMenuDeleteThread" AutomationProperties.Name="Menu: delete thread">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTrash}" /></MenuItem.Icon>
             </MenuItem>
         </ContextMenu>
 
@@ -686,12 +696,15 @@
                                         <TextBlock Text="Settings" Margin="8,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
-                                <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnNewThread" AutomationProperties.Name="New thread">
+                                <Button x:Name="NewThreadButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnNewThread" AutomationProperties.Name="New thread">
                                     <StackPanel Orientation="Horizontal">
                                         <Viewbox Width="14" Height="14"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" Stroke="{StaticResource OnAccent}" StrokeThickness="2.6" /></Viewbox>
                                         <TextBlock Text="New thread" Foreground="{StaticResource OnAccent}" Margin="7,0,0,0" />
                                     </StackPanel>
                                 </Button>
+                                <Button x:Name="ThreadsClosedToggle" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnToggleClosedThreads"
+                                        Margin="0,0,10,0" Padding="11,6" Content="Closed"
+                                        ToolTip="Threads you closed: their history stays, and you can reopen them here" AutomationProperties.Name="Closed threads" />
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="ThreadsTitle" FontSize="16" FontWeight="SemiBold" />
                                     <TextBlock x:Name="ThreadsSubtitle" Foreground="{StaticResource TextDim}" FontSize="12.5" TextTrimming="CharacterEllipsis" />

@@ -362,6 +362,18 @@ public sealed class ThreadRow
         Line = Team.ThreadLine(t);
         Preview = t.Preview ?? "";
         NeedsYou = t.Status == "waiting-review";
+        Closed = false;
+    }
+
+    /// <summary>A row in the Closed view: history kept, restorable.</summary>
+    public ThreadRow(Session s)
+    {
+        Id = s.Id;
+        Title = s.Title;
+        Line = Team.SessionLine(s);
+        Preview = s.Preview ?? "";
+        NeedsYou = false;
+        Closed = true;
     }
 
     public string Id { get; }
@@ -370,8 +382,10 @@ public sealed class ThreadRow
     public string Preview { get; }
     public bool HasPreview => Preview.Length > 0;
     public bool NeedsYou { get; }
+    /// <summary>True in the Closed view, where Reopen and Delete replace the usual click-to-open.</summary>
+    public bool Closed { get; }
     public Brush LineBrush => (Brush)Application.Current.Resources[NeedsYou ? "Warn" : "TextFaint"];
-    public string AutomationName => "thread " + Title;
+    public string AutomationName => (Closed ? "closed thread " : "thread ") + Title;
 }
 
 /// <summary>A bot card on the team map: avatar, name, role tag, model badge.</summary>

@@ -210,6 +210,51 @@ public sealed class CrewSession
         Raise();
     }
 
+    // ---- close / reopen / delete a thread ----
+    // docs/SESSIONS-API-ASSUMED.md: NOT CONFIRMED against a running service. Close keeps history and is
+    // restorable; delete does not and the caller confirms with the owner first — see MainWindow.Menus.cs.
+
+    /// <summary>The open bot's closed threads, as last read. Empty until <see cref="RefreshClosedThreadsAsync"/> runs.</summary>
+    public IReadOnlyList<Session> ClosedThreads { get; private set; } = Array.Empty<Session>();
+
+    /// <summary>The Closed view for the open bot. GET /api/v1/sessions is not scoped to a bot, so this filters client-side.</summary>
+    public async Task RefreshClosedThreadsAsync()
+    {
+        if (OpenBot is not { } open) { ClosedThreads = Array.Empty<Session>(); return; }
+        var all = await _api.SessionsAsync(_token(), includeClosed: true);
+        if (OpenBot?.Bot.Id != open.Bot.Id) return;
+        ClosedThreads = all.Where(s => s.Closed && s.BotId == open.Bot.Id).ToList();
+        Raise();
+    }
+
+    /// <summary>Close removes the thread from the open list; history stays, restorable with <see cref="ReopenThreadAsync"/>.</summary>
+    public async Task CloseThreadAsync(string threadId)
+    {
+        await _api.CloseSessionAsync(_token(), threadId);
+        if (OpenThreadId == threadId) CloseThread();
+        try { await RefreshOpenBotAsync(); } catch (ApiException) { }
+        try { await RefreshClosedThreadsAsync(); } catch (ApiException) { }
+        Raise();
+    }
+
+    public async Task ReopenThreadAsync(string threadId)
+    {
+        await _api.ReopenSessionAsync(_token(), threadId);
+        try { await RefreshOpenBotAsync(); } catch (ApiException) { }
+        try { await RefreshClosedThreadsAsync(); } catch (ApiException) { }
+        Raise();
+    }
+
+    /// <summary>Destroys the thread's history for good. The caller confirms with the owner before this runs.</summary>
+    public async Task DeleteThreadAsync(string threadId)
+    {
+        await _api.DeleteSessionAsync(_token(), threadId);
+        if (OpenThreadId == threadId) CloseThread();
+        try { await RefreshOpenBotAsync(); } catch (ApiException) { }
+        try { await RefreshClosedThreadsAsync(); } catch (ApiException) { }
+        Raise();
+    }
+
     // ---- what is on screen ----
 
     public List<ChatItem> ChiefItems => Transcript.ForChief(ChiefSession, ChiefHistory, Approvals, _chiefLocal,

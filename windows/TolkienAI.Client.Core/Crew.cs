@@ -357,4 +357,8 @@ public static class Team
 
     public static string ThreadLine(BotThread t) =>
         $"{Transcript.StatusWord(t.Status)} · {t.TaskCount} task{(t.TaskCount == 1 ? "" : "s")} · {Times.Short(t.UpdatedAt)}";
+
+    /// <summary>The Closed view's row line: what ThreadLine shows, with the status word swapped for when it was closed.</summary>
+    public static string SessionLine(Session s) =>
+        $"{s.TaskCount} task{(s.TaskCount == 1 ? "" : "s")} · closed {Times.Short(s.ClosedAt ?? s.UpdatedAt)}";
 }
