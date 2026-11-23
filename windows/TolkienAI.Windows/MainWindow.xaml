@@ -194,7 +194,7 @@
             <!-- Top bar: the mark, the places, and what needs the owner -->
             <Border Grid.ColumnSpan="2" Background="{StaticResource Chrome}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Height="54">
                 <DockPanel Margin="18,0,14,0">
-                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,22,0">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                         <Image Source="{StaticResource BrandMark}" Width="26" Height="26" />
                         <TextBlock Margin="10,0,0,2" VerticalAlignment="Center" FontFamily="{StaticResource Serif}" FontSize="19">
                             <Run Text="Tolkien" /><Run Text="AI" Foreground="{StaticResource Gold}" />
@@ -202,28 +202,28 @@
                     </StackPanel>
 
                     <!-- App-level Settings: open-threads cap, private close warning reset, pairing/connection info -->
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnSettingsOpen" Padding="6" Margin="12,0,0,0"
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnSettingsOpen" Padding="6" Margin="8,0,0,0"
                             VerticalAlignment="Center" ToolTip="App settings" AutomationProperties.Name="App settings">
                         <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></Viewbox>
                     </Button>
 
                     <!-- The owner: initials; the name and this PC on hover -->
                     <Border DockPanel.Dock="Right" Width="32" Height="32" CornerRadius="16" Background="{StaticResource GoldDim}"
-                            BorderBrush="{StaticResource Rule}" BorderThickness="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                            BorderBrush="{StaticResource Rule}" BorderThickness="1" Margin="8,0,0,0" VerticalAlignment="Center"
                             AutomationProperties.Name="Owner">
                         <Border.ToolTip>
                             <StackPanel>
-                                <TextBlock Text="Errin Tolkien" FontWeight="SemiBold" />
+                                <TextBlock Text="Owner" FontWeight="SemiBold" />
                                 <TextBlock x:Name="OwnerLine" Text="owner" />
                             </StackPanel>
                         </Border.ToolTip>
-                        <TextBlock Text="ET" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Gold}"
+                        <TextBlock Text="O" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Gold}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
 
                     <!-- Simple or Advanced: one click, no restart, remembered on this PC -->
                     <Border DockPanel.Dock="Right" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                            CornerRadius="4" Padding="2" Margin="12,0,0,0" VerticalAlignment="Center"
+                            CornerRadius="4" Padding="2" Margin="8,0,0,0" VerticalAlignment="Center"
                             ToolTip="Simple shows what most days need. Advanced shows every setting. Switch any time.">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="ModeSimple" Style="{StaticResource Segment}" GroupName="UiMode" Checked="OnModePicked"
@@ -272,6 +272,7 @@
                     </Button>
 
                     <!-- The places, as tabs. The open bot's page is the bench below. -->
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,8,0">
                     <StackPanel Orientation="Horizontal">
                         <RadioButton x:Name="NavInbox" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav" IsChecked="True"
                                      AutomationProperties.Name="Conversations">
@@ -312,6 +313,7 @@
                             <TextBlock Text="API keys" />
                         </RadioButton>
                     </StackPanel>
+                    </ScrollViewer>
                 </DockPanel>
             </Border>
 
@@ -819,7 +821,7 @@
                         </Border>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="28,20">
                             <StackPanel MaxWidth="820">
-                                <TextBlock Text="Threads" FontSize="22" FontWeight="SemiBold" />
+                                <TextBlock Text="Threads" FontFamily="{StaticResource Serif}" FontSize="22" />
                                 <TextBlock x:Name="ThreadsLine" Style="{StaticResource Dim}" Margin="0,6,0,16" />
                                 <Border x:Name="ThreadsEmpty" Style="{StaticResource Card}" Visibility="Collapsed">
                                     <StackPanel>
@@ -860,7 +862,7 @@
                                 </Button>
                                 <StackPanel Orientation="Horizontal">
                                     <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTeam}" Stroke="{StaticResource Text}" /></Viewbox>
-                                    <TextBlock Text="Crew map" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                    <TextBlock Text="Crew map" FontFamily="{StaticResource Serif}" FontSize="22" Margin="12,0,0,0" />
                                 </StackPanel>
                             </DockPanel>
                             <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18" Text="Your bots, their departments, and how the work flows." />
@@ -957,7 +959,7 @@
                                 <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshTemplates" VerticalAlignment="Center" AutomationProperties.Name="Refresh templates" />
                                 <StackPanel Orientation="Horizontal">
                                     <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSparkle}" Stroke="{StaticResource Text}" /></Viewbox>
-                                    <TextBlock Text="Starters" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                    <TextBlock Text="Starters" FontFamily="{StaticResource Serif}" FontSize="22" Margin="12,0,0,0" />
                                 </StackPanel>
                             </DockPanel>
                             <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,14"
@@ -1123,7 +1125,7 @@
                                 <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshHistory" VerticalAlignment="Center" />
                                 <StackPanel Orientation="Horizontal">
                                     <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoHistory}" Stroke="{StaticResource Text}" /></Viewbox>
-                                    <TextBlock Text="Decision log" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                    <TextBlock Text="Decision log" FontFamily="{StaticResource Serif}" FontSize="22" Margin="12,0,0,0" />
                                 </StackPanel>
                             </DockPanel>
                             <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18"
@@ -1169,7 +1171,7 @@
                                             FontWeight="Bold" AutomationProperties.Name="STOP ALL live work" />
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock Text="Live work" FontSize="22" FontWeight="SemiBold" />
+                                    <TextBlock Text="Live work" FontFamily="{StaticResource Serif}" FontSize="22" />
                                     <TextBlock x:Name="LiveWorkSubtitle" Style="{StaticResource Dim}" FontSize="13" Margin="0,4,0,0"
                                                Text="Every bot's status, current task, elapsed clock, and live output steps." />
                                 </StackPanel>
@@ -1182,7 +1184,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:LiveBotRow}">
                                         <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                                                CornerRadius="12" Padding="16,14" Margin="0,0,0,12"
+                                                CornerRadius="4" Padding="16,14" Margin="0,0,0,12"
                                                 ContextMenu="{StaticResource LiveWorkRowMenu}">
                                             <StackPanel>
                                                 <DockPanel>
@@ -1211,7 +1213,7 @@
 
                                                 <!-- Collapsible step list -->
                                                 <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                                                        CornerRadius="9" Padding="10,8" Margin="0,12,0,0"
+                                                        CornerRadius="4" Padding="10,8" Margin="0,12,0,0"
                                                         Visibility="{Binding HasSteps, Converter={StaticResource Show}}">
                                                     <Expander Foreground="{StaticResource Text}">
                                                         <Expander.Header>
@@ -1221,7 +1223,7 @@
                                                             <ItemsControl.ItemTemplate>
                                                                 <DataTemplate DataType="{x:Type local:LiveStepRow}">
                                                                     <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                                                                            CornerRadius="7" Padding="8,5" Margin="0,0,0,5">
+                                                                            CornerRadius="3" Padding="8,5" Margin="0,0,0,5">
                                                                         <Expander Foreground="{StaticResource Text}">
                                                                             <Expander.Header>
                                                                                 <DockPanel>
@@ -1263,7 +1265,7 @@
                                 <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshStatus" VerticalAlignment="Center" />
                                 <StackPanel Orientation="Horizontal">
                                     <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoStatus}" Stroke="{StaticResource Text}" /></Viewbox>
-                                    <TextBlock Text="Status" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                    <TextBlock Text="Status" FontFamily="{StaticResource Serif}" FontSize="22" Margin="12,0,0,0" />
                                 </StackPanel>
                             </DockPanel>
                             <TextBlock x:Name="StatusLine" Style="{StaticResource Dim}" Margin="0,6,0,18" Text="Loading…" />
@@ -1409,11 +1411,11 @@
                                 <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshVault" VerticalAlignment="Center" />
                                 <StackPanel Orientation="Horizontal">
                                     <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoLock}" Stroke="{StaticResource Text}" /></Viewbox>
-                                    <TextBlock Text="API keys" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0" />
+                                    <TextBlock Text="API keys" FontFamily="{StaticResource Serif}" FontSize="22" Margin="12,0,0,0" />
                                 </StackPanel>
                             </DockPanel>
                             <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18"
-                                       Text="Every key your brains and voices use, kept in one place. Add a key, change it, or take it out — never edited as a file on the server." />
+                                       Text="Every key your LLMs (brains) and voices use, kept in one place. Add a key, change it, or take it out — never edited as a file on the server." />
                             <TextBlock x:Name="VaultEmpty" Style="{StaticResource Dim}" Visibility="Collapsed" Margin="0,0,0,14" />
 
                             <StackPanel x:Name="VaultLockedPane" Visibility="Collapsed">
@@ -1585,7 +1587,7 @@
                                             <TextBlock x:Name="PictureNote" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap"
                                                        Text="PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the machine running the service." />
                                         </StackPanel>
-                                        <Border Background="{StaticResource Bg}" CornerRadius="10" Padding="12,10" Margin="0,8,0,0">
+                                        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="12,10" Margin="0,8,0,0">
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                     <Viewbox Width="16" Height="16" Margin="0,0,8,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSparkle}" /></Viewbox>
@@ -1986,7 +1988,7 @@
                             <Border x:Name="CardModel" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10" Tag="model brain chatgpt gemini radium llm">
                                 <StackPanel>
                                     <ToggleButton x:Name="SecModel" Style="{StaticResource SectionHead}" IsChecked="False" AutomationProperties.Name="Brain section">
-                                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoChip}" /></Viewbox><TextBlock Text="Brain" /></StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoChip}" /></Viewbox><TextBlock Text="LLM (brain)" /></StackPanel>
                                     </ToggleButton>
                                     <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecModel, Converter={StaticResource Show}}">
                                         <TextBlock x:Name="PanelModelNote" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,0,0,6" />
@@ -2377,7 +2379,7 @@
                                 <Button Style="{StaticResource RowButton}" Background="{StaticResource Surface}" Padding="16,14" Click="OnNewTemplateChoice"
                                         AutomationProperties.Name="New bot from a template">
                                     <DockPanel>
-                                        <Border Background="{StaticResource AccentDim}" CornerRadius="12" Width="44" Height="44" Margin="0,0,14,0">
+                                        <Border Background="{StaticResource AccentDim}" CornerRadius="6" Width="44" Height="44" Margin="0,0,14,0">
                                             <Viewbox Width="22" Height="22"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSparkle}" Stroke="{StaticResource Accent}" /></Viewbox>
                                         </Border>
                                         <StackPanel VerticalAlignment="Center">
@@ -2536,11 +2538,11 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnSettingsClose" Padding="6" AutomationProperties.Name="Close app settings">
                             <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
                         </Button>
-                        <TextBlock Text="Settings" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock Text="Settings" FontFamily="{StaticResource Serif}" FontSize="20" />
                     </DockPanel>
 
                     <TextBlock Text="THREADS" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextFaint}" Margin="0,0,0,8" />
-                    <Border Background="{StaticResource Bg}" CornerRadius="10" Padding="14,12">
+                    <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="14,12">
                         <StackPanel>
                             <TextBlock Text="Open threads per bot" FontWeight="SemiBold" />
                             <TextBlock Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" Margin="0,2,0,10"
@@ -2578,14 +2580,14 @@
 
         <!-- ===== First run: the service records completion and turns tools on only at the last step. ===== -->
         <Grid x:Name="WalkthroughOverlay" Visibility="Collapsed" Background="#E015171A">
-            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="16"
+            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="6"
                     Width="590" MaxHeight="590" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="26,24">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,14">
                         <TextBlock Text="GETTING STARTED" Style="{StaticResource Label}" />
                         <TextBlock x:Name="WalkthroughStep" DockPanel.Dock="Right" Style="{StaticResource Dim}" />
                     </DockPanel>
-                    <TextBlock x:Name="WalkthroughTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="WalkthroughTitle" FontFamily="{StaticResource Serif}" FontSize="24" TextWrapping="Wrap" />
                     <TextBlock x:Name="WalkthroughBody" Style="{StaticResource Dim}" FontSize="14" LineHeight="22" TextWrapping="Wrap" Margin="0,12,0,0" />
                     <TextBlock x:Name="WalkthroughNote" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,12,0,0" />
                     <DockPanel Margin="0,24,0,0">

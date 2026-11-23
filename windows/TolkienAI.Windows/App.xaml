@@ -260,13 +260,14 @@
             <Setter Property="Foreground" Value="{StaticResource TextDim}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Margin" Value="2,0" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="FontSize" Value="12.5" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Grid Background="Transparent">
-                            <Border x:Name="B" BorderBrush="Transparent" BorderThickness="1" CornerRadius="3" Padding="11,0" Margin="0,9">
+                            <Border x:Name="B" BorderBrush="Transparent" BorderThickness="1" CornerRadius="3" Padding="7,0" Margin="0,9">
                                 <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}" />
                             </Border>
                             <Border x:Name="Rule" Height="2" VerticalAlignment="Bottom" Margin="10,0" Background="Transparent" />

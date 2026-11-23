@@ -30,6 +30,7 @@ public partial class MainWindow
     {
         _toastTimer.Stop();
         Toast.Visibility = Visibility.Collapsed;
+        ToastText.Text = "";
     }
 
     /// <summary>

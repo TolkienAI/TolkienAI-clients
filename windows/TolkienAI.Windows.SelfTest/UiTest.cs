@@ -330,7 +330,7 @@ public static class UiTest
             await UntilAsync("chief panel opens in Simple", () => El<Border>("DetailPanel").Visibility == Visibility.Visible);
             var simpleSections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
             Check("Simple mode shows the 5 essential settings sections",
-                simpleSections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Memory section", "History section" }),
+                simpleSections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Recall section", "History section" }),
                 string.Join(", ", simpleSections));
             await ShotAsync("01b-simple-panel");
             await ClickAsync(El<Button>("PanelModeSwitch"));
@@ -355,7 +355,7 @@ public static class UiTest
             Check("the fresh-install walkthrough starts with a visible Skip", El<Grid>("WalkthroughOverlay").Visibility == Visibility.Visible
                 && El<TextBlock>("WalkthroughBody").Text.Contains("chat-only") && Named<ButtonBase>("Skip walkthrough").Count == 1);
             await ClickAsync("Walkthrough next");
-            Check("the walkthrough explains approvals in plain words", El<TextBlock>("WalkthroughBody").Text.Contains("10 minutes with no answer"));
+            Check("the walkthrough explains approvals in plain words", El<TextBlock>("WalkthroughBody").Text.Contains("No answer for 10 minutes"));
             await ClickAsync("Skip walkthrough");
             Check("Skip closes the walkthrough without claiming tools were enabled", El<Grid>("WalkthroughOverlay").Visibility == Visibility.Collapsed);
             Check("a fresh service: the chief alone, first in the inbox", Named<Button>("bot ", startsWith: true).Select(AutomationProperties.GetName).SequenceEqual(new[] { "bot TolkienAI" }));
@@ -394,7 +394,7 @@ public static class UiTest
             Say("      chat: " + string.Join("  |  ", bubbles.Take(6)));
             Check("the chat shows the owner's bubble, then Wren's answer", bubbles.IndexOf("draft a post about owls") >= 0
                 && bubbles.IndexOf("Wren here. You said: draft a post about owls") > bubbles.IndexOf("draft a post about owls"));
-            Check("bubbles carry timestamps and the brain's small print", bubbles.Any(b => b.EndsWith(" AM") || b.EndsWith(" PM")) && bubbles.Any(b => b.Contains("gemini · 110 tok")));
+            Check("bubbles carry timestamps and the brain's small print", bubbles.Any(b => b.EndsWith(" AM") || b.EndsWith(" PM")) && bubbles.Any(b => b.Contains("gemini · 110 tokens")));
             await ShotAsync("04-thread-chat");
 
             Say();
@@ -415,7 +415,7 @@ public static class UiTest
             await ClickAsync("bot TolkienAI");
             await UntilAsync("chief opens", () => El<TextBlock>("ChatTitle").Text == "TolkienAI");
             await ClickAsync("bot Wren");
-            await UntilAsync("Wren's latest thread opens chat-first", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && El<TextBlock>("ChatTitle").Text == "Wren" && El<TextBlock>("ChatSubtitle").Text == "draft a post about owls");
+            await UntilAsync("Wren's latest thread opens chat-first", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && El<TextBlock>("ChatTitle").Text == "Wren" && El<TextBlock>("ChatSubtitle").Text.StartsWith("draft a post about owls"));
             await ClickAsync("Back to threads");
             await UntilAsync("Wren's threads show", () => El<DockPanel>("ThreadsView").Visibility == Visibility.Visible && Named<Button>("thread ", startsWith: true).Count == 1);
             var threadRow = Named<Button>("thread ", startsWith: true)[0];
@@ -424,7 +424,7 @@ public static class UiTest
             await ShotAsync("05-bot-threads");
             await ClickAsync(threadRow);
             await UntilAsync("the chat opens", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && OnScreen("Wren here. You said: draft a post about owls"));
-            Check("clicking the thread opens the chat with that bot", El<TextBlock>("ChatTitle").Text == "Wren" && El<TextBlock>("ChatSubtitle").Text == "draft a post about owls");
+            Check("clicking the thread opens the chat with that bot", El<TextBlock>("ChatTitle").Text == "Wren" && El<TextBlock>("ChatSubtitle").Text.StartsWith("draft a post about owls"));
 
             Say();
             Say("=== 3b. + New → task, the chief picks; and the chief's chat with @ ===");
@@ -861,7 +861,7 @@ public static class UiTest
             var clipboardWorks = true;
             try { Clipboard.SetText("probe"); } catch (System.Runtime.InteropServices.ExternalException) { clipboardWorks = false; }
             await ClickItemAsync(threadBtn, "Copy as Markdown");
-            await UntilAsync("the thread is copied", () => El<TextBlock>("ToastText").Text.Length > 0);
+            await UntilAsync("the thread is copied", () => El<Border>("Toast").Visibility == Visibility.Visible && El<TextBlock>("ToastText").Text == "Thread copied as Markdown.");
             if (clipboardWorks)
             {
                 var copied = Clipboard.GetText();

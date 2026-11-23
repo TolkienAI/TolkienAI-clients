@@ -21,7 +21,7 @@ public partial class MainWindow
         ),
         (
             "Make the app fit you",
-            "Settings is where you change a bot's tools, brain, voice, and other details. Simple mode keeps the everyday surface calm; Advanced mode shows the whole bench. Finish this tour to turn tools on, or Skip to keep every bot chat-only."
+            "Settings is where you change a bot's tools, LLM (brain), voice, and other details. Simple mode keeps the everyday surface calm; Advanced mode shows the whole bench. Finish this tour to turn tools on, or Skip to keep every bot chat-only."
         ),
     };
 

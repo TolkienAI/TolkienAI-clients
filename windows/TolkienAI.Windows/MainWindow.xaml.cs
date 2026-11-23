@@ -516,7 +516,7 @@ public partial class MainWindow : Window
         else if (bot is not null)
         {
             var thread = _crew.OpenBot!.Threads.FirstOrDefault(t => t.Id == _crew.OpenThreadId);
-            var brainLine = bot.BrainEffective is { Length: > 0 } eff ? $" · brain: {eff}" : "";
+            var brainLine = bot.BrainEffective is { Length: > 0 } eff ? $" · LLM (brain): {eff}" : "";
             ChatTitle.Text = bot.Name;
             ChatSubtitle.Text = (thread?.Title ?? "new thread") + brainLine;
             ChatBusy.Visibility = Visibility.Collapsed;
@@ -537,10 +537,10 @@ public partial class MainWindow : Window
         UpdateChiefLine();
         if (isPrivate)
         {
-            TokenText.Text = $"{_crew.SessionTokens:N0} tok" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
+            TokenText.Text = $"{_crew.SessionTokens:N0} " + (_crew.SessionTokens == 1 ? "token" : "tokens") + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
             TokenChip.ToolTip = "This conversation's tokens, as the service's token counter has them (a private turn is counted too, though nothing about it is kept).";
             var brain = _crew.ChiefBrain ?? _lastStatus?.DefaultBrain ?? "—";
-            BrainChip.Text = _crew.ChiefBrain is null ? $"brain: {brain} (default)" : $"brain: {brain}";
+            BrainChip.Text = _crew.ChiefBrain is null ? $"LLM (brain): {brain} (default)" : $"LLM (brain): {brain}";
         }
 
         // The thread itself. Redrawn only when something in it changed, so reading and selecting are not disturbed.
