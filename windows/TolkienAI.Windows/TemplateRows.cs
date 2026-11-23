@@ -18,7 +18,7 @@ public sealed class TemplateRow
         Imported = card.IsImported;
         Action = card.IsTeam ? "Load" : "+ Add";
         ActionName = (card.IsTeam ? "Load " : "Add ") + card.Name;
-        var color = string.IsNullOrEmpty(card.Avatar?.Color) ? "#6fb39f" : card.Avatar!.Color;
+        var color = string.IsNullOrEmpty(card.Avatar?.Color) ? "#f0c060" : card.Avatar!.Color;
         var glyph = string.IsNullOrEmpty(card.Avatar?.Glyph) ? card.Name[..Math.Min(1, card.Name.Length)] : card.Avatar!.Glyph;
         Avatar = card.IsBot ? Avatars.For(color, glyph) : Avatars.Chief;
     }

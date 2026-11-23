@@ -8,14 +8,13 @@ using TolkienAI.Client;
 
 namespace TolkienAI.Windows;
 
-// The bot panel's settings sections: Identity (with the mascot builder and the picture), Soul, Skills,
+// The bot panel's settings sections: Identity (its avatar template, letter or picture), Soul, Skills,
 // Memory (MEMORY.md, topic files, daily logs, changes with undo), Library, Routines, Access, Model,
 // Permissions, Voice & alerts, History, Usage and Custom commands. Each one reads from the service and
 // saves through it (section 10 of the served contract); nothing here is invented. Against a service
 // without section 10 only what PATCH can do is offered, and the panel says why the rest is missing.
 public partial class MainWindow
 {
-    private Look _look = new();                      // the avatar look being edited (saved with Identity's Save)
     private int _panelLoad;                          // drops the answers of an older panel load
     private string _memoryLoaded = "";
     private string _memoryBot = "";                  // whose MEMORY.md the editor holds: a save goes to that bot only
@@ -172,19 +171,23 @@ public partial class MainWindow
         if (PanelSections is null || PanelSearch is null) return;
         var q = PanelSearch.Text.Trim();
         var any = false;
-        foreach (var card in PanelSections.Children.OfType<Border>())
+        var inAdvanced = false;                      // Simple hides a section the search would have found
+        foreach (var card in PanelSections.Children.OfType<Border>().Where(b => b != PanelModeNote))
         {
             var needsNew = NewSections.Contains(card);
-            var allowed = !needsNew || HasSettings;
+            var advancedOnly = !_advanced && AdvancedSections.Contains(card);
+            var allowed = (!needsNew || HasSettings) && !advancedOnly;
             var head = card.Child is StackPanel { Children.Count: > 0 } sp && sp.Children[0] is ToggleButton t ? HeadName(t) : "";
             var match = q.Length == 0 || head.Contains(q, StringComparison.OrdinalIgnoreCase)
                         || (card.Tag as string ?? "").Contains(q, StringComparison.OrdinalIgnoreCase);
             card.Visibility = allowed && match ? Visibility.Visible : Visibility.Collapsed;
             if (allowed && match) any = true;
+            if (advancedOnly && q.Length > 0 && match && (!needsNew || HasSettings)) inAdvanced = true;
             // a search opens what it found
             if (q.Length > 0 && allowed && match && card.Child is StackPanel { Children.Count: > 0 } open && open.Children[0] is ToggleButton toggle)
                 toggle.IsChecked = true;
         }
+        PanelNoMatch.Text = inAdvanced ? "That setting is in Advanced: \"Show every setting\" below brings it up." : "No setting matches that search.";
         PanelNoMatch.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -192,20 +195,36 @@ public partial class MainWindow
 
     // ================================================================== Identity
 
-    private static readonly string[] Shapes = { "mascot", "circle", "rounded", "square" };
-
     // What the owner may change is what the service says it may (each section's `editable`); an older service
     // that does not say keeps the old rule: a bot's everything, the chief's nothing but look, group and soul.
     private static bool CanEditNameBlurb(BotDetail d) => d.Identity is { } i ? i.Editable.Contains("name") : !d.Bot.IsChief;
     private static bool CanEditModel(BotDetail d) => d.Model?.Editable ?? !d.Bot.IsChief;
     private static bool CanEditPermissions(BotDetail d) => d.Permissions?.Editable ?? !d.Bot.IsChief;
 
+    // How the bot is drawn, as chosen in the card (kept by Identity's Save) and as it was when the card was filled.
+    // Only Picture lives on the service, so every PC and the phone show it; the template or the letter is this PC's
+    // own choice, kept in its local settings.
+    private AvatarDraw _drawn, _savedDrawn;
+    private string _pick = "", _savedPick = "", _previewFor = "";
+
+    /// <summary>
+    /// Asks the owner for a picture file (null when they cancel). The self-test puts its own in: the Open dialog
+    /// cannot be driven headless.
+    /// </summary>
+    internal static Func<Window, string, string?> PickPicture = (owner, botName) =>
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = $"A picture for {botName}",
+            Filter = "Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.webp",
+        };
+        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+    };
+
     private void FillIdentity(BotDetail detail)
     {
         var bot = detail.Bot;
         var nameEditable = CanEditNameBlurb(detail);
-        _panelColor = bot.Avatar.Color;
-        _look = detail.Identity?.Avatar.ToLook() ?? bot.Look.Copy();
         PanelName.Text = bot.Name;
         PanelRole.Text = bot.Role;
         PanelGlyph.Text = bot.Avatar.Glyph;
@@ -216,75 +235,64 @@ public partial class MainWindow
             ? "The chief answers to this name, here and on every door. Its blurb is shown in the team list and on the map."
             : "Shown in the team list and on the map, and the chief matches tasks against it when you let it pick the bot. Standing instructions belong in Soul.";
         PanelGroups.ItemsSource = Departments.GroupNames(_crew!.Bots);
-        var hasImage = detail.Identity?.Avatar.Image is not null;
-        StyleMascot.IsEnabled = detail.HasSettings;
-        StyleImage.IsEnabled = hasImage;
-        StyleImage.ToolTip = hasImage ? null : "Upload a picture first";
-        ToolTipService.SetShowOnDisabled(StyleImage, true);
-        UploadPicture.IsEnabled = detail.HasSettings;
-        RemovePicture.IsEnabled = hasImage;
-        ResetMascot.IsEnabled = detail.HasSettings;
-        PictureNote.Text = !detail.HasSettings ? "Pictures and mascots need the updated service (see the note at the top)."
-            : hasImage ? $"Uploaded: {Words.Bytes(detail.Identity!.Avatar.Image!.Bytes)}, {Words.Ago(detail.Identity.Avatar.Image.UpdatedAt)}. Kept in the bot's own folder on the server."
+
+        var image = detail.Identity?.Avatar.Image;
+        var picked = AvatarsFor.Picks.GetValueOrDefault(bot.Id);
+        // the picture counts as chosen once the service says so, before its bytes have reached this PC
+        _drawn = _savedDrawn = AvatarTemplates.Resolve(detail.Identity?.Avatar.Style ?? bot.Look.Style, image is not null, picked);
+        _pick = _savedPick = AvatarTemplates.For(bot.Id, bot.IsChief, picked).Id;
+        // Picture can always be picked: with nothing uploaded yet, picking it asks for the file.
+        StyleImage.IsEnabled = UploadPicture.IsEnabled = detail.HasSettings;
+        StyleImage.ToolTip = detail.HasSettings ? null : "Pictures need the updated service (see the note at the top).";
+        RemovePicture.IsEnabled = image is not null;
+        PictureNote.Text = !detail.HasSettings ? "Pictures need the updated service (see the note at the top)."
+            : image is not null ? $"Uploaded: {Words.Bytes(image.Bytes)}, {Words.Ago(image.UpdatedAt)}. Kept in the bot's own folder on the server."
             : "PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the server.";
-        var why = detail.Identity?.Generate.Why ?? "Generating an avatar needs the updated service and an image provider; neither is here.";
-        GenerateWhy.Text = why;
-        GenerateAvatar.ToolTip = why;
-        if (hasImage && Mascot.Picture(bot.Id, detail.Identity!.Avatar.Image!.UpdatedAt) is null) _ = FetchPictureAsync(bot.Id, detail.Identity.Avatar.Image.UpdatedAt);
+        if (image is not null && Pictures.Picture(bot.Id, image.UpdatedAt) is null) _ = FetchPictureAsync(bot.Id, image.UpdatedAt);
     }
 
     private void RenderIdentity()
     {
-        if (PanelBot is not { } bot || PanelSwatches is null || SaveIdentity is null) return;
+        if (PanelBot is not { } bot || TemplateGrid is null || SaveIdentity is null) return;
         _filling = true;
         try
         {
-            StyleGlyph.IsChecked = _look.Style == "glyph";
-            StyleMascot.IsChecked = _look.Style == "mascot";
-            StyleImage.IsChecked = _look.Style == "image";
-            foreach (var (radio, shape) in new[] { (ShapeMascot, "mascot"), (ShapeCircle, "circle"), (ShapeRounded, "rounded"), (ShapeSquare, "square") })
-                radio.IsChecked = _look.Shape == shape;
-            FeaturesLight.IsChecked = _look.Features != "dark";
-            FeaturesDark.IsChecked = _look.Features == "dark";
+            StyleTemplate.IsChecked = _drawn == AvatarDraw.Template;
+            StyleGlyph.IsChecked = _drawn == AvatarDraw.Letter;
+            StyleImage.IsChecked = _drawn == AvatarDraw.Picture;
         }
         finally { _filling = false; }
-        GlyphRow.Visibility = _look.Style == "glyph" ? Visibility.Visible : Visibility.Collapsed;
-        MascotBuilder.Visibility = _look.Style == "mascot" ? Visibility.Visible : Visibility.Collapsed;
-        var colors = PanelDetail?.Identity?.Options.Colors is { Count: > 0 } offered ? offered.ToArray() : Departments.AvatarPalette;
-        PanelSwatches.ItemsSource = colors.Select(hex => new Swatch { Hex = hex, Selected = string.Equals(hex, _panelColor, StringComparison.OrdinalIgnoreCase) }).ToList();
-        if (_look.Style == "mascot")
+        TemplateBlock.Visibility = _drawn == AvatarDraw.Template ? Visibility.Visible : Visibility.Collapsed;
+        GlyphRow.Visibility = _drawn == AvatarDraw.Letter ? Visibility.Visible : Visibility.Collapsed;
+
+        // The tiles are made once; a pick only moves the gold ring, so the tile under the keyboard keeps its focus.
+        if (TemplateGrid.ItemsSource is not List<TemplateTile> tiles)
+            TemplateGrid.ItemsSource = tiles = AvatarTemplates.All
+                .Select(t => new TemplateTile { Id = t.Id, Name = t.Name, Blurb = t.Blurb, Image = AvatarArt.Face(t.Id, AvatarState.Idle) })
+                .ToList();
+        foreach (var tile in tiles) tile.Selected = tile.Id == _pick;
+        if (_previewFor != _pick)
         {
-            ExpressionGrid.ItemsSource = Mascot.ExpressionNames.Select(name => new LookTile
-            {
-                Kind = "expression", Name = name, Selected = name == _look.Expression, AutomationName = "expression " + name,
-                Image = Mascot.Draw(_panelColor, Copy(_look, expression: name, shape: "mascot")),
-            }).ToList();
-            BodyGrid.ItemsSource = Mascot.BodyNames.Select(name => new LookTile
-            {
-                Kind = "body", Name = name, Selected = name == _look.Body, AutomationName = "body " + name,
-                Image = Mascot.Draw(_panelColor, Copy(_look, body: name, shape: "mascot")),
-            }).ToList();
+            _previewFor = _pick;
+            StatePreview.ItemsSource = AvatarTemplates.States
+                .Select(s => new StateFace { Word = AvatarTemplates.Word(s), Image = AvatarArt.Face(_pick, s) })
+                .ToList();
         }
+
         var glyph = PanelGlyph.Text.Trim();
-        PanelAvatarPreview.Source = _look.Style switch
+        var letter = Avatars.For(bot.Avatar.Color, glyph.Length > 0 ? glyph : bot.Avatar.Glyph);
+        var face = AvatarArt.Face(_pick, AvatarsFor.State(bot)) ?? letter; // the face it wears right now
+        PanelAvatarPreview.Source = _drawn switch
         {
-            "image" => Mascot.Picture(bot.Id, PanelDetail?.Identity?.Avatar.Image?.UpdatedAt) ?? Mascot.Draw(_panelColor, _look),
-            "mascot" => Mascot.Draw(_panelColor, _look),
-            _ => Avatars.For(_panelColor, glyph.Length > 0 ? glyph : bot.Avatar.Glyph),
+            AvatarDraw.Picture => Pictures.Picture(bot.Id, PanelDetail?.Identity?.Avatar.Image?.UpdatedAt) ?? face,
+            AvatarDraw.Letter => letter,
+            _ => face,
         };
         SaveIdentity.IsEnabled = !_working && (!IdentityChanges(bot).IsEmpty || LookChanged());
     }
 
-    private static Look Copy(Look l, string? expression = null, string? body = null, string? shape = null) => new()
-    {
-        Style = "mascot", Shape = shape ?? l.Shape, Body = body ?? l.Body, Expression = expression ?? l.Expression, Features = l.Features,
-    };
-
-    private bool LookChanged()
-    {
-        if (!HasSettings || PanelDetail?.Identity?.Avatar is not { } a) return false;
-        return a.Style != _look.Style || a.Shape != _look.Shape || a.Body != _look.Body || a.Expression != _look.Expression || a.Features != _look.Features;
-    }
+    /// <summary>Has how the bot is drawn changed since the card was filled?</summary>
+    private bool LookChanged() => _drawn != _savedDrawn || (_drawn == AvatarDraw.Template && _pick != _savedPick);
 
     private BotFields IdentityChanges(Bot bot)
     {
@@ -297,7 +305,6 @@ public partial class MainWindow
             Name: nameEditable && name.Length > 0 && name != bot.Name ? name : null,
             Role: nameEditable && role != bot.Role ? role : null,
             AvatarGlyph: glyph.Length > 0 && glyph != bot.Avatar.Glyph ? glyph : null,
-            AvatarColor: !string.Equals(_panelColor, bot.Avatar.Color, StringComparison.OrdinalIgnoreCase) ? _panelColor : null,
             Group: group != bot.Group ? group : null);
     }
 
@@ -310,44 +317,24 @@ public partial class MainWindow
 
     private void OnIdentityChanged(object sender, TextChangedEventArgs e) => IdentityEdited();
 
-    private void OnStylePicked(object sender, RoutedEventArgs e)
+    private async void OnStylePicked(object sender, RoutedEventArgs e)
     {
-        if (_filling || sender is not RadioButton { IsChecked: true } r) return;
-        _look.Style = r == StyleGlyph ? "glyph" : r == StyleImage ? "image" : "mascot";
+        if (_filling || sender is not RadioButton { IsChecked: true } r || PanelBot is not { } bot) return;
+        var before = _drawn;
+        _drawn = r == StyleImage ? AvatarDraw.Picture : r == StyleGlyph ? AvatarDraw.Letter : AvatarDraw.Template;
         IdentityEdited();
+        // Nothing uploaded yet: picking Picture is picking the file. Cancelled or refused, the choice goes back.
+        if (_drawn == AvatarDraw.Picture && PanelDetail?.Identity?.Avatar.Image is null && !await UploadPictureAsync(bot))
+        {
+            _drawn = before;
+            IdentityEdited();
+        }
     }
 
-    private void OnShapePicked(object sender, RoutedEventArgs e)
+    private void OnTemplateTile(object sender, RoutedEventArgs e)
     {
-        if (_filling || sender is not RadioButton { IsChecked: true, Tag: string shape }) return;
-        _look.Shape = shape;
-        IdentityEdited();
-    }
-
-    private void OnFeaturesPicked(object sender, RoutedEventArgs e)
-    {
-        if (_filling || sender is not RadioButton { IsChecked: true, Tag: string features }) return;
-        _look.Features = features;
-        IdentityEdited();
-    }
-
-    private void OnLookTile(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { DataContext: LookTile tile }) return;
-        if (tile.Kind == "body") _look.Body = tile.Name; else _look.Expression = tile.Name;
-        IdentityEdited();
-    }
-
-    private void OnResetMascot(object sender, RoutedEventArgs e)
-    {
-        _look = new Look { Style = "mascot", Shape = "circle", Body = "pebble", Expression = "calm", Features = "light" };
-        IdentityEdited();
-    }
-
-    private void OnSwatchClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { DataContext: Swatch swatch }) return;
-        _panelColor = swatch.Hex;
+        if (sender is not FrameworkElement { DataContext: TemplateTile tile }) return;
+        _pick = tile.Id;
         IdentityEdited();
     }
 
@@ -360,38 +347,69 @@ public partial class MainWindow
     {
         if (PanelBot is not { } bot || _client is null || _crew is null) return;
         var fields = IdentityChanges(bot);
-        var look = LookChanged() ? _look.Copy() : null;
-        await SaveStepAsync(async () =>
+        var (drawn, pick) = (_drawn, _pick);
+        // The service hears only when the picture goes on or off; the template or the letter is this PC's own.
+        Look? look = null;
+        if (HasSettings && PanelDetail?.Identity?.Avatar is { } avatar && (drawn == AvatarDraw.Picture) != (avatar.Style == "image"))
+        {
+            look = avatar.ToLook();
+            look.Style = drawn switch { AvatarDraw.Picture => "image", AvatarDraw.Letter => "glyph", _ => "mascot" };
+        }
+        var saved = await SaveStepAsync(async () =>
         {
             if (!fields.IsEmpty) await _crew.EditBotAsync(bot.Id, fields);
             if (look is not null) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Look = look });
+            RememberPick(bot.Id, drawn, pick); // before the card is filled again, so it reads the new choice
         }, SavedIdentity, FillIdentity, RenderIdentity);
+        if (saved) Redraw();
+    }
+
+    /// <summary>Keeps this PC's choice for the bot: its template, or its letter. Choosing Picture leaves it as it was.</summary>
+    private void RememberPick(string botId, AvatarDraw drawn, string pick)
+    {
+        if (drawn == AvatarDraw.Picture) return;
+        _prefs.AvatarPicks[botId] = drawn == AvatarDraw.Letter ? AvatarTemplates.Letter : pick;
+        _prefs.Save();
+        AvatarsFor.Picks = _prefs.AvatarPicks;
+    }
+
+    /// <summary>Every list draws its bots again (a face, a picture or a letter changed).</summary>
+    private void Redraw()
+    {
+        _chatSignature = "";
+        Render();
+    }
+
+    /// <summary>
+    /// Asks for a picture, shrinks it on this PC (256 px at most, and small enough for the service) and uploads it.
+    /// The service draws the bot with it from then on, everywhere. False when nothing was uploaded.
+    /// </summary>
+    private async Task<bool> UploadPictureAsync(Bot bot)
+    {
+        if (_client is null || !HasSettings || _working) return false;
+        if (PickPicture(this, bot.Name) is not { } path) return false;
+        var max = PanelDetail?.Identity?.Options.ImageMaxBytes is > 0 and var m ? m : 196_608;
+        var (data, why) = Pictures.Shrink(path, max);
+        if (data is null) { await AskAsync("Not uploaded", why, "OK"); return false; }
+        var uploaded = await SaveStepAsync(async () =>
+        {
+            var detail = await _client.UploadAvatarAsync(Token, bot.Id, data);
+            Pictures.Remember(bot.Id, detail.Identity?.Avatar.Image?.UpdatedAt, data);
+        }, null, FillIdentity, RenderIdentity);
+        if (uploaded) Redraw();
+        return uploaded;
     }
 
     private async void OnUploadPicture(object sender, RoutedEventArgs e)
     {
-        if (PanelBot is not { } bot || _client is null) return;
-        var dialog = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = $"A picture for {bot.Name}",
-            Filter = "Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.webp",
-        };
-        if (dialog.ShowDialog(this) != true) return;
-        var max = PanelDetail?.Identity?.Options.ImageMaxBytes is > 0 and var m ? m : 196_608;
-        var (data, why) = Mascot.Shrink(dialog.FileName, max);
-        if (data is null) { await AskAsync("Not uploaded", why, "OK"); return; }
-        await SaveStepAsync(async () =>
-        {
-            var detail = await _client.UploadAvatarAsync(Token, bot.Id, data);
-            Mascot.Remember(bot.Id, detail.Identity?.Avatar.Image?.UpdatedAt, data);
-        }, null, FillIdentity, RenderIdentity);
+        if (PanelBot is { } bot) await UploadPictureAsync(bot);
     }
 
     private async void OnRemovePicture(object sender, RoutedEventArgs e)
     {
         if (PanelBot is not { } bot || _client is null) return;
-        if (!await AskAsync($"Remove {bot.Name}'s picture?", "It is deleted from the bot's folder on the server; the bot is drawn as its mascot again.", "Remove", "Keep it")) return;
-        await SaveStepAsync(() => _client.DeleteAvatarAsync(Token, bot.Id), null, FillIdentity, RenderIdentity);
+        if (!await AskAsync($"Remove {bot.Name}'s picture?", "It is deleted from the bot's folder on the server; on this PC the bot goes back to its template (or its letter).", "Remove", "Keep it")) return;
+        if (await SaveStepAsync(() => _client.DeleteAvatarAsync(Token, bot.Id), null, FillIdentity, RenderIdentity)) Redraw();
     }
 
     // ================================================================== pictures in every list
@@ -402,7 +420,7 @@ public partial class MainWindow
     private void EnsurePictures()
     {
         if (_crew is null) return;
-        foreach (var bot in _crew.Bots.Where(b => b.Look.Style == "image" && b.Look.HasImage && Mascot.Picture(b.Id, b.Look.ImageUpdatedAt) is null))
+        foreach (var bot in _crew.Bots.Where(b => b.Look.Style == "image" && b.Look.HasImage && Pictures.Picture(b.Id, b.Look.ImageUpdatedAt) is null))
             _ = FetchPictureAsync(bot.Id, bot.Look.ImageUpdatedAt);
     }
 
@@ -411,14 +429,13 @@ public partial class MainWindow
         if (_client is null || !_picturesInFlight.Add($"{botId}|{version}")) return;
         try
         {
-            if (await _client.AvatarImageAsync(Token, botId) is { } data && Mascot.Remember(botId, version, data) is not null)
+            if (await _client.AvatarImageAsync(Token, botId) is { } data && Pictures.Remember(botId, version, data) is not null)
             {
-                _chatSignature = "";
-                Render();
+                Redraw();
                 if (PanelBot?.Id == botId) RenderIdentity();
             }
         }
-        catch (ApiException) { /* the drawn look stays; the next poll tries again */ }
+        catch (ApiException) { /* the template stays; the next poll tries again */ }
         finally { _picturesInFlight.Remove($"{botId}|{version}"); }
     }
 
@@ -1002,7 +1019,7 @@ public partial class MainWindow
             {
                 Name = "", On = bot.Brain is null,
                 Title = "The chief's default" + (string.IsNullOrEmpty(status?.DefaultBrain) ? "" : $" ({status!.DefaultBrain})"),
-                Detail = "Follows the service's default brain, whatever it is that day.",
+                Detail = "Follows the service's default LLM (brain), whatever it is that day.",
             });
         if (detail.Model is { } model)
         {
@@ -1028,9 +1045,9 @@ public partial class MainWindow
         }
         PanelBrains.ItemsSource = choices;
         PanelModelNote.Text = chief
-            ? (detail.Model?.Note is { Length: > 0 } note ? note : "The chief runs on the default brain set in the service's settings.")
-              + (editable ? " The chat's own brain picker (in its header) still picks another brain for your messages on this PC." : " The chat's own brain picker (in its header) can pick another for your messages.")
-            : "Which brain this bot's tasks run on. A brain that cannot answer now is shown with what it needs.";
+            ? (detail.Model?.Note is { Length: > 0 } note ? note : "The chief runs on the default LLM (brain) set in the service's settings.")
+              + (editable ? " The chat's own LLM (brain) picker (in its header) still picks another one for your messages on this PC." : " The chat's own LLM (brain) picker (in its header) can pick another for your messages.")
+            : "Which LLM (brain) this bot's tasks run on. One that cannot answer now is shown with what it needs.";
         PanelModelSave.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1044,7 +1061,7 @@ public partial class MainWindow
         var abliterated = picked.Length > 0 && (PanelDetail?.Model?.Choices.FirstOrDefault(c => c.Name == picked)?.Kind == "abliterated"
                                                 || _lastStatus?.Brains.TryGetValue(picked, out var b) == true && b.Kind == "abliterated");
         PanelBrainWarning.Text = abliterated
-            ? $"An abliterated brain: every task for {bot.Name} will show the warning and ask you to confirm first, and routines cannot run it. Short jobs only."
+            ? $"An abliterated LLM (brain): every task for {bot.Name} will show the warning and ask you to confirm first, and routines cannot run it. Short jobs only."
             : "";
         PanelBrainWarning.Visibility = abliterated ? Visibility.Visible : Visibility.Collapsed;
     }

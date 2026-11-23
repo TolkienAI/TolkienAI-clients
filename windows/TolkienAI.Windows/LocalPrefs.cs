@@ -6,7 +6,7 @@ namespace TolkienAI.Windows;
 
 /// <summary>
 /// What this PC remembers for itself (not the service): private mode, the brain picked for the chief's chat,
-/// and which conversation with the chief is the current one. %APPDATA%\TolkienAI\desktop.json — no secrets
+/// which conversation with the chief is the current one, Simple or Advanced, and each bot's avatar template. %APPDATA%\TolkienAI\desktop.json — no secrets
 /// (the token stays in Credential Manager).
 /// </summary>
 public sealed class LocalPrefs
@@ -15,6 +15,13 @@ public sealed class LocalPrefs
     [JsonPropertyName("chief_brain")] public string? ChiefBrain { get; set; }
     /// <summary>After "Start fresh": the new conversation's id. Null = the first one, windows-&lt;node id&gt;.</summary>
     [JsonPropertyName("chief_session")] public string? ChiefSession { get; set; }
+    /// <summary>"simple" or "advanced" (UiModes). Nothing saved = a fresh install = Simple.</summary>
+    [JsonPropertyName("ui_mode")] public string? UiMode { get; set; }
+    /// <summary>
+    /// Each bot's avatar template on this PC (bot id → template id, or "letter"). The service keeps the picture
+    /// and the colour; it has no field for a template yet, so the pick lives here.
+    /// </summary>
+    [JsonPropertyName("avatar_templates")] public Dictionary<string, string> AvatarPicks { get; set; } = new();
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 
@@ -24,7 +31,12 @@ public sealed class LocalPrefs
     public static LocalPrefs Load()
     {
         if (InMemoryOnly) return new LocalPrefs();
-        try { return JsonSerializer.Deserialize<LocalPrefs>(System.IO.File.ReadAllText(File)) ?? new LocalPrefs(); }
+        try
+        {
+            var prefs = JsonSerializer.Deserialize<LocalPrefs>(System.IO.File.ReadAllText(File)) ?? new LocalPrefs();
+            prefs.AvatarPicks ??= new(); // a file that says "avatar_templates": null
+            return prefs;
+        }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new LocalPrefs(); }
     }
 

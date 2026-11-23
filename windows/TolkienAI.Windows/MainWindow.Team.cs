@@ -8,7 +8,7 @@ namespace TolkienAI.Windows;
 // the "To review" pill and "+ New". Every call to the service goes through the CrewSession.
 public partial class MainWindow
 {
-    private string _newColor = "";
+    private string _newPick = "";                // the template the new bot starts with
 
     // ----- sidebar: the inbox is the team list, the chief first -----
 
@@ -27,7 +27,7 @@ public partial class MainWindow
         BotGroups.ItemsSource = Departments.Of(shown).Select(d => new GroupRow
         {
             Title = d.Title.ToUpperInvariant(),
-            Bots = d.Bots.Select(b => new BotRow(cards[b.Id], b.Id == openId, AvatarsFor.Bot(b))).ToList(),
+            Bots = d.Bots.Select(b => new BotRow(cards[b.Id], b.Id == openId, AvatarsFor.Bot(b)) { Face = AvatarsFor.State(b) }).ToList(),
         }).ToList();
         NoBotMatch.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var note = !_crew.Loaded ? ""
@@ -123,7 +123,7 @@ public partial class MainWindow
         if (_crew is null) return;
         var chief = _crew.Chief;
         MapChiefAvatar.Source = AvatarsFor.Bot(chief);
-        MapChiefModel.Text = string.IsNullOrEmpty(chief?.BrainEffective) ? "default brain" : chief!.BrainEffective!;
+        MapChiefModel.Text = string.IsNullOrEmpty(chief?.BrainEffective) ? "default LLM (brain)" : chief!.BrainEffective!;
         var cards = _crew.Departments
             .Where(d => d.Bots.Any(b => !b.IsChief) || d.Group.Length > 0)
             .Select(d =>
@@ -227,30 +227,43 @@ public partial class MainWindow
         NewBotGroup.Text = group;
         NewBotGroups.ItemsSource = Departments.GroupNames(_crew.Bots);
         NewBotError.Visibility = Visibility.Collapsed;
-        _newColor = "";
+        _newPick = FreshPick();
         RenderNewBot();
         ShowNew("New bot", NewBotForm);
         NewBotName.Focus();
     }
 
+    /// <summary>A new bot's first template: the one the team wears least (the chief's robot last), so a team never looks copied.</summary>
+    private string FreshPick()
+    {
+        var worn = _crew!.Bots.Where(b => !b.IsChief).Select(b => AvatarTemplates.For(b.Id, false, AvatarsFor.Picks.GetValueOrDefault(b.Id)).Id).ToList();
+        return AvatarTemplates.All.Skip(1).Append(AvatarTemplates.All[0]).OrderBy(t => worn.Count(w => w == t.Id)).First().Id;
+    }
+
     private void RenderNewBot()
     {
-        if (NewBotSwatches is null || CreateBotButton is null) return; // still loading the XAML
-        // Sage is the chief's; a new bot is offered the rest. No pick = the service chooses a free one.
-        NewBotSwatches.ItemsSource = Departments.AvatarPalette.Skip(1).Select(hex => new Swatch { Hex = hex, Selected = hex == _newColor }).ToList();
+        if (NewBotTemplates is null || CreateBotButton is null) return; // still loading the XAML
+        // The tiles are made once; a pick only moves the gold ring, so the tile under the keyboard keeps its focus.
+        if (NewBotTemplates.ItemsSource is not List<TemplateTile> tiles)
+            NewBotTemplates.ItemsSource = tiles = AvatarTemplates.All
+                .Select(t => new TemplateTile { Id = t.Id, Name = t.Name, Blurb = t.Blurb, Image = AvatarArt.Face(t.Id, AvatarState.Idle) })
+                .ToList();
+        foreach (var tile in tiles) tile.Selected = tile.Id == _newPick;
+        var look = AvatarTemplates.Find(_newPick) ?? AvatarTemplates.All[1];
         var name = NewBotName.Text.Trim();
         var glyph = NewBotGlyph.Text.Trim();
-        NewBotPreview.Source = Avatars.For(_newColor.Length == 0 ? Departments.AvatarPalette[1] : _newColor,
-            glyph.Length > 0 ? glyph : name.Length > 0 ? name[..1].ToUpperInvariant() : "?");
+        NewBotLookLine.Text = $"{look.Name} — {look.Blurb} You can change it in its settings.";
+        NewBotPreview.Source = AvatarArt.Face(look.Id, AvatarState.Idle)
+            ?? Avatars.For(Departments.AvatarPalette[1], glyph.Length > 0 ? glyph : name.Length > 0 ? name[..1].ToUpperInvariant() : "?");
         CreateBotButton.IsEnabled = name.Length > 0 && !_working;
     }
 
     private void OnNewBotChanged(object sender, TextChangedEventArgs e) => RenderNewBot();
 
-    private void OnNewSwatchClick(object sender, RoutedEventArgs e)
+    private void OnNewTemplateTile(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: Swatch swatch }) return;
-        _newColor = _newColor == swatch.Hex ? "" : swatch.Hex;
+        if (sender is not FrameworkElement { DataContext: TemplateTile tile }) return;
+        _newPick = tile.Id;
         RenderNewBot();
     }
 
@@ -269,8 +282,11 @@ public partial class MainWindow
         NewBotError.Visibility = Visibility.Collapsed;
         try
         {
+            // A colour from TolkienAI's palette goes with it (the letter is drawn in it), so the service never picks its own.
             var bot = await _crew.CreateBotAsync(new BotFields(Name: NewBotName.Text.Trim(), Role: Given(NewBotRole.Text),
-                AvatarColor: Given(_newColor), AvatarGlyph: Given(NewBotGlyph.Text), Personality: Given(NewBotSoul.Text), Group: Given(NewBotGroup.Text)));
+                AvatarColor: Departments.FreeColor(_crew.Bots.Select(b => b.Avatar.Color)), AvatarGlyph: Given(NewBotGlyph.Text),
+                Personality: Given(NewBotSoul.Text), Group: Given(NewBotGroup.Text)));
+            RememberPick(bot.Id, AvatarDraw.Template, _newPick);
             NewOverlay.Visibility = Visibility.Collapsed;
             _working = false;
             await OpenBotAsync(bot.Id);
