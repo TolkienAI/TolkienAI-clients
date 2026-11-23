@@ -76,13 +76,15 @@ open class ApiClient(
 
     suspend fun chat(
         token: String, sessionId: String, text: String, brain: String? = null, confirmWarning: Boolean = false,
-        privateMode: Boolean = false,
+        privateMode: Boolean = false, attachments: List<ChatAttachment> = emptyList(),
     ): ChatReply {
         val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
             "session_id" to JsonPrimitive(sessionId), "text" to JsonPrimitive(text))
         if (!brain.isNullOrEmpty()) fields["brain"] = JsonPrimitive(brain)
         if (confirmWarning) fields["confirm_warning"] = JsonPrimitive(true) // a JSON true; nothing else counts
         if (privateMode) fields["private"] = JsonPrimitive(true)
+        // Service #55 attachments stub contract: only included when attachments are staged.
+        if (attachments.isNotEmpty()) fields["attachments"] = JsonArray(attachments.map(ChatAttachment::toJson))
         val o = call("POST", "/api/v1/chat", token, JsonObject(fields), timeoutMs = chatTimeoutMs)
         val used = o.objs("tools_used").map { ToolUse(it.str("tool"), it.str("status"), it.str("action")) }
         val counter = o.obj("counter")
@@ -163,12 +165,16 @@ open class ApiClient(
     suspend fun assignTask(
         token: String, botId: String, text: String, sessionId: String? = null, thread: String? = null,
         delegate: Boolean = false, confirmWarning: Boolean = false,
+        attachments: List<ChatAttachment> = emptyList(), brain: String? = null,
     ): TaskAssigned {
         val body = linkedMapOf<String, JsonElement>("text" to JsonPrimitive(text))
         if (!sessionId.isNullOrEmpty()) body["session_id"] = JsonPrimitive(sessionId)
         if (!thread.isNullOrEmpty()) body["thread"] = JsonPrimitive(thread)
         if (delegate) body["delegate"] = JsonPrimitive(true)
         if (confirmWarning) body["confirm_warning"] = JsonPrimitive(true)
+        if (!brain.isNullOrEmpty()) body["brain"] = JsonPrimitive(brain)
+        // Service #55 attachments stub contract: only included when attachments are staged.
+        if (attachments.isNotEmpty()) body["attachments"] = JsonArray(attachments.map(ChatAttachment::toJson))
         val o = call("POST", "/api/v1/bots/${enc(botId)}/tasks", token, JsonObject(body))
         return TaskAssigned(CrewTask.from(o.obj("task") ?: JsonObject(emptyMap())), o.str("chief"),
             Bot.from(o.obj("bot") ?: JsonObject(emptyMap())))

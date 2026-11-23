@@ -21,6 +21,7 @@ data class Bucket(
 data class BrainStatus(
     val name: String, val label: String, val kind: String, val model: String,
     val state: String, val detail: String, val ownerAction: String,
+    val supportsVision: Boolean? = null,
 ) {
     val ready: Boolean get() = state == "ready"
 }
@@ -43,7 +44,8 @@ data class ServiceStatus(
             val brains = brainsObj.keys.map { name ->
                 val b = brainsObj.obj(name) ?: JsonObject(emptyMap())
                 BrainStatus(name, b.str("label"), b.str("kind"), b.str("model"), b.str("state"),
-                    b.str("detail"), b.str("owner_action"))
+                    b.str("detail"), b.str("owner_action"),
+                    supportsVision = b.optBool("supports_vision") ?: b.optBool("vision"))
             }
             val doorsObj = o.obj("doors") ?: JsonObject(emptyMap())
             val usage = o.obj("usage")

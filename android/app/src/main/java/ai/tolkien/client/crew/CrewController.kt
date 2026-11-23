@@ -1,6 +1,8 @@
 package ai.tolkien.client.crew
 
 import ai.tolkien.client.api.ApiClient
+import ai.tolkien.client.api.AttachmentRules
+import ai.tolkien.client.api.ChatAttachment
 import ai.tolkien.client.api.ApiException
 import ai.tolkien.client.api.Approval
 import ai.tolkien.client.api.Bot
@@ -232,9 +234,12 @@ class CrewController(
      * over), to every bot of a department, or to @everyone; anything else is a turn with the chief.
      * Throws [NeedsConfirmation] when the brain is one the owner must confirm first: nothing was sent.
      */
-    suspend fun sendToChief(typed: String, confirmWarning: Boolean = false, brain: String? = null) {
+    suspend fun sendToChief(
+        typed: String, confirmWarning: Boolean = false, brain: String? = null,
+        attachments: List<ChatAttachment> = emptyList(),
+    ) {
         val text = typed.trim()
-        if (text.isEmpty() || state.sending) return
+        if ((text.isEmpty() && attachments.isEmpty()) || state.sending) return
         val addressed = Mentions.parse(text, state.bots)
         when (val m = addressed.mention) {
             is Mention.Unknown -> {
@@ -245,25 +250,35 @@ class CrewController(
             is Mention.Everyone -> return fanOut(text, addressed.body, m.bots, "everyone", confirmWarning)
             else -> Unit
         }
-        if (addressed.body.isEmpty()) return
+        if (addressed.body.isEmpty() && attachments.isEmpty()) return
+        val effectiveText = addressed.body.ifEmpty {
+            if (attachments.any { it.isImage }) "Please examine the attached image(s)."
+            else "Please review the attached file(s)."
+        }
         // One bot: the chief hands it over (the server recognises "@<bot id> …"). The chief: just the words.
         val wire = when (val m = addressed.mention) {
-            is Mention.One -> "@${m.bot.id} ${addressed.body}"
-            is Mention.Chief -> addressed.body
-            else -> text
+            is Mention.One -> "@${m.bot.id} $effectiveText"
+            is Mention.Chief -> effectiveText
+            else -> text.ifEmpty { effectiveText }
         }
+        val display = AttachmentRules.formatOutgoingSummary(text, attachments)
         if (!confirmWarning || pendingOwnerKey == null) {
             pendingOwnerKey = key("me")
-            addLocal(ChatItem.Message(pendingOwnerKey!!, true, text, now()))
+            addLocal(ChatItem.Message(pendingOwnerKey!!, true, display, now()))
         }
         set(state.copy(sending = true))
         try {
-            val reply = api.chat(token(), chiefSession, wire, brain, confirmWarning)
+            val reply = api.chat(token(), chiefSession, wire, brain, confirmWarning, attachments = attachments)
             finishTurn(reply)
         } catch (e: ApiException) {
             if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })
             pendingOwnerKey = null
-            addLocal(ChatItem.Note(key("n"), "Not answered — ${e.message}"))
+            val hint = if (attachments.isNotEmpty() && e.httpCode in setOf(400, 413, 415, 422)) {
+                "This service version does not accept chat attachments yet (#55) — try sending text only, or update the service."
+            } else {
+                "Not answered — ${e.message}"
+            }
+            addLocal(ChatItem.Note(key("n"), hint))
             throw e
         } finally {
             set(state.copy(sending = false))
@@ -297,20 +312,28 @@ class CrewController(
      * The lines stay on this phone only, marked private; if the service does not confirm private mode, the
      * answer says so.
      */
-    suspend fun sendPrivate(typed: String, brain: String? = null, confirmWarning: Boolean = false) {
+    suspend fun sendPrivate(
+        typed: String, brain: String? = null, confirmWarning: Boolean = false,
+        attachments: List<ChatAttachment> = emptyList(),
+    ) {
         val text = typed.trim()
-        if (text.isEmpty() || state.sending) return
+        if ((text.isEmpty() && attachments.isEmpty()) || state.sending) return
         if (text.startsWith("@")) {
             addLocal(ChatItem.Note(key("n"), "Not sent — private mode is plain Q&A, so @tags are off. Turn private mode off to hand work to a bot."))
             return
         }
+        val wire = text.ifEmpty {
+            if (attachments.any { it.isImage }) "Please examine the attached image(s)."
+            else "Please review the attached file(s)."
+        }
+        val display = AttachmentRules.formatOutgoingSummary(text, attachments)
         if (!confirmWarning || pendingOwnerKey == null) {
             pendingOwnerKey = key("me")
-            addLocal(ChatItem.Message(pendingOwnerKey!!, true, text, now(), footer = "private"))
+            addLocal(ChatItem.Message(pendingOwnerKey!!, true, display, now(), footer = "private"))
         }
         set(state.copy(sending = true))
         try {
-            val reply = api.chat(token(), "$chiefSession-private", text, brain, confirmWarning, privateMode = true)
+            val reply = api.chat(token(), "$chiefSession-private", wire, brain, confirmWarning, privateMode = true, attachments = attachments)
             pendingOwnerKey = null
             val honoured = when (reply.privateHonoured) {
                 true -> "private · Q&A only, confirmed by the service"
@@ -362,12 +385,19 @@ class CrewController(
      * A message typed in a bot's chat: a task for that bot, continuing the open thread (or starting
      * one). Returns what the chief said. Throws [NeedsConfirmation] for an unconfirmed abliterated brain.
      */
-    suspend fun sendToBot(typed: String, confirmWarning: Boolean = false): TaskAssigned? {
+    suspend fun sendToBot(
+        typed: String, confirmWarning: Boolean = false,
+        attachments: List<ChatAttachment> = emptyList(), brain: String? = null,
+    ): TaskAssigned? {
         val text = typed.trim()
         val open = state.openBot ?: return null
-        if (text.isEmpty()) return null
+        if (text.isEmpty() && attachments.isEmpty()) return null
+        val wire = text.ifEmpty {
+            if (attachments.any { it.isImage }) "Please examine the attached image(s)."
+            else "Please review the attached file(s)."
+        }
         val thread = state.openThreadId?.takeIf { it != NEW_THREAD }
-        return assign(open.bot.id, text, thread = thread, confirmWarning = confirmWarning)
+        return assign(open.bot.id, wire, thread = thread, confirmWarning = confirmWarning, attachments = attachments, brain = brain)
     }
 
     /** "+ New → task": for one bot, or ([botId] null) for whichever bot the chief picks by role match. */
@@ -376,9 +406,11 @@ class CrewController(
 
     private suspend fun assign(
         botId: String, text: String, thread: String? = null, delegate: Boolean = false, confirmWarning: Boolean = false,
+        attachments: List<ChatAttachment> = emptyList(), brain: String? = null,
     ): TaskAssigned? {
         val sent = try {
-            api.assignTask(token(), botId, text, thread = thread, delegate = delegate, confirmWarning = confirmWarning)
+            api.assignTask(token(), botId, text, thread = thread, delegate = delegate, confirmWarning = confirmWarning,
+                attachments = attachments, brain = brain)
         } catch (e: ApiException) {
             if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })
             throw e

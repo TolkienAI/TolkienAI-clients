@@ -59,8 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import ai.tolkien.client.api.BrainStatus
+import ai.tolkien.client.api.ChatAttachment
+import ai.tolkien.client.api.VisionModelResolver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -93,10 +99,17 @@ fun ChatPane(
     strip: @Composable () -> Unit = {},
     empty: @Composable () -> Unit = {},
     onFeedback: (String) -> Unit = {},
+    onSendAttachments: ((String, List<ChatAttachment>) -> Unit)? = null,
+    brains: List<BrainStatus> = emptyList(),
+    activeBrain: String = "",
+    defaultBrain: String = "",
+    onSwitchBrain: (String) -> Unit = {},
+    onOpenModelSettings: () -> Unit = {},
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
     val cs = MaterialTheme.colorScheme
@@ -106,6 +119,47 @@ fun ChatPane(
     var pinnedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var replyTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var forkContext by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var attachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
+    var attachSheetOpen by remember { mutableStateOf(false) }
+
+    fun stageUri(uri: android.net.Uri?, fallbackMime: String) {
+        if (uri == null) return
+        readAttachmentFromUri(context, uri, attachments, fallbackMime)
+            .onSuccess { added ->
+                attachments = attachments + added
+                onFeedback("Attached ${added.name}")
+            }
+            .onFailure { err ->
+                onFeedback(err.message ?: "Could not attach that item — try choosing another file.")
+            }
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        stageUri(uri, "image/png")
+    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        stageUri(uri, "application/octet-stream")
+    }
+    val visionDecision = remember(attachments, activeBrain, defaultBrain, brains) {
+        VisionModelResolver.resolve(attachments, activeBrain, defaultBrain, brains)
+    }
+
+    if (attachSheetOpen) {
+        AttachPickerSheet(
+            hasClipboardImage = clipboardImageUri(context) != null,
+            onPickImage = { pickImage.launch(arrayOf("image/*")) },
+            onPickFile = { pickFile.launch(arrayOf("*/*")) },
+            onPasteClipboardImage = {
+                val uri = clipboardImageUri(context)
+                if (uri != null) {
+                    stageUri(uri, "image/png")
+                } else {
+                    onFeedback("No image on clipboard right now — choose Photo or image to pick from your device.")
+                }
+            },
+            onDismiss = { attachSheetOpen = false },
+        )
+    }
 
     val pinnedMessages = remember(items, pinnedIds) {
         items.filterIsInstance<ChatItem.Message>().filter { it.key in pinnedIds }
@@ -256,18 +310,49 @@ fun ChatPane(
                 }
             }
         }
-        Composer(draft, { draft = it }, canSend, placeholder, hint) {
-            val outgoing = ChatActionFormatter.decorateOutgoing(
-                draft.text,
-                replyTarget?.first,
-                replyTarget?.second,
-                forkContext?.second,
-            )
-            replyTarget = null
-            forkContext = null
-            draft = TextFieldValue("")
-            onSend(outgoing)
-        }
+        VisionStatusBanner(
+            decision = visionDecision,
+            onApplySuggested = { brainName ->
+                onSwitchBrain(brainName)
+                onFeedback("Selected $brainName as your chat LLM (brain).")
+            },
+            onOpenModelSettings = onOpenModelSettings,
+            onRemoveImages = {
+                attachments = attachments.filterNot { it.isImage }
+                onFeedback("Removed images — ready to send text.")
+            },
+        )
+        StagedAttachmentsStrip(
+            attachments = attachments,
+            onRemove = { id -> attachments = attachments.filterNot { it.id == id } },
+        )
+        Composer(
+            text = draft,
+            onText = { draft = it },
+            canSend = canSend,
+            hasAttachments = attachments.isNotEmpty(),
+            placeholder = placeholder,
+            hint = hint,
+            onAttach = { attachSheetOpen = true },
+            onSend = {
+                val staged = attachments
+                val outgoing = if (draft.text.isBlank()) "" else ChatActionFormatter.decorateOutgoing(
+                    draft.text,
+                    replyTarget?.first,
+                    replyTarget?.second,
+                    forkContext?.second,
+                )
+                replyTarget = null
+                forkContext = null
+                attachments = emptyList()
+                draft = TextFieldValue("")
+                if (staged.isNotEmpty() && onSendAttachments != null) {
+                    onSendAttachments(outgoing, staged)
+                } else {
+                    onSend(outgoing)
+                }
+            },
+        )
     }
 }
 
@@ -370,27 +455,38 @@ private fun Thinking(speaker: Speaker, status: String, note: String) {
 }
 
 @Composable
-private fun Composer(text: TextFieldValue, onText: (TextFieldValue) -> Unit, canSend: Boolean, placeholder: String, hint: String, onSend: () -> Unit) {
+private fun Composer(
+    text: TextFieldValue,
+    onText: (TextFieldValue) -> Unit,
+    canSend: Boolean,
+    hasAttachments: Boolean,
+    placeholder: String,
+    hint: String,
+    onAttach: () -> Unit,
+    onSend: () -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     var notYet by rememberSaveable { mutableStateOf("") }
     Surface(color = cs.surfaceContainerLow, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                IconButton({ notYet = "Attachments are coming soon \u2014 the service takes text only for now." },
-                    Modifier.size(44.dp).semantics { contentDescription = "Attach a file (coming soon)" }) {
-                    Icon(Ico.Attach, null, tint = cs.onSurfaceVariant)
+                IconButton(
+                    onClick = { notYet = ""; onAttach() },
+                    modifier = Modifier.size(44.dp).semantics { contentDescription = "Attach image or file" },
+                ) {
+                    Icon(Ico.Attach, null, tint = if (hasAttachments) cs.primary else cs.onSurfaceVariant)
                 }
                 OutlinedTextField(
                     value = text, onValueChange = { onText(it); notYet = "" }, modifier = Modifier.weight(1f),
                     placeholder = { Text(placeholder, maxLines = 1) }, maxLines = 5, shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
                 )
-                IconButton({ notYet = "Voice input is coming soon." },
+                IconButton({ notYet = "Voice input on Android is coming soon — use your keyboard microphone to dictate." },
                     Modifier.size(44.dp).semantics { contentDescription = "Voice input (coming soon)" }) {
                     Icon(Ico.Mic, null, tint = cs.onSurfaceVariant)
                 }
                 IconButton(
-                    onClick = onSend, enabled = text.text.isNotBlank() && canSend, modifier = Modifier.size(48.dp),
+                    onClick = onSend, enabled = (text.text.isNotBlank() || hasAttachments) && canSend, modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = cs.primary, contentColor = cs.onPrimary,
                         disabledContainerColor = cs.surfaceContainerHighest, disabledContentColor = cs.onSurfaceVariant),

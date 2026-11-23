@@ -750,7 +750,7 @@
                                     CornerRadius="5" Padding="8,6">
                                 <DockPanel>
                                     <Button DockPanel.Dock="Left" Style="{StaticResource Ghost}" IsEnabled="False" VerticalAlignment="Bottom" Padding="6,4"
-                                            ToolTip="File attachments are coming soon" ToolTipService.ShowOnDisabled="True"
+                                            ToolTip="File attachments activate once the service adds chat attachments (coming soon)" ToolTipService.ShowOnDisabled="True"
                                             AutomationProperties.Name="Attach a file (coming soon)">
                                         <StackPanel Orientation="Horizontal">
                                             <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoAttach}" /></Viewbox>

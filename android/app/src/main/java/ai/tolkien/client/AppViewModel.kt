@@ -1,6 +1,9 @@
 package ai.tolkien.client
 
 import ai.tolkien.client.api.ApiClient
+import ai.tolkien.client.api.ChatAttachment
+import ai.tolkien.client.api.VisionModelResolver
+import ai.tolkien.client.api.VisionState
 import ai.tolkien.client.api.Avatar
 import ai.tolkien.client.api.BotSettings
 import ai.tolkien.client.api.HistoryEntry
@@ -527,9 +530,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * A message in the chief's chat. A /command is expanded first; a leading @tag hands it to a bot, a
      * department or @everyone. In private mode it is plain Q&A with no hand-offs.
      */
-    fun sendChief(text: String, confirmWarning: Boolean = false) {
-        val wire = expand(text)
-        val brain = chatBrain.ifBlank { null }
+    fun sendChief(text: String, confirmWarning: Boolean = false, attachments: List<ChatAttachment> = emptyList()) {
+        val wire = if (text.isBlank()) "" else expand(text)
+        val vision = VisionModelResolver.resolve(
+            attachments = attachments,
+            selectedBrain = chatBrain,
+            defaultBrain = status?.defaultBrain.orEmpty(),
+            brains = status?.brains.orEmpty(),
+        )
+        val brain = vision.effectiveBrain ?: chatBrain.ifBlank { null }
+        if (vision.state == VisionState.AUTO_SWITCHED) {
+            flash = "Switched to ${vision.effectiveLabel} for image attachment."
+        }
         if (privateMode && settingsService == false) {
             // An older service would ignore the flag and answer with its full prompt, memory and tools: do not send.
             controller?.notSent("private mode needs the service's bot-settings version, which this one is not on yet. Switch private mode off to send it normally.")
@@ -537,24 +549,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (privateMode) {
             run(onNeedsConfirmation = { warning ->
-                PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true) }, cancelled = { controller?.notSent(warning) })
-            }) { ctl().sendPrivate(wire, brain, confirmWarning) }
+                PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true, attachments = attachments) }, cancelled = { controller?.notSent(warning) })
+            }) { ctl().sendPrivate(wire, brain, confirmWarning, attachments = attachments) }
             return
         }
         run(onNeedsConfirmation = { warning ->
-            PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true) }, cancelled = { controller?.notSent(warning) })
-        }) { ctl().sendToChief(wire, confirmWarning, brain) }
+            PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true, attachments = attachments) }, cancelled = { controller?.notSent(warning) })
+        }) { ctl().sendToChief(wire, confirmWarning, brain, attachments = attachments) }
     }
 
     /** A message in a bot's chat: a task for that bot, continuing the open thread or starting one. */
-    fun sendBot(text: String, confirmWarning: Boolean = false) {
-        if (text.isBlank() || working) return
+    fun sendBot(text: String, confirmWarning: Boolean = false, attachments: List<ChatAttachment> = emptyList()) {
+        if ((text.isBlank() && attachments.isEmpty()) || working) return
         working = true
-        val wire = expand(text)
+        val wire = if (text.isBlank()) "" else expand(text)
+        val botBrain = crew.openBot?.bot?.brain.orEmpty()
+        val vision = VisionModelResolver.resolve(
+            attachments = attachments,
+            selectedBrain = botBrain,
+            defaultBrain = status?.defaultBrain.orEmpty(),
+            brains = status?.brains.orEmpty(),
+        )
+        val brainOverride = if (vision.state == VisionState.AUTO_SWITCHED) vision.effectiveBrain else null
+        if (vision.state == VisionState.AUTO_SWITCHED) {
+            flash = "Using ${vision.effectiveLabel} for image attachment."
+        }
         run(onDone = { working = false }, onNeedsConfirmation = { warning ->
-            PendingConfirm(warning, retry = { sendBot(text, confirmWarning = true) })
+            PendingConfirm(warning, retry = { sendBot(text, confirmWarning = true, attachments = attachments) })
         }) {
-            val sent = ctl().sendToBot(wire, confirmWarning)
+            val sent = ctl().sendToBot(wire, confirmWarning, attachments = attachments, brain = brainOverride)
             if (sent != null) { notice = sent.chief; adoptOpenThread() }
         }
     }
