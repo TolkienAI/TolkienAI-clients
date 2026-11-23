@@ -29,7 +29,7 @@ public partial class MainWindow
         BotGroups.ItemsSource = Departments.Of(shown).Select(d => new GroupRow
         {
             Title = d.Title.ToUpperInvariant(),
-            Bots = d.Bots.Select(b => new BotRow(cards[b.Id], b.Id == openId, AvatarsFor.Bot(b))).ToList(),
+            Bots = d.Bots.Select(b => new BotRow(cards[b.Id], b.Id == openId, AvatarsFor.Bot(b), _crew.LiveSnapshotFor(b.Id))).ToList(),
         }).ToList();
         NoBotMatch.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var note = !_crew.Loaded ? ""

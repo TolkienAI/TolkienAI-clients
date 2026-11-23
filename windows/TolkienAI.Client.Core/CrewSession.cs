@@ -27,6 +27,7 @@ public sealed class CrewSession
     private readonly List<LocalLine> _privateLocal = new();
     private string? _pendingPrivateKey;
     private int _seq;
+    private readonly Dictionary<string, List<CrewTask>> _botTasks = new(StringComparer.OrdinalIgnoreCase);
 
     public CrewSession(ApiClient api, Func<string> token, string chiefSession)
     {
@@ -168,6 +169,7 @@ public sealed class CrewSession
     public async Task OpenBotAsync(string id)
     {
         OpenBot = await _api.BotAsync(_token(), id);
+        _botTasks[OpenBot.Bot.Id] = OpenBot.Tasks;
         OpenThreadId = null;
         ThreadHistory = Array.Empty<HistoryMessage>();
         Raise();
@@ -212,6 +214,7 @@ public sealed class CrewSession
         var detail = await _api.BotAsync(_token(), open.Bot.Id);
         if (OpenBot?.Bot.Id != detail.Bot.Id) return;
         OpenBot = detail;
+        _botTasks[detail.Bot.Id] = detail.Tasks;
         Raise();
     }
 
@@ -634,6 +637,7 @@ public sealed class CrewSession
         var detail = await _api.BotAsync(_token(), sent.Task.Bot);
         if (OpenThreadId != sent.Task.Thread) ThreadHistory = Array.Empty<HistoryMessage>();
         OpenBot = detail;
+        _botTasks[detail.Bot.Id] = detail.Tasks;
         OpenThreadId = sent.Task.Thread;
         Raise();
         try { await RefreshTeamAsync(); } catch (ApiException) { }
@@ -679,5 +683,210 @@ public sealed class CrewSession
             try { await RefreshTeamAsync(forceApprovals: true); } catch (ApiException) { }
             try { await RefreshOpenBotAsync(); } catch (ApiException) { }
         }
+    }
+
+    // ---- live work & stop controls (Workstream 6) ----
+
+    /// <summary>Tasks last polled for one bot via GET /api/v1/bots/&lt;id&gt;.</summary>
+    public IReadOnlyList<CrewTask> TasksFor(string botId)
+    {
+        if (OpenBot is { } open && string.Equals(open.Bot.Id, botId, StringComparison.OrdinalIgnoreCase))
+            return open.Tasks;
+        return _botTasks.TryGetValue(botId, out var tasks) ? tasks : Array.Empty<CrewTask>();
+    }
+
+    /// <summary>Always-visible live snapshots for every bot on the team, ordered active/stuck first.</summary>
+    public List<LiveBotSnapshot> LiveSnapshots(DateTimeOffset? now = null)
+    {
+        var clock = now ?? DateTimeOffset.Now;
+        var snaps = Bots.Select(b => LiveWork.ForBot(b, TasksFor(b.Id), clock, chiefBusy: b.IsChief && Sending)).ToList();
+        return LiveWork.OrderForView(snaps);
+    }
+
+    /// <summary>Snapshot for a single bot (used by pop-out live output windows and sidebar rows).</summary>
+    public LiveBotSnapshot? LiveSnapshotFor(string botId, DateTimeOffset? now = null)
+    {
+        var bot = Bot(botId);
+        if (bot is null) return null;
+        return LiveWork.ForBot(bot, TasksFor(bot.Id), now ?? DateTimeOffset.Now, chiefBusy: bot.IsChief && Sending);
+    }
+
+    /// <summary>Poll GET /api/v1/bots/&lt;id&gt; for one bot so its task status, started_at, updated_at, and progress stay fresh.</summary>
+    public async Task<BotDetail?> RefreshBotTasksAsync(string botId)
+    {
+        var detail = await _api.BotAsync(_token(), botId);
+        _botTasks[detail.Bot.Id] = detail.Tasks;
+        if (OpenBot is { } open && string.Equals(open.Bot.Id, detail.Bot.Id, StringComparison.OrdinalIgnoreCase))
+            OpenBot = detail;
+        Raise();
+        return detail;
+    }
+
+    /// <summary>
+    /// Poll GET /api/v1/bots/&lt;id&gt; for active bots (plus any popped-out bot ids, or all non-chief bots when Live work is open).
+    /// Uses the existing bot detail endpoint — never invents a new endpoint.
+    /// </summary>
+    public async Task RefreshLiveWorkAsync(IEnumerable<string>? extraBotIds = null, bool allBots = false)
+    {
+        var extras = extraBotIds is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(extraBotIds, StringComparer.OrdinalIgnoreCase);
+        var targets = Bots.Where(b => !b.IsChief && (allBots || b.Status != "idle" || extras.Contains(b.Id))).ToList();
+        var updated = false;
+        foreach (var bot in targets)
+        {
+            try
+            {
+                var detail = await _api.BotAsync(_token(), bot.Id);
+                _botTasks[detail.Bot.Id] = detail.Tasks;
+                if (OpenBot is { } open && string.Equals(open.Bot.Id, detail.Bot.Id, StringComparison.OrdinalIgnoreCase))
+                    OpenBot = detail;
+                updated = true;
+            }
+            catch (ApiException) { /* best effort per bot so one error never blinds the rest */ }
+        }
+        if (updated) Raise();
+    }
+
+    /// <summary>
+    /// Stop one bot's open work: denies any waiting approval for it (live today) and tries POST /api/v1/tasks/{id}/cancel
+    /// (reports honestly if the service does not expose HTTP task-cancel yet).
+    /// </summary>
+    public async Task<StopOutcome> StopBotAsync(string botId)
+    {
+        var denied = 0;
+        var cancelled = 0;
+        var unstoppable = 0;
+        var missing = false;
+        var bot = Bot(botId);
+        var name = bot?.Name ?? botId;
+
+        if (!string.Equals(botId, "chief", StringComparison.OrdinalIgnoreCase))
+        {
+            try { await RefreshBotTasksAsync(botId); } catch (ApiException) { }
+        }
+
+        var pendingForBot = Review.Where(a => a.IsPending && string.Equals(a.BotId, botId, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var approval in pendingForBot)
+        {
+            try
+            {
+                await _api.DecideAsync(_token(), approval.Id, approve: false, note: $"Stopped {name} from Live work.");
+                denied++;
+            }
+            catch (ApiException) { }
+        }
+
+        var openTasks = TasksFor(botId).Where(t => t.IsOpen).ToList();
+        foreach (var task in openTasks)
+        {
+            if (task.Status == "waiting-review" && denied > 0) continue;
+            try
+            {
+                await _api.CancelTaskAsync(_token(), task.Id);
+                cancelled++;
+            }
+            catch (ApiException e) when (e.IsMissingEndpoint())
+            {
+                missing = true;
+                unstoppable++;
+            }
+            catch (ApiException)
+            {
+                unstoppable++;
+            }
+        }
+
+        try { await RefreshTeamAsync(forceApprovals: true); } catch (ApiException) { }
+        if (!string.Equals(botId, "chief", StringComparison.OrdinalIgnoreCase))
+        {
+            try { await RefreshBotTasksAsync(botId); } catch (ApiException) { }
+        }
+
+        var parts = new List<string>();
+        if (cancelled > 0) parts.Add($"cancelled {cancelled} task(s)");
+        if (denied > 0) parts.Add($"denied {denied} waiting approval(s)");
+        if (unstoppable > 0)
+            parts.Add(missing
+                ? $"{unstoppable} running task(s) cannot be cancelled over HTTP on this service yet (they finish their current step)"
+                : $"{unstoppable} running task(s) could not be cancelled mid-step");
+        if (parts.Count == 0) parts.Add($"no active tasks found for {name}");
+        return new StopOutcome(0, denied, cancelled, unstoppable, missing, $"{name}: " + string.Join("; ", parts) + ".");
+    }
+
+    /// <summary>
+    /// STOP ALL: runs the live /stop command to halt background jobs, denies pending waiting approvals,
+    /// and attempts task cancellation for open crew tasks — reporting honestly what stopped vs what is finishing.
+    /// </summary>
+    public async Task<StopOutcome> StopAllAsync()
+    {
+        var stoppedBg = 0;
+        var denied = 0;
+        var cancelled = 0;
+        var unstoppable = 0;
+        var missing = false;
+        string? stopReplyText = null;
+
+        try
+        {
+            var reply = await _api.StopBackgroundAsync(_token(), ChiefSession);
+            stopReplyText = reply.Text;
+            if (!string.IsNullOrWhiteSpace(reply.Text))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(reply.Text, @"Stopped\s+(\d+)\s+background", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (m.Success && int.TryParse(m.Groups[1].Value, out var n)) stoppedBg = n;
+            }
+        }
+        catch (ApiException) { }
+
+        await RefreshLiveWorkAsync(allBots: true);
+
+        foreach (var approval in Review.Where(a => a.IsPending).ToList())
+        {
+            try
+            {
+                await _api.DecideAsync(_token(), approval.Id, approve: false, note: "Stopped by STOP ALL.");
+                denied++;
+            }
+            catch (ApiException) { }
+        }
+
+        foreach (var bot in Bots.Where(b => !b.IsChief))
+        {
+            foreach (var task in TasksFor(bot.Id).Where(t => t.IsOpen))
+            {
+                if (task.Status == "waiting-review" && denied > 0) continue;
+                try
+                {
+                    await _api.CancelTaskAsync(_token(), task.Id);
+                    cancelled++;
+                }
+                catch (ApiException e) when (e.IsMissingEndpoint())
+                {
+                    missing = true;
+                    unstoppable++;
+                }
+                catch (ApiException)
+                {
+                    unstoppable++;
+                }
+            }
+        }
+
+        try { await RefreshTeamAsync(forceApprovals: true); } catch (ApiException) { }
+        await RefreshLiveWorkAsync(allBots: true);
+
+        var parts = new List<string>();
+        if (stoppedBg > 0) parts.Add($"stopped {stoppedBg} background job(s)");
+        if (cancelled > 0) parts.Add($"cancelled {cancelled} crew task(s)");
+        if (denied > 0) parts.Add($"denied {denied} waiting approval(s)");
+        if (unstoppable > 0)
+            parts.Add(missing
+                ? $"{unstoppable} running crew task(s) finish their current step (this service has no HTTP mid-step cancel yet)"
+                : $"{unstoppable} running crew task(s) could not be cancelled mid-step");
+        var summary = parts.Count > 0
+            ? "STOP ALL: " + string.Join("; ", parts) + "."
+            : !string.IsNullOrWhiteSpace(stopReplyText) ? $"STOP ALL: {stopReplyText}" : "STOP ALL: no active work was running.";
+        return new StopOutcome(stoppedBg, denied, cancelled, unstoppable, missing, summary);
     }
 }

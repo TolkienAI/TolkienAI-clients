@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     //   MainWindow.Team.cs      the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
     //   MainWindow.Panel.cs     the bot detail panel on the right, the "more" menu and find
     //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
-    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private }
+    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork }
 
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
             foreach (var card in _pinned) card.Tick(now);
+            TickLiveWork();
             foreach (var card in _rows.OfType<ApprovalCard>()) card.Tick(now);
             if (ReviewOverlay.Visibility == Visibility.Visible && ReviewList.ItemsSource is IEnumerable<ApprovalCard> waiting)
                 foreach (var card in waiting) card.Tick(now);
@@ -251,6 +252,7 @@ public partial class MainWindow : Window
         DetailPanel.Visibility = Visibility.Collapsed;
         ReviewOverlay.Visibility = Visibility.Collapsed;
         NewOverlay.Visibility = Visibility.Collapsed;
+        CloseAllPopOuts();
         ClearError();
         ShowPaired(false);
     }
@@ -327,7 +329,8 @@ public partial class MainWindow : Window
         HistoryView.Visibility = view == View.History ? Visibility.Visible : Visibility.Collapsed;
         StatusView.Visibility = view == View.Status ? Visibility.Visible : Visibility.Collapsed;
         TemplatesView.Visibility = view == View.Templates ? Visibility.Visible : Visibility.Collapsed;
-        if (view is not (View.Team or View.History or View.Status or View.Templates))
+        LiveWorkView.Visibility = view == View.LiveWork ? Visibility.Visible : Visibility.Collapsed;
+        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork))
         {
             // A bot's thread is open: no tool is. The chief's own inbox is NavInbox itself.
             NavInbox.IsChecked = view == View.Chief;
@@ -336,6 +339,7 @@ public partial class MainWindow : Window
             NavHistory.IsChecked = false;
             NavStatus.IsChecked = false;
             NavTemplates.IsChecked = false;
+            NavLiveWork.IsChecked = false;
         }
         if (FindBar.Visibility == Visibility.Visible && !chat) CloseFind();
         NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
@@ -364,6 +368,7 @@ public partial class MainWindow : Window
         else if (NavHistory.IsChecked == true) { Go(View.History); await RefreshHistoryAsync(); }
         else if (NavStatus.IsChecked == true) { Go(View.Status); await RefreshStatusAsync(); }
         else if (NavTemplates.IsChecked == true) { Go(View.Templates); await RefreshTemplatesAsync(); }
+        else if (NavLiveWork.IsChecked == true) { Go(View.LiveWork); if (_crew is not null) await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: true); RenderLiveWork(); }
     }
 
     private async Task PollAsync()
@@ -374,6 +379,7 @@ public partial class MainWindow : Window
         {
             await _crew.RefreshTeamAsync();
             if (_view is View.Threads or View.Thread || DetailPanel.Visibility == Visibility.Visible) await _crew.RefreshOpenBotAsync();
+            await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: _view == View.LiveWork);
             CheckAlerts();
             EnsurePictures();
         }
@@ -424,12 +430,14 @@ public partial class MainWindow : Window
         if (_crew is null || MainPanel.Visibility != Visibility.Visible) return;
         RenderSidebar();
         RenderReview();
+        RenderLiveWork();
         switch (_view)
         {
             case View.Chief or View.Thread or View.Private: RenderChat(); break;
             case View.Threads: RenderThreads(); break;
             case View.Team: RenderTeamMap(); break;
             case View.History: RenderHistory(); break;
+            case View.LiveWork: RenderLiveWork(); break;
         }
         if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: false);
     }
@@ -762,6 +770,7 @@ public partial class MainWindow : Window
     {
         _poll.Stop();
         _clock.Stop();
+        CloseAllPopOuts();
         _client?.Dispose();
         base.OnClosed(e);
     }

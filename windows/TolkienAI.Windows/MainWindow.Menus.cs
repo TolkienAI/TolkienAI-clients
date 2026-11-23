@@ -43,8 +43,8 @@ public partial class MainWindow
         return ((sender as FrameworkElement)?.DataContext, sender as FrameworkElement);
     }
 
-    private static string? BotIdOf(object? data) => data switch { BotRow row => row.Id, MapBot bot => bot.Id, _ => null };
-    private static string? BotNameOf(object? data) => data switch { BotRow row => row.Name, MapBot bot => bot.Name, _ => null };
+    private static string? BotIdOf(object? data) => data switch { BotRow row => row.Id, MapBot bot => bot.Id, LiveBotRow live => live.BotId, _ => null };
+    private static string? BotNameOf(object? data) => data switch { BotRow row => row.Name, MapBot bot => bot.Name, LiveBotRow live => live.BotName, _ => null };
 
     // ----- the ways into the settings panel -----
 

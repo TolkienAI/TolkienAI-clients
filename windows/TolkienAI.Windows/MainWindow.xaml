@@ -18,8 +18,25 @@
             <MenuItem Header="New thread" Click="OnMenuNewThread" AutomationProperties.Name="Menu: new thread">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" /></MenuItem.Icon>
             </MenuItem>
+            <MenuItem Header="Pop out live output" Click="OnMenuPopOutLiveOutput" AutomationProperties.Name="Menu: pop out live output">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoStatus}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Stop work" Click="OnMenuStopBot" AutomationProperties.Name="Menu: stop bot">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="Delete bot" Click="OnMenuDeleteBot" AutomationProperties.Name="Menu: delete bot">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoTrash}" /></MenuItem.Icon>
+            </MenuItem>
+        </ContextMenu>
+        <ContextMenu x:Key="LiveWorkRowMenu" x:Shared="False">
+            <MenuItem Header="Pop out live output" Click="OnMenuPopOutLiveOutput" AutomationProperties.Name="Menu: pop out live output">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoStatus}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Stop work" Click="OnMenuStopBot" AutomationProperties.Name="Menu: stop bot">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Open settings panel" Click="OnMenuOpenSettings" AutomationProperties.Name="Menu: open settings panel">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></MenuItem.Icon>
             </MenuItem>
         </ContextMenu>
         <ContextMenu x:Key="ChiefRowMenu">
@@ -279,6 +296,13 @@
                                                                         </DockPanel>
                                                                         <TextBlock Text="{Binding Preview}" Foreground="{Binding PreviewBrush}" FontSize="12.5"
                                                                                    TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                                                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                                            <Border Background="{Binding StatusBadgeBack}" CornerRadius="4" Padding="5,1" Margin="0,0,6,0">
+                                                                                <TextBlock Text="{Binding StatusBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding StatusBadgeBrush}" />
+                                                                            </Border>
+                                                                            <TextBlock Text="{Binding LiveLine}" Foreground="{StaticResource TextFaint}" FontSize="11.5"
+                                                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                                        </StackPanel>
                                                                     </StackPanel>
                                                                 </DockPanel>
                                                             </Button>
@@ -302,6 +326,19 @@
                                        Visibility="Collapsed" />
 
                             <TextBlock Style="{StaticResource Label}" Text="VIEWS" Margin="18,22,18,6" />
+                            <RadioButton x:Name="NavLiveWork" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
+                                         AutomationProperties.Name="Live work">
+                                <DockPanel>
+                                    <Border x:Name="LiveWorkNavBadge" DockPanel.Dock="Right" Background="{StaticResource GoldDim}"
+                                            CornerRadius="8" Padding="7,1" Margin="8,0,0,0" Visibility="Collapsed">
+                                        <TextBlock x:Name="LiveWorkNavCount" Text="0" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="19" Height="19"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGauge}" /></Viewbox>
+                                        <TextBlock Text="Live work" Margin="12,0,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </RadioButton>
                             <RadioButton x:Name="NavTeam" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
                                          AutomationProperties.Name="Crew map">
                                 <StackPanel Orientation="Horizontal">
@@ -337,6 +374,25 @@
 
             <!-- Main pane -->
             <DockPanel Grid.Column="1">
+                <!-- Always-visible Live work strip + STOP ALL on the main screen -->
+                <Border x:Name="LiveWorkBar" DockPanel.Dock="Top" Background="{StaticResource SidebarBg}"
+                        BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,7">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="LiveWorkBarOpen" Style="{StaticResource Ghost}" Content="Live work" Click="OnOpenLiveWork"
+                                    Padding="10,4" Margin="0,0,8,0" FontSize="12.5" AutomationProperties.Name="Open live work" />
+                            <Button x:Name="StopAllButton" Style="{StaticResource Danger}" Content="STOP ALL" Click="OnStopAll"
+                                    Padding="12,4" FontSize="12" FontWeight="Bold"
+                                    ToolTip="Halt background jobs, deny pending approvals, and stop active work"
+                                    AutomationProperties.Name="STOP ALL" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="LiveWorkBarDot" Width="8" Height="8" Fill="{StaticResource TextFaint}" Margin="0,0,9,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="LiveWorkBarSummary" Text="Live work · all bots idle" Foreground="{StaticResource TextDim}"
+                                       FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
                 <Border x:Name="ErrorBar" DockPanel.Dock="Bottom" Background="{StaticResource BadSurface}" Padding="18,10"
                         Visibility="Collapsed">
                     <DockPanel>
@@ -1067,6 +1123,103 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Live work view: always-visible status, collapsible step list, pop-out, per-bot stop & STOP ALL -->
+                    <ScrollViewer x:Name="LiveWorkView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="28,22">
+                        <StackPanel MaxWidth="960" HorizontalAlignment="Left">
+                            <DockPanel Margin="0,0,0,14">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="Refresh" Click="OnRefreshLiveWork" Margin="0,0,10,0" AutomationProperties.Name="Refresh live work" />
+                                    <Button x:Name="LiveStopAllButton" Style="{StaticResource Danger}" Content="STOP ALL" Click="OnStopAll"
+                                            FontWeight="Bold" AutomationProperties.Name="STOP ALL live work" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Live work" FontSize="22" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="LiveWorkSubtitle" Style="{StaticResource Dim}" FontSize="13" Margin="0,4,0,0"
+                                               Text="Every bot's status, current task, elapsed clock, and live output steps." />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,0,0,14"
+                                       Text="Right-click any bot (here, in the sidebar, or on the Crew map) and choose Pop out live output for a detachable auto-updating window. Running tasks with no progress update for 5 minutes are flagged STUCK." />
+
+                            <ItemsControl x:Name="LiveWorkList" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:LiveBotRow}">
+                                        <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                CornerRadius="12" Padding="16,14" Margin="0,0,0,12"
+                                                ContextMenu="{StaticResource LiveWorkRowMenu}">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <Image Source="{Binding Avatar}" Width="38" Height="38" Margin="0,0,12,0" VerticalAlignment="Top" />
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                                        <Button Style="{StaticResource Ghost}" Content="Pop out" Click="OnPopOutBot" Padding="10,5" Margin="0,0,8,0"
+                                                                AutomationProperties.Name="{Binding PopOutName}" />
+                                                        <Button Style="{StaticResource Danger}" Content="Stop" Click="OnStopBot" Padding="10,5"
+                                                                IsEnabled="{Binding CanStop}" AutomationProperties.Name="{Binding StopName}" />
+                                                    </StackPanel>
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding BotName}" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                            <Border Background="{Binding StateBack}" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding StateLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding StateBrush}" />
+                                                            </Border>
+                                                            <TextBlock Text="{Binding ElapsedText}" Foreground="{Binding StateBrush}" FontSize="12.5" FontWeight="SemiBold"
+                                                                       Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding HasElapsed, Converter={StaticResource Show}}" />
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding TaskTitle}" FontSize="13.5" Margin="0,4,0,0" TextWrapping="Wrap"
+                                                                   Visibility="{Binding HasTaskTitle, Converter={StaticResource Show}}" />
+                                                        <TextBlock Text="{Binding LastActivityText}" Foreground="{StaticResource TextFaint}" FontSize="12" Margin="0,3,0,0"
+                                                                   Visibility="{Binding HasLastActivity, Converter={StaticResource Show}}" />
+                                                    </StackPanel>
+                                                </DockPanel>
+
+                                                <!-- Collapsible step list -->
+                                                <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                        CornerRadius="9" Padding="10,8" Margin="0,12,0,0"
+                                                        Visibility="{Binding HasSteps, Converter={StaticResource Show}}">
+                                                    <Expander Foreground="{StaticResource Text}">
+                                                        <Expander.Header>
+                                                            <TextBlock Text="{Binding StepsHeader}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Text}" />
+                                                        </Expander.Header>
+                                                        <ItemsControl ItemsSource="{Binding Steps}" Margin="0,8,0,0" Focusable="False">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate DataType="{x:Type local:LiveStepRow}">
+                                                                    <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                                            CornerRadius="7" Padding="8,5" Margin="0,0,0,5">
+                                                                        <Expander Foreground="{StaticResource Text}">
+                                                                            <Expander.Header>
+                                                                                <DockPanel>
+                                                                                    <TextBlock Text="{Binding Glyph}" Foreground="{Binding GlyphBrush}" FontWeight="Bold" Width="18" VerticalAlignment="Center" />
+                                                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding At}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                                                               Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding HasAt, Converter={StaticResource Show}}" />
+                                                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                                                </DockPanel>
+                                                                            </Expander.Header>
+                                                                            <TextBox Text="{Binding Detail, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                                                                     Foreground="{StaticResource TextDim}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap"
+                                                                                     Margin="22,6,4,2" Padding="0" />
+                                                                        </Expander>
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </Expander>
+                                                </Border>
+
+                                                <!-- Result or error snippet -->
+                                                <TextBlock Text="{Binding ResultOrError}" Foreground="{Binding ResultBrush}" FontSize="12.5" TextWrapping="Wrap"
+                                                           MaxHeight="72" TextTrimming="CharacterEllipsis" Margin="0,8,0,0"
+                                                           Visibility="{Binding HasResultOrError, Converter={StaticResource Show}}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock x:Name="LiveWorkEmpty" Style="{StaticResource Dim}" Text="No bots loaded yet." Visibility="Collapsed" />
                         </StackPanel>
                     </ScrollViewer>
 
