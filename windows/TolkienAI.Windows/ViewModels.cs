@@ -17,6 +17,9 @@ public static class Avatars
     /// <summary>The chief (TolkienAI itself): sage, with a T.</summary>
     public static ImageSource Chief { get; } = For("#6fb39f", "T");
 
+    /// <summary>The private tab: gold, with a lock — the same colour the old private-mode toggle used.</summary>
+    public static ImageSource Private { get; } = For("#f0c060", "🔒");
+
     public static Color Parse(string? hex)
     {
         var h = (hex ?? "").Trim().TrimStart('#');

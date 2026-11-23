@@ -197,6 +197,13 @@ public static class SettingsTests
         session.ClosePrivateTab();
         t.Check("closing wipes it — there was never anything to tell the service", session.PrivateItems.Count == 0);
 
+        var chiefCountBefore = session.ChiefItems.Count;
+        var sentBefore = canned.Seen.Count;
+        await session.SendPrivateTabAsync("/nothing here");
+        t.Check("an unknown /command in the tab is not sent, and says why — in the tab, not the chief's chat",
+            canned.Seen.Count == sentBefore && session.PrivateItems[^1].Kind == ChatItemKind.Note
+            && session.PrivateItems[^1].Text.Contains("no /nothing command") && session.ChiefItems.Count == chiefCountBefore);
+
         var dishonest = new Canned().On("POST /api/v1/chat", 200, """{"ok":true,"turn_id":"t10","brain":"gemini","text":"4","status":"complete","counter":{"turn":{"total_tokens":110},"session":{"total_tokens":110}}}""");
         using var dishonestApi = new ApiClient("https://example.ts.net:8443", dishonest);
         var dishonestSession = new CrewSession(dishonestApi, () => "T", "windows-n-3");

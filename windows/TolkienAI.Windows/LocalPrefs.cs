@@ -5,14 +5,15 @@ using System.Text.Json.Serialization;
 namespace TolkienAI.Windows;
 
 /// <summary>
-/// What this PC remembers for itself (not the service): private mode, the brain picked for the chief's chat,
-/// which conversation with the chief is the current one, and app-level settings like the open-threads cap.
+/// What this PC remembers for itself (not the service): the brain picked for the chief's chat, which
+/// conversation with the chief is the current one, and app-level settings like the open-threads cap.
 /// %APPDATA%\TolkienAI\desktop.json — no secrets (the token stays in Credential Manager).
 /// </summary>
 public sealed class LocalPrefs
 {
-    [JsonPropertyName("private_mode")] public bool PrivateMode { get; set; }
     [JsonPropertyName("chief_brain")] public string? ChiefBrain { get; set; }
+    /// <summary>The private tab's close warning said "don't ask again" — skip it from then on.</summary>
+    [JsonPropertyName("private_tab_skip_close_warning")] public bool PrivateTabSkipCloseWarning { get; set; }
     /// <summary>After "Start fresh": the new conversation's id. Null = the first one, windows-&lt;node id&gt;.</summary>
     [JsonPropertyName("chief_session")] public string? ChiefSession { get; set; }
     /// <summary>Threads a bot may have open at once before "New thread" is blocked. Settings, default 3.</summary>

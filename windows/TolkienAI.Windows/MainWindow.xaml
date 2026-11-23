@@ -194,6 +194,15 @@
                                 <TextBlock Text="Conversations" FontWeight="SemiBold" FontSize="15" Margin="10,0,0,0" />
                             </StackPanel>
                         </RadioButton>
+                        <RadioButton x:Name="NavPrivate" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
+                                     Margin="18,0,18,8" AutomationProperties.Name="Private">
+                            <StackPanel Orientation="Horizontal">
+                                <Viewbox Width="18" Height="18">
+                                    <Path Style="{StaticResource Icon}" Data="{StaticResource IcoLock}" Stroke="{StaticResource Gold}" />
+                                </Viewbox>
+                                <TextBlock Text="Private" FontWeight="SemiBold" FontSize="15" Margin="10,0,0,0" Foreground="{StaticResource Gold}" />
+                            </StackPanel>
+                        </RadioButton>
                     </StackPanel>
 
                     <!-- The owner -->
@@ -362,6 +371,14 @@
                                         <TextBlock Text="Settings" Margin="8,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
+                                <Button x:Name="ClosePrivateButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnClosePrivateTab"
+                                        Margin="10,0,0,0" Padding="11,6" Background="{StaticResource Surface}" Visibility="Collapsed"
+                                        ToolTip="Close the private tab — everything in it is gone for good" AutomationProperties.Name="Close private tab">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="17" Height="17"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
+                                        <TextBlock Text="Close" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
                                 <Popup x:Name="MoreMenu" PlacementTarget="{Binding ElementName=MoreButton}" Placement="Bottom"
                                        HorizontalOffset="-230" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True">
                                     <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
@@ -429,13 +446,6 @@
                                             <TextBlock x:Name="TokenText" Text="0 tok" Foreground="{StaticResource TextDim}" FontSize="12.5" />
                                         </StackPanel>
                                     </Border>
-                                    <ToggleButton x:Name="PrivateToggle" Style="{StaticResource Pill}" Click="OnPrivateToggle" Margin="0,0,6,0"
-                                                  ToolTip="Private: each message goes to the brain alone and nothing is kept" AutomationProperties.Name="Private mode">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Viewbox Width="14" Height="14" Margin="0,0,6,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoLock}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" /></Viewbox>
-                                            <TextBlock Text="Private" FontSize="12.5" />
-                                        </StackPanel>
-                                    </ToggleButton>
                                     <Button x:Name="BrainButton" Click="OnBrainButton" Padding="10,5" Background="{StaticResource Surface}" AutomationProperties.Name="Brain picker"
                                             ToolTip="Which brain answers in this chat">
                                         <StackPanel Orientation="Horizontal">
@@ -489,7 +499,7 @@
                             <DockPanel>
                                 <Viewbox Width="16" Height="16" Margin="0,1,10,0" VerticalAlignment="Top"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoLock}" Stroke="{StaticResource Gold}" /></Viewbox>
                                 <TextBlock Foreground="{StaticResource Gold}" FontSize="12.5" TextWrapping="Wrap"
-                                           Text="Private: each message goes to the brain alone — no instructions, no history, no notes or skills, no tools — and the service keeps nothing of it (the token counter still counts it). Bots cannot be tagged. This PC only." />
+                                           Text="Private: only a one-line TolkienAI identity — no history, no notes, no tools, nothing kept (the token counter still counts it). Bots cannot be tagged. Close clears this tab too." />
                             </DockPanel>
                         </Border>
 
@@ -2254,6 +2264,7 @@
                     <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto" Margin="0,10,0,18">
                         <TextBlock x:Name="DialogText" Style="{StaticResource Dim}" />
                     </ScrollViewer>
+                    <CheckBox x:Name="DialogCheckbox" Foreground="{StaticResource Text}" Visibility="Collapsed" Margin="0,0,0,14" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="DialogNo" Click="OnDialogNo" Margin="0,0,10,0" />
                         <Button x:Name="DialogYes" Style="{StaticResource Primary}" Click="OnDialogYes" />

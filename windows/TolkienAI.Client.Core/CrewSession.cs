@@ -288,6 +288,12 @@ public sealed class CrewSession
 
     private void Note(string text) => AddLocal(new ChatItem(ChatItemKind.Note, Key("n")) { Text = text });
 
+    private void NotePrivate(string text)
+    {
+        _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Note, Key("pv")) { Text = text }, 0));
+        Raise();
+    }
+
     /// <summary>The owner said no to the warning: say so in the thread. Nothing was sent.</summary>
     public void NotSent(string reason)
     {
@@ -366,23 +372,25 @@ public sealed class CrewSession
     /// /command that does not exist — it is not sent, so a typo never reaches a brain as a stray slash.
     /// TolkienAI's own words (/task …) go through untouched.
     /// </summary>
-    private string? Expand(string typed)
+    private string? Expand(string typed, bool privateTab = false)
     {
         if (SlashCommands.Match(typed, Commands) is { } hit) return hit.Text;
-        if (!RejectUnknownCommand(typed)) return SlashCommands.Literal(typed);
+        if (!RejectUnknownCommand(typed, privateTab)) return SlashCommands.Literal(typed);
         return null;
     }
 
     /// <summary>
     /// A draft naming a /command that does not exist: say so in the chat and return true (nothing is sent, so the
-    /// window can keep the draft). "//…" and paths are not commands.
+    /// window can keep the draft). "//…" and paths are not commands. <paramref name="privateTab"/> routes the
+    /// note to the private tab's own transcript instead of the chief's, so a typo there never leaks into it.
     /// </summary>
-    public bool RejectUnknownCommand(string typed)
+    public bool RejectUnknownCommand(string typed, bool privateTab = false)
     {
         if (SlashCommands.Unknown(typed, Commands) is not { } name) return false;
         var mine = Commands.Count == 0 ? "You have no custom commands yet — make one under Custom commands in a bot's panel."
             : "Yours: " + string.Join(", ", Commands.Select(c => "/" + c.Name)) + ".";
-        Note($"Not sent — there is no /{name} command. {mine} To send text that starts with /, begin it with //.");
+        var text = $"Not sent — there is no /{name} command. {mine} To send text that starts with /, begin it with //.";
+        if (privateTab) NotePrivate(text); else Note(text);
         return true;
     }
 
@@ -440,7 +448,7 @@ public sealed class CrewSession
     {
         var shown = (typed ?? "").Trim();
         if (shown.Length == 0 || SendingPrivate) return;
-        if (Expand(shown) is not { } text) return;
+        if (Expand(shown, privateTab: true) is not { } text) return;
         var ran = text == shown ? "" : $"ran /{SlashCommands.NameIn(shown)}";
         if (!confirmWarning || _pendingPrivateKey is null)
         {
