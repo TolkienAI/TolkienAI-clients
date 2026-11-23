@@ -85,6 +85,8 @@ public sealed class WalkthroughState
 {
     [JsonPropertyName("completed")] public bool Completed { get; set; }
     [JsonPropertyName("tools_enabled")] public bool ToolsEnabled { get; set; }
+    /// <summary>Service #53 optional default interactive tool ids enabled after walkthrough completion.</summary>
+    [JsonPropertyName("default_tools")] public List<string> DefaultTools { get; set; } = new();
 }
 
 public sealed class Approval

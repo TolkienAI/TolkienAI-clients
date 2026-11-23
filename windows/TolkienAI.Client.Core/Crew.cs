@@ -410,17 +410,31 @@ public static class BotNameSuggester
     }
 }
 
-/// <summary>Metadata for a bot's basic abilities (all start OFF by default; switchable in one click).</summary>
-public sealed record BasicAbilityInfo(string Id, string Title, string Description);
+/// <summary>Metadata for a bot's basic &amp; interactive abilities (all start OFF by default; switchable in one click).</summary>
+public sealed record BasicAbilityInfo(
+    string Id,
+    string Title,
+    string Description,
+    string Category = "Read-only",
+    bool NeedsApproval = false,
+    bool IsInteractiveDefault = false);
 
 public static class BasicAbilityCatalog
 {
     private static readonly BasicAbilityInfo[] Defaults =
     {
-        new("web_search", "Web search", "Look up current facts and answers online (keyless, read-only)."),
-        new("web_fetch", "Read web pages", "Fetch and read public web pages you share with this bot."),
+        new("web_search", "Web search", "Look up current facts and answers online (keyless, read-only).", "Read-only", NeedsApproval: false, IsInteractiveDefault: true),
+        new("web_fetch", "Read web pages", "Fetch and read public web pages you share with this bot.", "Read-only", NeedsApproval: false, IsInteractiveDefault: true),
+        new("read_file", "Read files", "Inspect files in folders you allow for this bot.", "Read-only", NeedsApproval: false, IsInteractiveDefault: true),
+        new("network_tools", "Network tools", "Run local network diagnostics and checks (ping, DNS, LAN scan) with your approval.", "Network", NeedsApproval: true, IsInteractiveDefault: true),
+        new("run_command", "Run commands", "Run interactive terminal commands in allowed folders; changes ask for your approval.", "Interactive", NeedsApproval: true, IsInteractiveDefault: true),
+        new("write_file", "Edit files", "Create or edit files in allowed folders with your approval.", "Interactive", NeedsApproval: true, IsInteractiveDefault: false),
     };
 
+    public static IReadOnlyList<string> RecommendedInteractiveIds { get; } =
+        Defaults.Where(d => d.IsInteractiveDefault).Select(d => d.Id).ToArray();
+
+    /// <summary>Maps an explicit list of ability IDs (backwards-compatible with service abilities dict).</summary>
     public static IReadOnlyList<BasicAbilityInfo> For(IEnumerable<string>? abilityIds)
     {
         var ids = (abilityIds ?? Array.Empty<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -428,7 +442,35 @@ public static class BasicAbilityCatalog
         var byId = Defaults.ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
         return ids.Select(id => byId.TryGetValue(id, out var known)
             ? known
-            : new BasicAbilityInfo(id, Humanize(id), "Basic bot ability (starts off by default).")).ToList();
+            : new BasicAbilityInfo(id, Humanize(id), "Bot ability (starts off by default).", "Interactive", NeedsApproval: true)).ToList();
+    }
+
+    /// <summary>
+    /// Full creation-card catalog (#53): includes read-only, network, and interactive tools plus any
+    /// additional server-advertised ability IDs. Every toggle still starts OFF by default (§4).
+    /// </summary>
+    public static IReadOnlyList<BasicAbilityInfo> InteractiveCreationCatalog(IEnumerable<string>? serverAbilityIds = null)
+    {
+        var list = Defaults.ToList();
+        var seen = new HashSet<string>(list.Select(d => d.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in serverAbilityIds ?? Array.Empty<string>())
+        {
+            var id = (raw ?? "").Trim();
+            if (id.Length == 0 || !seen.Add(id)) continue;
+            list.Add(new BasicAbilityInfo(id, Humanize(id), "Bot ability (starts off by default).", "Interactive", NeedsApproval: true));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Walkthrough-gated interactive defaults (#53): returns recommended tool IDs only once the
+    /// walkthrough has completed with tools enabled (preferring server-supplied default_tools if present).
+    /// </summary>
+    public static IReadOnlyList<string> WalkthroughDefaultToolIds(WalkthroughState? state)
+    {
+        if (state is null || !state.Completed || !state.ToolsEnabled) return Array.Empty<string>();
+        var server = state.DefaultTools?.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return server is { Count: > 0 } ? server : RecommendedInteractiveIds;
     }
 
     private static string Humanize(string id)

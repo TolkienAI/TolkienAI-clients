@@ -28,6 +28,10 @@ public partial class MainWindow
     private int _walkthroughStep;
     private bool _walkthroughServiceAvailable;
     private bool _skipWalkthroughCheckForTest;
+    private WalkthroughState? _walkthroughState;
+
+    /// <summary>True once the service confirmed walkthrough completion with tools enabled.</summary>
+    internal bool WalkthroughToolsUnlocked => _walkthroughState is { Completed: true, ToolsEnabled: true };
 
     /// <summary>Fresh paired installs get the tour before interacting with the app. A deliberate Skip is kept locally; completion itself stays service-side.</summary>
     private async Task MaybeShowWalkthroughAsync()
@@ -36,8 +40,10 @@ public partial class MainWindow
         try
         {
             var state = await _client.WalkthroughAsync(Token);
-            if (state.Completed) { _prefs.WalkthroughDismissed = true; _prefs.Save(); return; }
+            _walkthroughState = state;
             _walkthroughServiceAvailable = true;
+            RenderCreationWalkthroughGates();
+            if (state.Completed) { _prefs.WalkthroughDismissed = true; _prefs.Save(); return; }
         }
         catch (ApiException ex) when (ex.HttpCode == 404)
         {
@@ -109,10 +115,12 @@ public partial class MainWindow
                 WalkthroughNote.Text = "The service did not confirm that tools are on. They remain chat-only for now.";
                 return;
             }
+            _walkthroughState = state;
             _prefs.WalkthroughDismissed = true;
             _prefs.Save();
             WalkthroughOverlay.Visibility = Visibility.Collapsed;
-            ShowToast("Walkthrough complete. Tools are now on; requests still ask when they need your approval.");
+            RenderCreationWalkthroughGates();
+            ShowToast("Walkthrough complete. Interactive defaults are ready on creation cards; requests still ask for approval.");
         }
         catch (ApiException ex)
         {

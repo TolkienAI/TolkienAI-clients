@@ -575,12 +575,21 @@ public sealed class AbilityRow : Observable
     public string Id { get; init; } = "";
     public string Title { get; init; } = "";
     public string Description { get; init; } = "";
+    public string Category { get; init; } = "Read-only";
+    public bool NeedsApproval { get; init; }
     public bool On
     {
         get => _on;
         set { if (_on == value) return; _on = value; Changed(); Changed(nameof(StateTag)); }
     }
     public string StateTag => On ? "● ON" : "○ OFF";
+    /// <summary>Shape + text category badge so states never rely on color alone.</summary>
+    public string CategoryBadge => Category switch
+    {
+        "Network" => "◈ Network · Approval",
+        "Interactive" => NeedsApproval ? "▸ Interactive · Approval" : "▸ Interactive",
+        _ => "◆ Read-only",
+    };
     public string AutomationName => $"Ability {Title}";
 }
 

@@ -824,8 +824,21 @@
                                                     Padding="8,3" FontSize="11.5" AutomationProperties.Name="Dismiss first-run card" />
                                             <TextBlock x:Name="FirstRunTitle" Text="Set up this bot before its first run" FontSize="15" FontWeight="SemiBold" />
                                         </DockPanel>
-                                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,10"
-                                                   Text="All basic abilities start OFF by default. Switch on what this bot needs with one click below, or change them anytime in its Settings under Permissions." />
+                                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,8"
+                                                   Text="All basic and interactive abilities start OFF by default. Switch on what this bot needs below, or change them anytime in its Settings under Permissions." />
+                                        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,8">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button x:Name="FirstRunRunTourButton" Content="Run tour" Click="OnOpenWalkthroughFromCreation" Padding="9,3" FontSize="11.5"
+                                                            AutomationProperties.Name="Run Getting Started tour from first-run card" />
+                                                    <Button x:Name="FirstRunApplyDefaultsButton" Style="{StaticResource Primary}" Content="Apply interactive defaults"
+                                                            Click="OnApplyFirstRunInteractiveDefaults" Padding="9,3" FontSize="11.5" Visibility="Collapsed"
+                                                            AutomationProperties.Name="Apply interactive defaults to bot" />
+                                                </StackPanel>
+                                                <TextBlock x:Name="FirstRunWalkthroughBadge" Text="▲ Run Getting Started tour for interactive preset"
+                                                           Foreground="{StaticResource Gold}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                            </DockPanel>
+                                        </Border>
                                         <ItemsControl x:Name="FirstRunAbilitiesList" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type local:AbilityRow}">
@@ -835,7 +848,10 @@
                                                                       Click="OnFirstRunAbilityToggled" VerticalAlignment="Center"
                                                                       AutomationProperties.Name="{Binding Title}" />
                                                             <StackPanel>
-                                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" />
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding CategoryBadge}" Foreground="{StaticResource TextFaint}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                                </StackPanel>
                                                                 <TextBlock Text="{Binding Description}" Foreground="{StaticResource TextDim}" FontSize="12" TextWrapping="Wrap" />
                                                             </StackPanel>
                                                         </DockPanel>
@@ -2842,7 +2858,26 @@
                                 <TextBox x:Name="NewBotSoul" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84" MaxHeight="160" MaxLength="2000" VerticalScrollBarVisibility="Auto"
                                          VerticalContentAlignment="Top" Background="{StaticResource Bg}" AutomationProperties.Name="New bot soul" />
                                 <TextBlock x:Name="NewFromTemplateNote" Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
-                                <TextBlock Style="{StaticResource Label}" Text="BASIC ABILITIES (START OFF BY DEFAULT)" Margin="0,12,0,4" />
+                                <TextBlock Style="{StaticResource Label}" Text="INTERACTIVE &amp; BASIC ABILITIES (START OFF BY DEFAULT)" Margin="0,12,0,4" />
+                                <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="10,7" Margin="0,0,0,6">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="NewBotRunTourButton" Content="Run tour" Click="OnOpenWalkthroughFromCreation" Padding="9,3" FontSize="11.5"
+                                                        AutomationProperties.Name="Run Getting Started tour from new bot form" />
+                                                <Button x:Name="NewBotApplyDefaultsButton" Style="{StaticResource Primary}" Content="Apply interactive defaults"
+                                                        Click="OnApplyNewBotInteractiveDefaults" Padding="9,3" FontSize="11.5" Visibility="Collapsed"
+                                                        AutomationProperties.Name="Apply interactive defaults" />
+                                                <Button Style="{StaticResource Ghost}" Content="Reset OFF" Click="OnResetNewBotAbilitiesOff" Padding="8,3" FontSize="11.5" Margin="6,0,0,0"
+                                                        AutomationProperties.Name="Reset all abilities off" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="NewBotWalkthroughBadge" Text="▲ Chat-only until Getting Started tour finishes"
+                                                       Foreground="{StaticResource Gold}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        </DockPanel>
+                                        <TextBlock x:Name="NewBotWalkthroughNote" Style="{StaticResource Dim}" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"
+                                                   Text="All abilities start OFF. Finish the Getting Started tour to unlock the one-click interactive &amp; network preset, or toggle individual tools below." />
+                                    </StackPanel>
+                                </Border>
                                 <ItemsControl x:Name="NewBotAbilitiesList" Focusable="False">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type local:AbilityRow}">
@@ -2851,7 +2886,10 @@
                                                     <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding On, Mode=TwoWay}"
                                                               VerticalAlignment="Center" AutomationProperties.Name="{Binding Title, StringFormat='New bot ability: {0}'}" />
                                                     <StackPanel>
-                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" />
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" />
+                                                            <TextBlock Text="{Binding CategoryBadge}" Foreground="{StaticResource TextFaint}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                        </StackPanel>
                                                         <TextBlock Text="{Binding Description}" Foreground="{StaticResource TextDim}" FontSize="11.5" TextWrapping="Wrap" />
                                                     </StackPanel>
                                                 </DockPanel>
@@ -2860,7 +2898,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,6,0,0"
-                                           Text="All basic abilities start OFF. Turn on what this bot needs now, or change them anytime in its Settings under Permissions." />
+                                           Text="All abilities start OFF. Turn on what this bot needs now, or change them anytime in its Settings under Permissions." />
                                 <TextBlock x:Name="NewBotError" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
                                 <Button x:Name="CreateBotButton" Style="{StaticResource Primary}" Content="Create bot" Click="OnCreateBot" IsEnabled="False" Margin="0,14,0,0"
                                         HorizontalContentAlignment="Center" Padding="14,10" />
