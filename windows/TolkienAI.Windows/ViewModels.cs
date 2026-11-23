@@ -22,6 +22,9 @@ public static class Avatars
     /// <summary>The chief (TolkienAI itself) at rest: the robot face; its gold letter if the art cannot be read.</summary>
     public static ImageSource Chief => AvatarArt.Face("faces-robot", AvatarState.Idle) ?? For("#f0c060", "T");
 
+    /// <summary>The private tab: gold, with a lock — the same colour the old private-mode toggle used.</summary>
+    public static ImageSource Private { get; } = For("#f0c060", "🔒");
+
     public static Color Parse(string? hex)
     {
         var h = Departments.Drawn(hex).Trim().TrimStart('#'); // a retired teal is drawn in its replacement
@@ -320,14 +323,27 @@ public sealed class CounterTile
 /// <summary>A bot in the sidebar inbox: avatar, name, role tag, last-activity preview, thread count.</summary>
 public sealed class BotRow
 {
-    public BotRow(TeamCard card, bool selected, ImageSource? avatar = null) : this(card, selected) => Avatar = avatar ?? Avatar;
+    public BotRow(TeamCard card, bool selected, ImageSource? avatar = null, LiveBotSnapshot? live = null) : this(card, selected, live) => Avatar = avatar ?? Avatar;
 
-    public BotRow(TeamCard card, bool selected)
+    public BotRow(TeamCard card, bool selected, LiveBotSnapshot? live = null)
     {
         Id = card.Id;
         Name = card.Name;
         RoleTag = card.RoleTag;
-        Preview = card.NeedsYou ? "waiting for your yes" : card.Status == "working" ? "working… " + card.Preview : card.Preview;
+        LiveState = live?.State ?? (card.NeedsYou ? LiveBotState.WaitingReview : card.Status == "working" ? LiveBotState.Working : card.Status == "queued" ? LiveBotState.Queued : LiveBotState.Idle);
+        StatusBadge = live?.StateLabel ?? (LiveState switch
+        {
+            LiveBotState.Stuck => "STUCK",
+            LiveBotState.Working => "working",
+            LiveBotState.WaitingReview => "waiting",
+            LiveBotState.Queued => "queued",
+            _ => "idle",
+        });
+        LiveLine = live is not null ? LiveWork.SummaryLine(live) : StatusBadge;
+        Preview = LiveState == LiveBotState.Stuck ? LiveLine
+            : card.NeedsYou ? "waiting for your yes"
+            : LiveState == LiveBotState.Working ? LiveLine
+            : card.Preview;
         Threads = card.IsChief ? "" : card.ThreadCount.ToString(CultureInfo.InvariantCulture);
         IsChief = card.IsChief;
         NeedsYou = card.NeedsYou;
@@ -340,6 +356,23 @@ public sealed class BotRow
     public string Name { get; }
     public string RoleTag { get; }
     public string Preview { get; }
+    public LiveBotState LiveState { get; }
+    public string StatusBadge { get; }
+    /// <summary>Always-visible status line: working/idle/STUCK + elapsed + task.</summary>
+    public string LiveLine { get; }
+    public bool IsStuck => LiveState == LiveBotState.Stuck;
+    public Brush StatusBadgeBack => (Brush)Application.Current.Resources[LiveState switch
+    {
+        LiveBotState.Stuck => "BadSurface",
+        LiveBotState.Working or LiveBotState.WaitingReview => "GoldDim",
+        _ => "Bg",
+    }];
+    public Brush StatusBadgeBrush => (Brush)Application.Current.Resources[LiveState switch
+    {
+        LiveBotState.Stuck => "Bad",
+        LiveBotState.Working or LiveBotState.WaitingReview => "Gold",
+        _ => "TextDim",
+    }];
     /// <summary>The thread count, as text ("" for the chief, whose row opens its chat).</summary>
     public string Threads { get; }
     public bool HasThreads => Threads.Length > 0 && Threads != "0";
@@ -391,6 +424,18 @@ public sealed class ThreadRow
         Line = Team.ThreadLine(t);
         Preview = t.Preview ?? "";
         NeedsYou = t.Status == "waiting-review";
+        Closed = false;
+    }
+
+    /// <summary>A row in the Closed view: history kept, restorable.</summary>
+    public ThreadRow(Session s)
+    {
+        Id = s.Id;
+        Title = s.Title;
+        Line = Team.SessionLine(s);
+        Preview = s.Preview ?? "";
+        NeedsYou = false;
+        Closed = true;
     }
 
     public string Id { get; }
@@ -399,8 +444,10 @@ public sealed class ThreadRow
     public string Preview { get; }
     public bool HasPreview => Preview.Length > 0;
     public bool NeedsYou { get; }
+    /// <summary>True in the Closed view, where Reopen and Delete replace the usual click-to-open.</summary>
+    public bool Closed { get; }
     public Brush LineBrush => (Brush)Application.Current.Resources[NeedsYou ? "Warn" : "TextFaint"];
-    public string AutomationName => "thread " + Title;
+    public string AutomationName => (Closed ? "closed thread " : "thread ") + Title;
 }
 
 /// <summary>A bot card on the team map: avatar, name, role tag, model badge.</summary>
@@ -437,7 +484,8 @@ public sealed class DeptCard
     public string Group { get; init; } = "";
     public bool CanAdd => Group.Length > 0;
     public string Count { get; init; } = "";
-    public string Flow { get; init; } = "";
+    /// <summary>Every card's own spoke back to the hub — the same words for every card, never a link to another card.</summary>
+    public string Spoke { get; init; } = "";
     public List<MapBot> Bots { get; init; } = new();
     public string AddName => "Add a bot to " + Title;
 }
@@ -601,4 +649,95 @@ public sealed class CommandRow
     public string Prompt { get; init; } = "";
     public string EditName => $"Edit /{Name}";
     public string DeleteName => $"Delete /{Name}";
+}
+
+/// <summary>One row inside a task's collapsible live output step list.</summary>
+public sealed class LiveStepRow
+{
+    public LiveStepRow(LiveStep step)
+    {
+        Index = step.Index;
+        Name = step.Name;
+        Detail = step.Detail;
+        At = step.At;
+        State = step.State;
+    }
+
+    public int Index { get; }
+    public string Name { get; }
+    public string Detail { get; }
+    public string At { get; }
+    public bool HasAt => At.Length > 0;
+    public StepState State { get; }
+    public string Glyph => State switch
+    {
+        StepState.Done => "✓",
+        StepState.Failed => "✕",
+        _ => "●",
+    };
+    public Brush GlyphBrush => (Brush)Application.Current.Resources[State switch
+    {
+        StepState.Done => "Accent",
+        StepState.Failed => "Bad",
+        _ => "Gold",
+    }];
+}
+
+/// <summary>One bot card in the Live work screen (and the backing model for LiveOutputWindow).</summary>
+public sealed class LiveBotRow
+{
+    public LiveBotRow(LiveBotSnapshot snap, ImageSource avatar)
+    {
+        BotId = snap.BotId;
+        BotName = snap.BotName;
+        IsChief = snap.IsChief;
+        Avatar = avatar;
+        State = snap.State;
+        StateLabel = snap.StateLabel;
+        TaskId = snap.TaskId ?? "";
+        TaskTitle = snap.TaskTitle;
+        ElapsedText = snap.ElapsedText;
+        LastActivityText = snap.LastActivityText;
+        StepsHeader = snap.StepsHeader;
+        Steps = snap.Steps.Select(s => new LiveStepRow(s)).ToList();
+        ResultOrError = snap.ResultOrError ?? "";
+        IsErrorResult = snap.IsErrorResult;
+        CanStop = snap.CanStop;
+    }
+
+    public string BotId { get; }
+    public string BotName { get; }
+    public bool IsChief { get; }
+    public ImageSource Avatar { get; }
+    public LiveBotState State { get; }
+    public string StateLabel { get; }
+    public string TaskId { get; }
+    public string TaskTitle { get; }
+    public bool HasTaskTitle => TaskTitle.Length > 0;
+    public string ElapsedText { get; }
+    public bool HasElapsed => ElapsedText.Length > 0;
+    public string LastActivityText { get; }
+    public bool HasLastActivity => LastActivityText.Length > 0;
+    public string StepsHeader { get; }
+    public List<LiveStepRow> Steps { get; }
+    public bool HasSteps => Steps.Count > 0;
+    public string ResultOrError { get; }
+    public bool HasResultOrError => ResultOrError.Length > 0;
+    public bool IsErrorResult { get; }
+    public bool CanStop { get; }
+    public string StopName => $"Stop {BotName}";
+    public string PopOutName => $"Pop out live output for {BotName}";
+    public Brush StateBack => (Brush)Application.Current.Resources[State switch
+    {
+        LiveBotState.Stuck => "BadSurface",
+        LiveBotState.Working or LiveBotState.WaitingReview => "GoldDim",
+        _ => "SurfaceHi",
+    }];
+    public Brush StateBrush => (Brush)Application.Current.Resources[State switch
+    {
+        LiveBotState.Stuck => "Bad",
+        LiveBotState.Working or LiveBotState.WaitingReview => "Gold",
+        _ => "TextDim",
+    }];
+    public Brush ResultBrush => (Brush)Application.Current.Resources[IsErrorResult ? "Bad" : "TextDim"];
 }

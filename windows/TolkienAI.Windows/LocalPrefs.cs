@@ -6,13 +6,15 @@ namespace TolkienAI.Windows;
 
 /// <summary>
 /// What this PC remembers for itself (not the service): private mode, the brain picked for the chief's chat,
-/// which conversation with the chief is the current one, Simple or Advanced, and each bot's avatar template. %APPDATA%\TolkienAI\desktop.json — no secrets
-/// (the token stays in Credential Manager).
+/// which conversation with the chief is the current one, Simple or Advanced, each bot's avatar template, and
+/// app-level settings like the open-threads cap. %APPDATA%\TolkienAI\desktop.json — no secrets (the token
+/// stays in Credential Manager).
 /// </summary>
 public sealed class LocalPrefs
 {
-    [JsonPropertyName("private_mode")] public bool PrivateMode { get; set; }
     [JsonPropertyName("chief_brain")] public string? ChiefBrain { get; set; }
+    /// <summary>The private tab's close warning said "don't ask again" — skip it from then on.</summary>
+    [JsonPropertyName("private_tab_skip_close_warning")] public bool PrivateTabSkipCloseWarning { get; set; }
     /// <summary>After "Start fresh": the new conversation's id. Null = the first one, windows-&lt;node id&gt;.</summary>
     [JsonPropertyName("chief_session")] public string? ChiefSession { get; set; }
     /// <summary>"simple" or "advanced" (UiModes). Nothing saved = a fresh install = Simple.</summary>
@@ -22,6 +24,8 @@ public sealed class LocalPrefs
     /// and the colour; it has no field for a template yet, so the pick lives here.
     /// </summary>
     [JsonPropertyName("avatar_templates")] public Dictionary<string, string> AvatarPicks { get; set; } = new();
+    /// <summary>Threads a bot may have open at once before "New thread" is blocked. Settings, default 3.</summary>
+    [JsonPropertyName("max_open_threads")] public int MaxOpenThreads { get; set; } = 3;
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 

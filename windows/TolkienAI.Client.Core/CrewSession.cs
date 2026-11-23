@@ -23,7 +23,11 @@ public sealed class CrewSession
     private readonly List<LocalLine> _chiefLocal = new();
     private readonly Dictionary<string, string> _footers = new();
     private string? _pendingOwnerKey;                    // the owner's line of the turn in flight, until its turn id is known
+    // The private tab's own transcript: never merged with the chief's chat, never written to history, cleared on close.
+    private readonly List<LocalLine> _privateLocal = new();
+    private string? _pendingPrivateKey;
     private int _seq;
+    private readonly Dictionary<string, List<CrewTask>> _botTasks = new(StringComparer.OrdinalIgnoreCase);
 
     public CrewSession(ApiClient api, Func<string> token, string chiefSession)
     {
@@ -50,6 +54,8 @@ public sealed class CrewSession
     public IReadOnlyList<HistoryMessage> ChiefHistory { get; private set; } = Array.Empty<HistoryMessage>();
     /// <summary>A turn with the chief is in flight (it can wait on an approval for up to ten minutes).</summary>
     public bool Sending { get; private set; }
+    /// <summary>A turn in the private tab is in flight — tracked apart from <see cref="Sending"/> since the two chats are independent.</summary>
+    public bool SendingPrivate { get; private set; }
 
     /// <summary>The owner's custom /commands (section 10.7), as last read.</summary>
     public IReadOnlyList<CustomCommand> Commands { get; private set; } = Array.Empty<CustomCommand>();
@@ -163,6 +169,7 @@ public sealed class CrewSession
     public async Task OpenBotAsync(string id)
     {
         OpenBot = await _api.BotAsync(_token(), id);
+        _botTasks[OpenBot.Bot.Id] = OpenBot.Tasks;
         OpenThreadId = null;
         ThreadHistory = Array.Empty<HistoryMessage>();
         Raise();
@@ -207,6 +214,52 @@ public sealed class CrewSession
         var detail = await _api.BotAsync(_token(), open.Bot.Id);
         if (OpenBot?.Bot.Id != detail.Bot.Id) return;
         OpenBot = detail;
+        _botTasks[detail.Bot.Id] = detail.Tasks;
+        Raise();
+    }
+
+    // ---- close / reopen / delete a thread ----
+    // docs/SESSIONS-API-ASSUMED.md: NOT CONFIRMED against a running service. Close keeps history and is
+    // restorable; delete does not and the caller confirms with the owner first — see MainWindow.Menus.cs.
+
+    /// <summary>The open bot's closed threads, as last read. Empty until <see cref="RefreshClosedThreadsAsync"/> runs.</summary>
+    public IReadOnlyList<Session> ClosedThreads { get; private set; } = Array.Empty<Session>();
+
+    /// <summary>The Closed view for the open bot. GET /api/v1/sessions is not scoped to a bot, so this filters client-side.</summary>
+    public async Task RefreshClosedThreadsAsync()
+    {
+        if (OpenBot is not { } open) { ClosedThreads = Array.Empty<Session>(); return; }
+        var all = await _api.SessionsAsync(_token(), includeClosed: true);
+        if (OpenBot?.Bot.Id != open.Bot.Id) return;
+        ClosedThreads = all.Where(s => s.Closed && s.BotId == open.Bot.Id).ToList();
+        Raise();
+    }
+
+    /// <summary>Close removes the thread from the open list; history stays, restorable with <see cref="ReopenThreadAsync"/>.</summary>
+    public async Task CloseThreadAsync(string threadId)
+    {
+        await _api.CloseSessionAsync(_token(), threadId);
+        if (OpenThreadId == threadId) CloseThread();
+        try { await RefreshOpenBotAsync(); } catch (ApiException) { }
+        try { await RefreshClosedThreadsAsync(); } catch (ApiException) { }
+        Raise();
+    }
+
+    public async Task ReopenThreadAsync(string threadId)
+    {
+        await _api.ReopenSessionAsync(_token(), threadId);
+        try { await RefreshOpenBotAsync(); } catch (ApiException) { }
+        try { await RefreshClosedThreadsAsync(); } catch (ApiException) { }
+        Raise();
+    }
+
+    /// <summary>Destroys the thread's history for good. The caller confirms with the owner before this runs.</summary>
+    public async Task DeleteThreadAsync(string threadId)
+    {
+        await _api.DeleteSessionAsync(_token(), threadId);
+        if (OpenThreadId == threadId) CloseThread();
+        try { await RefreshOpenBotAsync(); } catch (ApiException) { }
+        try { await RefreshClosedThreadsAsync(); } catch (ApiException) { }
         Raise();
     }
 
@@ -218,6 +271,12 @@ public sealed class CrewSession
     public List<ChatItem> ThreadItems => OpenBot is { } open && OpenThreadId is { } thread
         ? Transcript.ForThread(thread, open.Bot.Name, open.Tasks, ThreadHistory, Approvals)
         : new List<ChatItem>();
+
+    /// <summary>
+    /// The private tab's own transcript: local only (the service keeps nothing of it either), so there is no
+    /// history to merge in. Gone for good once <see cref="ClosePrivateTab"/> runs.
+    /// </summary>
+    public List<ChatItem> PrivateItems => _privateLocal.Select(l => l.Item).ToList();
 
     /// <summary>Pending approvals of the chat on screen: pinned above the composer until answered.</summary>
     public List<Approval> Pinned(bool chief) => Transcript.Pinned(chief ? ChiefSession : OpenThreadId ?? "", Approvals);
@@ -231,6 +290,12 @@ public sealed class CrewSession
     }
 
     private void Note(string text) => AddLocal(new ChatItem(ChatItemKind.Note, Key("n")) { Text = text });
+
+    private void NotePrivate(string text)
+    {
+        _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Note, Key("pv")) { Text = text }, 0));
+        Raise();
+    }
 
     /// <summary>The owner said no to the warning: say so in the thread. Nothing was sent.</summary>
     public void NotSent(string reason)
@@ -310,23 +375,25 @@ public sealed class CrewSession
     /// /command that does not exist — it is not sent, so a typo never reaches a brain as a stray slash.
     /// TolkienAI's own words (/task …) go through untouched.
     /// </summary>
-    private string? Expand(string typed)
+    private string? Expand(string typed, bool privateTab = false)
     {
         if (SlashCommands.Match(typed, Commands) is { } hit) return hit.Text;
-        if (!RejectUnknownCommand(typed)) return SlashCommands.Literal(typed);
+        if (!RejectUnknownCommand(typed, privateTab)) return SlashCommands.Literal(typed);
         return null;
     }
 
     /// <summary>
     /// A draft naming a /command that does not exist: say so in the chat and return true (nothing is sent, so the
-    /// window can keep the draft). "//…" and paths are not commands.
+    /// window can keep the draft). "//…" and paths are not commands. <paramref name="privateTab"/> routes the
+    /// note to the private tab's own transcript instead of the chief's, so a typo there never leaks into it.
     /// </summary>
-    public bool RejectUnknownCommand(string typed)
+    public bool RejectUnknownCommand(string typed, bool privateTab = false)
     {
         if (SlashCommands.Unknown(typed, Commands) is not { } name) return false;
         var mine = Commands.Count == 0 ? "You have no custom commands yet — make one under Custom commands in a bot's panel."
             : "Yours: " + string.Join(", ", Commands.Select(c => "/" + c.Name)) + ".";
-        Note($"Not sent — there is no /{name} command. {mine} To send text that starts with /, begin it with //.");
+        var text = $"Not sent — there is no /{name} command. {mine} To send text that starts with /, begin it with //.";
+        if (privateTab) NotePrivate(text); else Note(text);
         return true;
     }
 
@@ -375,9 +442,79 @@ public sealed class CrewSession
         }
     }
 
+    /// <summary>
+    /// A message typed in the private tab — its own place, not a toggle on the chief's chat. Always private
+    /// (no @tag, no /task hand-over), kept in <see cref="PrivateItems"/> only, never in <see cref="ChiefItems"/>
+    /// or on disk. <see cref="ClosePrivateTab"/> is the only thing that clears it.
+    /// </summary>
+    public async Task SendPrivateTabAsync(string typed, bool confirmWarning = false)
+    {
+        var shown = (typed ?? "").Trim();
+        if (shown.Length == 0 || SendingPrivate) return;
+        if (Expand(shown, privateTab: true) is not { } text) return;
+        var ran = text == shown ? "" : $"ran /{SlashCommands.NameIn(shown)}";
+        if (!confirmWarning || _pendingPrivateKey is null)
+        {
+            _pendingPrivateKey = Key("pv");
+            _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Message, _pendingPrivateKey)
+                { FromOwner = true, Text = shown, At = Now(), Footer = "private" }, 0));
+            Raise();
+        }
+        SendingPrivate = true;
+        Raise();
+        try
+        {
+            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true);
+            var mine = _pendingPrivateKey;
+            _pendingPrivateKey = null;
+            if (!reply.Private)
+            {
+                // Same honesty check as the chief's chat: never let a kept exchange sit here looking private.
+                for (var i = 0; i < _privateLocal.Count; i++)
+                    if (_privateLocal[i].Item.Key == mine)
+                        _privateLocal[i] = _privateLocal[i] with { Item = _privateLocal[i].Item with { Footer = "" } };
+                _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Note, Key("pv"))
+                {
+                    Text = "Not private: this service is older than private mode, so that message went out as an ordinary turn — "
+                         + "with the chief's instructions and the conversation — and it was kept. Restart the service on the new version to use private mode.",
+                }, 0));
+            }
+            var footer = ReplyFooter(reply, ran);
+            SessionTokens = reply.Counter.Session.TotalTokens;
+            LastTurnTokens = reply.Counter.Turn.TotalTokens;
+            _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Message, Key("pv"))
+            {
+                Text = string.IsNullOrEmpty(reply.Text) ? "(no text)" : reply.Text, At = Now(), Footer = footer, Speaker = "TolkienAI",
+            }, 0));
+        }
+        catch (ApiException e) when (e.NeedsConfirmation)
+        {
+            throw new NeedsConfirmationException(string.IsNullOrEmpty(e.Warning) ? e.Message : e.Warning);
+        }
+        catch (ApiException e)
+        {
+            _pendingPrivateKey = null;
+            _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Note, Key("pv")) { Text = "Not answered — " + e.Message }, 0));
+            throw;
+        }
+        finally
+        {
+            SendingPrivate = false;
+            Raise();
+        }
+    }
+
+    /// <summary>Closing the private tab: wipe its transcript. There is nothing to tell the service — it kept nothing either.</summary>
+    public void ClosePrivateTab()
+    {
+        _privateLocal.Clear();
+        _pendingPrivateKey = null;
+        Raise();
+    }
+
     private static string Now() => DateTimeOffset.Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
 
-    private async Task FinishTurnAsync(ChatReply reply, string ran = "")
+    private static string ReplyFooter(ChatReply reply, string ran)
     {
         var lines = new List<string>();
         if (reply.Private) lines.Add("private — this exchange was not kept; the brain saw this message alone");
@@ -391,7 +528,12 @@ public sealed class CrewSession
         lines.Add(reply.Task is not null
             ? $"handed to {reply.Bot?.Name ?? reply.Task.BotName} · no brain called"
             : $"{reply.Brain} · {reply.Counter.Turn.TotalTokens:N0} tok this turn · {reply.Counter.Session.TotalTokens:N0} in session");
-        var footer = string.Join("\n", lines);
+        return string.Join("\n", lines);
+    }
+
+    private async Task FinishTurnAsync(ChatReply reply, string ran = "")
+    {
+        var footer = ReplyFooter(reply, ran);
         if (reply.Task is not null) _awaited.Add(reply.Task.Id);
         SessionTokens = reply.Counter.Session.TotalTokens;
         LastTurnTokens = reply.Counter.Turn.TotalTokens;
@@ -495,6 +637,7 @@ public sealed class CrewSession
         var detail = await _api.BotAsync(_token(), sent.Task.Bot);
         if (OpenThreadId != sent.Task.Thread) ThreadHistory = Array.Empty<HistoryMessage>();
         OpenBot = detail;
+        _botTasks[detail.Bot.Id] = detail.Tasks;
         OpenThreadId = sent.Task.Thread;
         Raise();
         try { await RefreshTeamAsync(); } catch (ApiException) { }
@@ -518,6 +661,14 @@ public sealed class CrewSession
         return bot;
     }
 
+    /// <summary>Delete a bot for good. The caller confirms with the owner first — see MainWindow.Menus.cs.</summary>
+    public async Task DeleteBotAsync(string id)
+    {
+        await _api.DeleteBotAsync(_token(), id);
+        if (OpenBot?.Bot.Id == id) CloseBot();
+        await RefreshTeamAsync();
+    }
+
     // ---- approvals ----
 
     /// <summary>The owner's click. One yes is for one exact action, once; the server's record is read back after.</summary>
@@ -532,5 +683,210 @@ public sealed class CrewSession
             try { await RefreshTeamAsync(forceApprovals: true); } catch (ApiException) { }
             try { await RefreshOpenBotAsync(); } catch (ApiException) { }
         }
+    }
+
+    // ---- live work & stop controls (Workstream 6) ----
+
+    /// <summary>Tasks last polled for one bot via GET /api/v1/bots/&lt;id&gt;.</summary>
+    public IReadOnlyList<CrewTask> TasksFor(string botId)
+    {
+        if (OpenBot is { } open && string.Equals(open.Bot.Id, botId, StringComparison.OrdinalIgnoreCase))
+            return open.Tasks;
+        return _botTasks.TryGetValue(botId, out var tasks) ? tasks : Array.Empty<CrewTask>();
+    }
+
+    /// <summary>Always-visible live snapshots for every bot on the team, ordered active/stuck first.</summary>
+    public List<LiveBotSnapshot> LiveSnapshots(DateTimeOffset? now = null)
+    {
+        var clock = now ?? DateTimeOffset.Now;
+        var snaps = Bots.Select(b => LiveWork.ForBot(b, TasksFor(b.Id), clock, chiefBusy: b.IsChief && Sending)).ToList();
+        return LiveWork.OrderForView(snaps);
+    }
+
+    /// <summary>Snapshot for a single bot (used by pop-out live output windows and sidebar rows).</summary>
+    public LiveBotSnapshot? LiveSnapshotFor(string botId, DateTimeOffset? now = null)
+    {
+        var bot = Bot(botId);
+        if (bot is null) return null;
+        return LiveWork.ForBot(bot, TasksFor(bot.Id), now ?? DateTimeOffset.Now, chiefBusy: bot.IsChief && Sending);
+    }
+
+    /// <summary>Poll GET /api/v1/bots/&lt;id&gt; for one bot so its task status, started_at, updated_at, and progress stay fresh.</summary>
+    public async Task<BotDetail?> RefreshBotTasksAsync(string botId)
+    {
+        var detail = await _api.BotAsync(_token(), botId);
+        _botTasks[detail.Bot.Id] = detail.Tasks;
+        if (OpenBot is { } open && string.Equals(open.Bot.Id, detail.Bot.Id, StringComparison.OrdinalIgnoreCase))
+            OpenBot = detail;
+        Raise();
+        return detail;
+    }
+
+    /// <summary>
+    /// Poll GET /api/v1/bots/&lt;id&gt; for active bots (plus any popped-out bot ids, or all non-chief bots when Live work is open).
+    /// Uses the existing bot detail endpoint — never invents a new endpoint.
+    /// </summary>
+    public async Task RefreshLiveWorkAsync(IEnumerable<string>? extraBotIds = null, bool allBots = false)
+    {
+        var extras = extraBotIds is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(extraBotIds, StringComparer.OrdinalIgnoreCase);
+        var targets = Bots.Where(b => !b.IsChief && (allBots || b.Status != "idle" || extras.Contains(b.Id))).ToList();
+        var updated = false;
+        foreach (var bot in targets)
+        {
+            try
+            {
+                var detail = await _api.BotAsync(_token(), bot.Id);
+                _botTasks[detail.Bot.Id] = detail.Tasks;
+                if (OpenBot is { } open && string.Equals(open.Bot.Id, detail.Bot.Id, StringComparison.OrdinalIgnoreCase))
+                    OpenBot = detail;
+                updated = true;
+            }
+            catch (ApiException) { /* best effort per bot so one error never blinds the rest */ }
+        }
+        if (updated) Raise();
+    }
+
+    /// <summary>
+    /// Stop one bot's open work: denies any waiting approval for it (live today) and tries POST /api/v1/tasks/{id}/cancel
+    /// (reports honestly if the service does not expose HTTP task-cancel yet).
+    /// </summary>
+    public async Task<StopOutcome> StopBotAsync(string botId)
+    {
+        var denied = 0;
+        var cancelled = 0;
+        var unstoppable = 0;
+        var missing = false;
+        var bot = Bot(botId);
+        var name = bot?.Name ?? botId;
+
+        if (!string.Equals(botId, "chief", StringComparison.OrdinalIgnoreCase))
+        {
+            try { await RefreshBotTasksAsync(botId); } catch (ApiException) { }
+        }
+
+        var pendingForBot = Review.Where(a => a.IsPending && string.Equals(a.BotId, botId, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var approval in pendingForBot)
+        {
+            try
+            {
+                await _api.DecideAsync(_token(), approval.Id, approve: false, note: $"Stopped {name} from Live work.");
+                denied++;
+            }
+            catch (ApiException) { }
+        }
+
+        var openTasks = TasksFor(botId).Where(t => t.IsOpen).ToList();
+        foreach (var task in openTasks)
+        {
+            if (task.Status == "waiting-review" && denied > 0) continue;
+            try
+            {
+                await _api.CancelTaskAsync(_token(), task.Id);
+                cancelled++;
+            }
+            catch (ApiException e) when (e.IsMissingEndpoint())
+            {
+                missing = true;
+                unstoppable++;
+            }
+            catch (ApiException)
+            {
+                unstoppable++;
+            }
+        }
+
+        try { await RefreshTeamAsync(forceApprovals: true); } catch (ApiException) { }
+        if (!string.Equals(botId, "chief", StringComparison.OrdinalIgnoreCase))
+        {
+            try { await RefreshBotTasksAsync(botId); } catch (ApiException) { }
+        }
+
+        var parts = new List<string>();
+        if (cancelled > 0) parts.Add($"cancelled {cancelled} task(s)");
+        if (denied > 0) parts.Add($"denied {denied} waiting approval(s)");
+        if (unstoppable > 0)
+            parts.Add(missing
+                ? $"{unstoppable} running task(s) cannot be cancelled over HTTP on this service yet (they finish their current step)"
+                : $"{unstoppable} running task(s) could not be cancelled mid-step");
+        if (parts.Count == 0) parts.Add($"no active tasks found for {name}");
+        return new StopOutcome(0, denied, cancelled, unstoppable, missing, $"{name}: " + string.Join("; ", parts) + ".");
+    }
+
+    /// <summary>
+    /// STOP ALL: runs the live /stop command to halt background jobs, denies pending waiting approvals,
+    /// and attempts task cancellation for open crew tasks — reporting honestly what stopped vs what is finishing.
+    /// </summary>
+    public async Task<StopOutcome> StopAllAsync()
+    {
+        var stoppedBg = 0;
+        var denied = 0;
+        var cancelled = 0;
+        var unstoppable = 0;
+        var missing = false;
+        string? stopReplyText = null;
+
+        try
+        {
+            var reply = await _api.StopBackgroundAsync(_token(), ChiefSession);
+            stopReplyText = reply.Text;
+            if (!string.IsNullOrWhiteSpace(reply.Text))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(reply.Text, @"Stopped\s+(\d+)\s+background", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (m.Success && int.TryParse(m.Groups[1].Value, out var n)) stoppedBg = n;
+            }
+        }
+        catch (ApiException) { }
+
+        await RefreshLiveWorkAsync(allBots: true);
+
+        foreach (var approval in Review.Where(a => a.IsPending).ToList())
+        {
+            try
+            {
+                await _api.DecideAsync(_token(), approval.Id, approve: false, note: "Stopped by STOP ALL.");
+                denied++;
+            }
+            catch (ApiException) { }
+        }
+
+        foreach (var bot in Bots.Where(b => !b.IsChief))
+        {
+            foreach (var task in TasksFor(bot.Id).Where(t => t.IsOpen))
+            {
+                if (task.Status == "waiting-review" && denied > 0) continue;
+                try
+                {
+                    await _api.CancelTaskAsync(_token(), task.Id);
+                    cancelled++;
+                }
+                catch (ApiException e) when (e.IsMissingEndpoint())
+                {
+                    missing = true;
+                    unstoppable++;
+                }
+                catch (ApiException)
+                {
+                    unstoppable++;
+                }
+            }
+        }
+
+        try { await RefreshTeamAsync(forceApprovals: true); } catch (ApiException) { }
+        await RefreshLiveWorkAsync(allBots: true);
+
+        var parts = new List<string>();
+        if (stoppedBg > 0) parts.Add($"stopped {stoppedBg} background job(s)");
+        if (cancelled > 0) parts.Add($"cancelled {cancelled} crew task(s)");
+        if (denied > 0) parts.Add($"denied {denied} waiting approval(s)");
+        if (unstoppable > 0)
+            parts.Add(missing
+                ? $"{unstoppable} running crew task(s) finish their current step (this service has no HTTP mid-step cancel yet)"
+                : $"{unstoppable} running crew task(s) could not be cancelled mid-step");
+        var summary = parts.Count > 0
+            ? "STOP ALL: " + string.Join("; ", parts) + "."
+            : !string.IsNullOrWhiteSpace(stopReplyText) ? $"STOP ALL: {stopReplyText}" : "STOP ALL: no active work was running.";
+        return new StopOutcome(stoppedBg, denied, cancelled, unstoppable, missing, summary);
     }
 }

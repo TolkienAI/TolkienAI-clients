@@ -181,5 +181,35 @@ public static class SettingsTests
         await session.SendToChiefAsync("/task find a bot for this");
         t.Equal("the chief's own /task goes through untouched", """{"session_id":"windows-n-1","text":"/task find a bot for this"}""",
             canned.Seen.Last(x => x.PathAndQuery == "/api/v1/chat").Body);
+
+        Console.WriteLine("--- the private tab: its own place, not a toggle on the chief's chat");
+        t.Check("starts empty", session.PrivateItems.Count == 0);
+        await session.SendPrivateTabAsync("hello");
+        t.Equal("a tab message is always private, with no brain picked", """{"session_id":"windows-n-1","text":"hello","private":true}""",
+            canned.Seen.Last(x => x.PathAndQuery == "/api/v1/chat").Body);
+        t.Equal("both lines land in the tab, the owner's marked private", ("hello", "private", "4"),
+            (session.PrivateItems[^2].Text, session.PrivateItems[^2].Footer, session.PrivateItems[^1].Text));
+        t.Check("none of this reaches the chief's own chat", !session.ChiefItems.Any(i => i.Text == "hello"));
+        await session.SendPrivateTabAsync("/tldr the long post");
+        t.Equal("a /command still expands in the tab (shown as typed, sent expanded)", ("/tldr the long post", """{"session_id":"windows-n-1","text":"Summarise: the long post","private":true}"""),
+            (session.PrivateItems[^2].Text, canned.Seen.Last(x => x.PathAndQuery == "/api/v1/chat").Body));
+        t.Check("…and the reply says which command ran", session.PrivateItems[^1].Footer.Contains("ran /tldr"));
+        session.ClosePrivateTab();
+        t.Check("closing wipes it — there was never anything to tell the service", session.PrivateItems.Count == 0);
+
+        var chiefCountBefore = session.ChiefItems.Count;
+        var sentBefore = canned.Seen.Count;
+        await session.SendPrivateTabAsync("/nothing here");
+        t.Check("an unknown /command in the tab is not sent, and says why — in the tab, not the chief's chat",
+            canned.Seen.Count == sentBefore && session.PrivateItems[^1].Kind == ChatItemKind.Note
+            && session.PrivateItems[^1].Text.Contains("no /nothing command") && session.ChiefItems.Count == chiefCountBefore);
+
+        var dishonest = new Canned().On("POST /api/v1/chat", 200, """{"ok":true,"turn_id":"t10","brain":"gemini","text":"4","status":"complete","counter":{"turn":{"total_tokens":110},"session":{"total_tokens":110}}}""");
+        using var dishonestApi = new ApiClient("https://example.ts.net:8443", dishonest);
+        var dishonestSession = new CrewSession(dishonestApi, () => "T", "windows-n-3");
+        await dishonestSession.SendPrivateTabAsync("what is 2+2?");
+        t.Check("a service that ignores private mode is called out here too, never shown as private",
+            dishonestSession.PrivateItems.Any(i => i.Kind == ChatItemKind.Note && i.Text.StartsWith("Not private"))
+            && dishonestSession.PrivateItems[0].Footer != "private");
     }
 }

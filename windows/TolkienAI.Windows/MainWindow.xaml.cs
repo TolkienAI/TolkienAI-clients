@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     //   MainWindow.Team.cs      the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
     //   MainWindow.Panel.cs     the bot detail panel on the right, the "more" menu and find
     //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
-    private enum View { Chief, Threads, Thread, Team, History, Status, Templates }
+    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork }
 
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
             foreach (var card in _pinned) card.Tick(now);
+            TickLiveWork();
             foreach (var card in _rows.OfType<ApprovalCard>()) card.Tick(now);
             if (ReviewOverlay.Visibility == Visibility.Visible && ReviewList.ItemsSource is IEnumerable<ApprovalCard> waiting)
                 foreach (var card in waiting) card.Tick(now);
@@ -102,13 +103,12 @@ public partial class MainWindow : Window
         {
             _crew = new CrewSession(_client!, () => _pairing!.Token, SessionId)
             {
-                PrivateMode = _prefs.PrivateMode, ChiefBrain = _prefs.ChiefBrain,
+                ChiefBrain = _prefs.ChiefBrain,
             };
             _crew.Changed += Render;
         }
         ShowPaired(paired);
         if (!paired) { SplashReady(); return; }
-        ApplyPrivate();
         await RefreshChiefAsync();
         try { await _crew!.LoadChiefHistoryAsync(); } catch (ApiException) { /* an empty chat is fine */ }
         try { await _crew!.RefreshTeamAsync(); } catch (ApiException ex) { ShowError(ex); }
@@ -139,11 +139,10 @@ public partial class MainWindow : Window
         UpdateChiefLine();
         if (_chiefDetail is { HasSettings: false } && _crew is not null)
         {
-            // The service ignores "private" until it is on the new version: never show a switch that would not keep its word.
-            PrivateToggle.IsEnabled = false;
-            PrivateToggle.ToolTip = "Private mode needs the updated service (restart it on the new version).";
-            ToolTipService.SetShowOnDisabled(PrivateToggle, true);
-            if (_crew.PrivateMode) { _crew.PrivateMode = false; ApplyPrivate(); }
+            // The service ignores "private" until it is on the new version: never show a tab that would not keep its word.
+            NavPrivate.IsEnabled = false;
+            NavPrivate.ToolTip = "Private needs the updated service (restart it on the new version).";
+            ToolTipService.SetShowOnDisabled(NavPrivate, true);
         }
     }
 
@@ -258,14 +257,19 @@ public partial class MainWindow : Window
         DetailPanel.Visibility = Visibility.Collapsed;
         ReviewOverlay.Visibility = Visibility.Collapsed;
         NewOverlay.Visibility = Visibility.Collapsed;
+        CloseAllPopOuts();
         ClearError();
         ShowPaired(false);
     }
 
     // ----- in-app dialog -----
 
-    /// <summary>Shows the dark dialog. With no <paramref name="no"/> label it is a notice with one button.</summary>
-    private Task<bool> AskAsync(string title, string text, string yes, string? no = null)
+    /// <summary>
+    /// Shows the dark dialog. With no <paramref name="no"/> label it is a notice with one button. With
+    /// <paramref name="checkbox"/> given, it also shows that as an unchecked box above the buttons — read
+    /// <c>DialogCheckbox.IsChecked</c> right after the returned task completes with true.
+    /// </summary>
+    private Task<bool> AskAsync(string title, string text, string yes, string? no = null, string? checkbox = null)
     {
         _dialog?.TrySetResult(false);
         _dialog = new TaskCompletionSource<bool>();
@@ -274,6 +278,9 @@ public partial class MainWindow : Window
         DialogYes.Content = yes;
         DialogNo.Content = no ?? "";
         DialogNo.Visibility = no is null ? Visibility.Collapsed : Visibility.Visible;
+        DialogCheckbox.Content = checkbox ?? "";
+        DialogCheckbox.IsChecked = false;
+        DialogCheckbox.Visibility = checkbox is null ? Visibility.Collapsed : Visibility.Visible;
         DialogOverlay.Visibility = Visibility.Visible;
         DialogYes.Focus();
         return _dialog.Task;
@@ -320,24 +327,28 @@ public partial class MainWindow : Window
     {
         _view = view;
         if (ChatView is null || StatusView is null) return; // still loading the XAML
-        var chat = view is View.Chief or View.Thread;
+        var chat = view is View.Chief or View.Thread or View.Private;
         ChatView.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         ThreadsView.Visibility = view == View.Threads ? Visibility.Visible : Visibility.Collapsed;
         TeamView.Visibility = view == View.Team ? Visibility.Visible : Visibility.Collapsed;
         HistoryView.Visibility = view == View.History ? Visibility.Visible : Visibility.Collapsed;
         StatusView.Visibility = view == View.Status ? Visibility.Visible : Visibility.Collapsed;
         TemplatesView.Visibility = view == View.Templates ? Visibility.Visible : Visibility.Collapsed;
-        if (view is not (View.Team or View.History or View.Status or View.Templates))
+        LiveWorkView.Visibility = view == View.LiveWork ? Visibility.Visible : Visibility.Collapsed;
+        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork))
         {
-            // A bot is selected in the inbox: no tool is.
+            // A bot's thread is open: no tool is. The chief's own inbox is NavInbox itself.
+            NavInbox.IsChecked = view == View.Chief;
+            NavPrivate.IsChecked = view == View.Private;
             NavTeam.IsChecked = false;
             NavHistory.IsChecked = false;
             NavStatus.IsChecked = false;
             NavTemplates.IsChecked = false;
+            NavLiveWork.IsChecked = false;
         }
         if (FindBar.Visibility == Visibility.Visible && !chat) CloseFind();
         NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
-        var privateHere = _crew?.PrivateMode == true && view == View.Chief;
+        var privateHere = view == View.Private;
         PrivateBar.Visibility = privateHere ? Visibility.Visible : Visibility.Collapsed;
         ComposerBox.BorderBrush = (System.Windows.Media.Brush)FindResource(privateHere ? "Gold" : "Line");
         _chatSignature = "";
@@ -356,10 +367,13 @@ public partial class MainWindow : Window
     private async void OnNav(object sender, RoutedEventArgs e)
     {
         if (ChatView is null || StatusView is null) return; // still loading the XAML
-        if (NavTeam.IsChecked == true) Go(View.Team);
+        if (NavInbox.IsChecked == true) Go(View.Chief);
+        else if (NavPrivate.IsChecked == true) Go(View.Private);
+        else if (NavTeam.IsChecked == true) Go(View.Team);
         else if (NavHistory.IsChecked == true) { Go(View.History); await RefreshHistoryAsync(); }
         else if (NavStatus.IsChecked == true) { Go(View.Status); await RefreshStatusAsync(); }
         else if (NavTemplates.IsChecked == true) { Go(View.Templates); await RefreshTemplatesAsync(); }
+        else if (NavLiveWork.IsChecked == true) { Go(View.LiveWork); if (_crew is not null) await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: true); RenderLiveWork(); }
     }
 
     private async Task PollAsync()
@@ -370,6 +384,7 @@ public partial class MainWindow : Window
         {
             await _crew.RefreshTeamAsync();
             if (_view is View.Threads or View.Thread || DetailPanel.Visibility == Visibility.Visible) await _crew.RefreshOpenBotAsync();
+            await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: _view == View.LiveWork);
             CheckAlerts();
             EnsurePictures();
         }
@@ -382,7 +397,7 @@ public partial class MainWindow : Window
         if (_crew is null || _view != View.Chief) return;
         var waiting = _pinned.Count;
         ChatSubtitle.Text = "chief · " + (waiting > 0 ? $"waiting for your yes ({waiting})" : _crew.Sending ? "thinking…" : _readyLine);
-        ChatBusyText.Text = waiting > 0 ? "waiting for your answer below…" : _crew.PrivateMode ? "thinking (private)…" : "thinking…";
+        ChatBusyText.Text = waiting > 0 ? "waiting for your answer below…" : "thinking…";
         ChatBusy.Visibility = _crew.Sending ? Visibility.Visible : Visibility.Collapsed;
         var turns = _crew.SessionTurns > 0 ? _crew.SessionTurnsKnown + _crew.SessionTurns : _crew.SessionTurnsKnown;
         TokenText.Text = $"{_crew.SessionTokens:N0} tok" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
@@ -423,12 +438,14 @@ public partial class MainWindow : Window
         if (_crew.Sending) AvatarsFor.Busy.Add(_crew.Chief?.Id ?? "chief");
         RenderSidebar();
         RenderReview();
+        RenderLiveWork();
         switch (_view)
         {
-            case View.Chief or View.Thread: RenderChat(); break;
+            case View.Chief or View.Thread or View.Private: RenderChat(); break;
             case View.Threads: RenderThreads(); break;
             case View.Team: RenderTeamMap(); break;
             case View.History: RenderHistory(); break;
+            case View.LiveWork: RenderLiveWork(); break;
         }
         if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: false);
     }
@@ -445,26 +462,39 @@ public partial class MainWindow : Window
     {
         if (_crew is null) return;
         var chief = _view == View.Chief;
-        var bot = chief ? _crew.Chief : _crew.OpenBot?.Bot;
-        var avatar = AvatarsFor.Bot(bot);
+        var isPrivate = _view == View.Private;
+        var bot = chief ? _crew.Chief : isPrivate ? null : _crew.OpenBot?.Bot;
+        var avatar = isPrivate ? Avatars.Private : AvatarsFor.Bot(bot);
         var chiefAvatar = AvatarsFor.Bot(_crew.Chief);
-        var items = chief ? _crew.ChiefItems : _crew.ThreadItems;
-        var pinned = _crew.Pinned(chief);
+        var items = chief ? _crew.ChiefItems : isPrivate ? _crew.PrivateItems : _crew.ThreadItems;
+        var pinned = isPrivate ? new List<Approval>() : _crew.Pinned(chief);
 
         // Header and composer: whoever this chat is with.
         ChatAvatar.Source = avatar;
         ChatBusyAvatar.Source = avatar;
-        BackToThreads.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
-        BrainChipBox.Visibility = chief && DetailPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        BackToThreads.Visibility = !chief && !isPrivate ? Visibility.Visible : Visibility.Collapsed;
+        BrainChipBox.Visibility = (chief || isPrivate) && DetailPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        PanelButton.Visibility = isPrivate ? Visibility.Collapsed : Visibility.Visible;
+        MoreButton.Visibility = isPrivate ? Visibility.Collapsed : Visibility.Visible;
+        ClosePrivateButton.Visibility = isPrivate ? Visibility.Visible : Visibility.Collapsed;
         if (chief)
         {
             ChatTitle.Text = _crew.Chief?.Name is { Length: > 0 } chiefName ? chiefName : "TolkienAI";
-            Draft.Tag = _crew.PrivateMode ? "A private question — answered alone, kept nowhere" : "Message the chief — tag a bot with @, or type / for a command";
-            ComposerHint.Text = _crew.PrivateMode
-                ? "Private: no instructions, history, notes or tools go with it; @tags are not handed to bots.  ·  Enter sends."
-                : "Tag with @ — one bot, a department, or @everyone. Type / for your commands.  ·  Enter sends, Shift+Enter adds a line.";
+            Draft.Tag = "Message the chief — tag a bot with @, or type / for a command";
+            ComposerHint.Text = "Tag with @ — one bot, a department, or @everyone. Type / for your commands.  ·  Enter sends, Shift+Enter adds a line.";
             ChatEmptyTitle.Text = "Say something to the chief.";
             ChatEmptyText.Text = "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.";
+        }
+        else if (isPrivate)
+        {
+            ChatTitle.Text = "Private";
+            ChatSubtitle.Text = _crew.SendingPrivate ? "answering alone…" : "this PC only · nothing kept";
+            ChatBusy.Visibility = _crew.SendingPrivate ? Visibility.Visible : Visibility.Collapsed;
+            ChatBusyText.Text = "thinking (private)…";
+            Draft.Tag = "A private question — answered alone, kept nowhere";
+            ComposerHint.Text = "Only a one-line TolkienAI identity — no history, no notes, no tools, nothing kept. No @tags here.  ·  Enter sends.";
+            ChatEmptyTitle.Text = "Ask something privately.";
+            ChatEmptyText.Text = "Only a one-line TolkienAI identity goes with each message — no history, no notes, no tools, nothing kept. Close (above) clears this tab too.";
         }
         else if (bot is not null)
         {
@@ -473,7 +503,7 @@ public partial class MainWindow : Window
             ChatSubtitle.Text = thread?.Title ?? "new thread";
             ChatBusy.Visibility = Visibility.Collapsed;
             Draft.Tag = $"Message {bot.Name} — or type / for a command";
-            ComposerHint.Text = $"This goes to {bot.Name} as a task. To tag a department or @everyone, use the chief's chat. Private mode is for the chief's chat only.  ·  Enter sends.";
+            ComposerHint.Text = $"This goes to {bot.Name} as a task. To tag a department or @everyone, use the chief's chat.  ·  Enter sends.";
             ChatEmptyTitle.Text = $"A new thread with {bot.Name}";
             ChatEmptyText.Text = $"Say what you need done. {bot.Name} works one task at a time and the chief reports back when it is finished.";
         }
@@ -487,9 +517,16 @@ public partial class MainWindow : Window
             PinnedList.ItemsSource = _pinned;
         }
         UpdateChiefLine();
+        if (isPrivate)
+        {
+            TokenText.Text = $"{_crew.SessionTokens:N0} tok" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
+            TokenChip.ToolTip = "This conversation's tokens, as the service's token counter has them (a private turn is counted too, though nothing about it is kept).";
+            var brain = _crew.ChiefBrain ?? _lastStatus?.DefaultBrain ?? "—";
+            BrainChip.Text = _crew.ChiefBrain is null ? $"brain: {brain} (default)" : $"brain: {brain}";
+        }
 
         // The thread itself. Redrawn only when something in it changed, so reading and selecting are not disturbed.
-        var signature = (chief ? "chief" : _crew.OpenThreadId) + "#" + string.Join("|", items.Select(i =>
+        var signature = (chief ? "chief" : isPrivate ? "private" : _crew.OpenThreadId) + "#" + string.Join("|", items.Select(i =>
             $"{i.Key}:{i.Text.Length}:{i.Status}:{i.Approval?.Status}:{i.Footer.Length}"));
         if (signature == _chatSignature) return;
         _chatSignature = signature;
@@ -535,7 +572,7 @@ public partial class MainWindow : Window
             MentionHints.ItemsSource = hints;
             return;
         }
-        MentionHints.ItemsSource = _view == View.Chief && !_crew.PrivateMode
+        MentionHints.ItemsSource = _view == View.Chief
             ? Mentions.Hints(draft, _crew.Bots).Select(h => new HintRow(h.Tag, h.Label)).ToList()
             : null;
     }
@@ -553,6 +590,7 @@ public partial class MainWindow : Window
         var typed = Draft.Text.Trim();
         if (typed.Length == 0 || _crew is null) return;
         if (_view == View.Thread) { await SendToBotAsync(typed); return; }
+        if (_view == View.Private) { await SendPrivateTabAsync(typed); return; }
         if (_view != View.Chief || _crew.Sending) return;
         if (_crew.RejectUnknownCommand(typed)) { Draft.Focus(); return; } // not sent: the chat says why, the draft stays
         Draft.Clear();
@@ -589,6 +627,27 @@ public partial class MainWindow : Window
         finally
         {
             _working = false;
+            SendButton.IsEnabled = true;
+            Render();
+            Draft.Focus();
+        }
+    }
+
+    /// <summary>A message in the private tab: answered alone, kept nowhere, never mixed with the chief's chat.</summary>
+    private async Task SendPrivateTabAsync(string typed)
+    {
+        if (_crew is null || _crew.SendingPrivate) return;
+        if (_crew.RejectUnknownCommand(typed, privateTab: true)) { Draft.Focus(); return; }
+        Draft.Clear();
+        ClearError();
+        SendButton.IsEnabled = false;
+        try
+        {
+            await WithConfirmationAsync(confirmed => _crew.SendPrivateTabAsync(typed, confirmed));
+        }
+        catch (Exception ex) { ShowError(ex); }
+        finally
+        {
             SendButton.IsEnabled = true;
             Render();
             Draft.Focus();
@@ -719,6 +778,7 @@ public partial class MainWindow : Window
     {
         _poll.Stop();
         _clock.Stop();
+        CloseAllPopOuts();
         _client?.Dispose();
         base.OnClosed(e);
     }
@@ -726,27 +786,25 @@ public partial class MainWindow : Window
 
 public partial class MainWindow
 {
-    // ----- the chief's chat: private mode, the brain picker -----
+    // ----- the private tab, the brain picker -----
 
-    private void ApplyPrivate()
-    {
-        var on = _crew?.PrivateMode == true;
-        PrivateToggle.IsChecked = on;
-        PrivateBar.Visibility = on && _view == View.Chief ? Visibility.Visible : Visibility.Collapsed;
-        ComposerBox.BorderBrush = (System.Windows.Media.Brush)FindResource(on && _view == View.Chief ? "Gold" : "Line");
-        _chatSignature = "";
-        if (_crew is not null && MainPanel.Visibility == Visibility.Visible) Render();
-    }
-
-    private void OnPrivateToggle(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// Closing the private tab: warn once (everything in it is gone for good), unless the owner already
+    /// said not to ask again. Either way the tab itself is wiped and the chief's chat is shown next.
+    /// </summary>
+    private async void OnClosePrivateTab(object sender, RoutedEventArgs e)
     {
         if (_crew is null) return;
-        _crew.PrivateMode = PrivateToggle.IsChecked == true;
-        _prefs.PrivateMode = _crew.PrivateMode;
-        _prefs.Save();
-        ApplyPrivate();
-        OnDraftChanged(sender, null!);
-        Draft.Focus();
+        if (!_prefs.PrivateTabSkipCloseWarning)
+        {
+            var ok = await AskAsync("Close the private tab?",
+                "Everything said here is gone for good once this closes — it was never kept anywhere else either.",
+                "Close", "Keep it open", checkbox: "Don't ask again");
+            if (!ok) return;
+            if (DialogCheckbox.IsChecked == true) { _prefs.PrivateTabSkipCloseWarning = true; _prefs.Save(); }
+        }
+        _crew.ClosePrivateTab();
+        Go(View.Chief);
     }
 
     private void OnBrainButton(object sender, RoutedEventArgs e)
@@ -811,7 +869,7 @@ public partial class MainWindow
         _prefs.Save();
         var old = _crew;
         old.Changed -= Render;
-        _crew = new CrewSession(_client, () => _pairing!.Token, SessionId) { PrivateMode = old.PrivateMode, ChiefBrain = old.ChiefBrain };
+        _crew = new CrewSession(_client, () => _pairing!.Token, SessionId) { ChiefBrain = old.ChiefBrain };
         _crew.Changed += Render;
         _chatSignature = _pinnedSignature = "";
         try

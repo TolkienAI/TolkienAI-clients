@@ -107,6 +107,60 @@ public partial class MainWindow
 
     private void OnTemplateSearch(object sender, TextChangedEventArgs e) => RenderTemplates();
 
+    // ----- From the "+ New" dialog's own picker: a starting point, not a load -----
+    // This never calls LoadTemplateAsync — that's the Explore tab's own job and skips local review.
+    // Here a template only pre-fills NewBotForm's fields; OnCreateBot (MainWindow.Team.cs) still
+    // makes the bot, the ordinary way, only once the owner reviews and confirms.
+
+    private async void OnNewTemplateChoice(object sender, RoutedEventArgs e)
+    {
+        ShowNew("New bot — from a template", NewFromTemplateForm);
+        NewFromTemplateList.ItemsSource = null;
+        NewFromTemplateEmpty.Text = "Loading…";
+        NewFromTemplateEmpty.Visibility = Visibility.Visible;
+        await RefreshTemplatesAsync();
+        RenderNewFromTemplateList();
+    }
+
+    private void RenderNewFromTemplateList()
+    {
+        if (NewFromTemplateList is null) return;
+        if (_templatesProblem is { } problem)
+        {
+            NewFromTemplateList.ItemsSource = null;
+            NewFromTemplateEmpty.Text = problem;
+            NewFromTemplateEmpty.Visibility = Visibility.Visible;
+            return;
+        }
+        var bots = (_templates ?? new List<TemplateCard>()).Where(c => c.IsBot).ToList();
+        NewFromTemplateList.ItemsSource = bots.Select(c => new TemplateRow(c)).ToList();
+        NewFromTemplateEmpty.Text = "No ready-made bots on the service yet.";
+        NewFromTemplateEmpty.Visibility = bots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Pre-fills the ordinary new-bot form — name, role, personality, avatar — then hands back to it for review.
+    /// Connectors are named in a note, not auto-granted: a template's connector list and a bot's actual tool grants
+    /// are different vocabularies, and guessing the mapping could silently request the wrong permissions.</summary>
+    private async void OnPickTemplate(object sender, RoutedEventArgs e)
+    {
+        if (_client is null || _crew is null || ((FrameworkElement)sender).Tag is not TemplateRow row) return;
+        var c = row.Card;
+        try { c = c.With(await _client.TemplateAsync(Token, c.Id)); }
+        catch (ApiException) { /* the list card alone still pre-fills fairly */ }
+
+        OpenNewBot("");
+        NewBotName.Text = c.Name;
+        NewBotRole.Text = c.Blurb;
+        NewBotSoul.Text = string.Join(Environment.NewLine + Environment.NewLine, new[] { c.Description }.Concat(c.Notes).Where(s => s.Length > 0));
+        NewBotGlyph.Text = c.Avatar?.Glyph ?? "";
+        NewFromTemplateNote.Text = $"Starting from the “{c.Name}” template — change anything before you create it."
+            + (c.Connectors.Count > 0 ? $" It's built to work with {string.Join(", ", c.Connectors)} — switch on matching tools in its panel afterward." : "");
+        NewFromTemplateNote.Visibility = Visibility.Visible;
+        RenderNewBot();
+        ShowNew("New bot — from " + c.Name, NewBotForm);
+        NewBotName.Focus();
+    }
+
     // ----- Add / Load: read it in full, show what it will make, and only then make it -----
 
     private async void OnTemplateAction(object sender, RoutedEventArgs e)

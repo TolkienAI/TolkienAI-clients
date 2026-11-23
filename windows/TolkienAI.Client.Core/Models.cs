@@ -310,6 +310,12 @@ public sealed class TaskProgress
 {
     [JsonPropertyName("at")] public string? At { get; set; }
     [JsonPropertyName("note")] public string? Note { get; set; }
+    /// <summary>Rich progress fields (service job #47 contract): optional today, populated when tool events stream.</summary>
+    [JsonPropertyName("tool")] public string? Tool { get; set; }
+    [JsonPropertyName("command")] public string? Command { get; set; }
+    /// <summary>Optional explicit step status: running | done | failed.</summary>
+    [JsonPropertyName("status")] public string? Status { get; set; }
+    [JsonPropertyName("detail")] public string? Detail { get; set; }
 }
 
 public sealed class CrewTask
@@ -326,6 +332,7 @@ public sealed class CrewTask
     [JsonPropertyName("thread")] public string Thread { get; set; } = "";
     [JsonPropertyName("origin_session")] public string? OriginSession { get; set; }
     [JsonPropertyName("created_at")] public string? CreatedAt { get; set; }
+    [JsonPropertyName("started_at")] public string? StartedAt { get; set; }
     [JsonPropertyName("finished_at")] public string? FinishedAt { get; set; }
     [JsonPropertyName("updated_at")] public string? UpdatedAt { get; set; }
     [JsonPropertyName("approval_id")] public string? ApprovalId { get; set; }

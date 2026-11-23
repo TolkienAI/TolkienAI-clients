@@ -126,11 +126,30 @@ public sealed partial class ApiClient : IDisposable
         (await SendAsync<BotEnvelope>(HttpMethod.Patch, $"/api/v1/bots/{Uri.EscapeDataString(id)}", token, changes.ToBody(),
             DefaultTimeout, ct)).Bot;
 
+    /// <summary>Delete a bot for good. The caller confirms with the owner first — see MainWindow.Menus.cs.</summary>
+    public Task DeleteBotAsync(string token, string id, CancellationToken ct = default) =>
+        SendAsync<JsonElement>(HttpMethod.Delete, $"/api/v1/bots/{Uri.EscapeDataString(id)}", token, null, DefaultTimeout, ct);
+
     /// <summary>
     /// Give a bot a task. <paramref name="sessionId"/> is the conversation the chief's report is written
     /// into; <paramref name="thread"/> continues one of that bot's threads; <paramref name="delegateToChief"/>
     /// (the chief only) lets the chief pick the bot by role match. The reply comes at once, before any brain is called.
     /// </summary>
+    /// <summary>
+    /// Cancel a queued/active crew task (contract: POST /api/v1/tasks/{id}/cancel).
+    /// Against a service without HTTP task-cancel yet, throws ApiException with IsMissingEndpoint() == true.
+    /// </summary>
+    public Task CancelTaskAsync(string token, string taskId, CancellationToken ct = default) =>
+        SendAsync<JsonElement>(HttpMethod.Post, $"/api/v1/tasks/{Uri.EscapeDataString(taskId)}/cancel",
+            token, new { }, DefaultTimeout, ct);
+
+    /// <summary>
+    /// Stop all running background jobs on the service via the live /stop slash command.
+    /// Running crew tasks finish their current step; background jobs stop and their approvals are abandoned.
+    /// </summary>
+    public Task<ChatReply> StopBackgroundAsync(string token, string sessionId, CancellationToken ct = default) =>
+        ChatAsync(token, sessionId, "/stop", ct: ct);
+
     public Task<TaskAssigned> AssignTaskAsync(string token, string botId, string text, string? sessionId = null,
         string? thread = null, bool delegateToChief = false, bool confirmWarning = false, CancellationToken ct = default)
     {

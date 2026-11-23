@@ -1,0 +1,95 @@
+<Window x:Class="TolkienAI.Windows.LiveOutputWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:TolkienAI.Windows"
+        Title="Live output" Width="540" Height="480" MinWidth="400" MinHeight="320"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        FontFamily="Segoe UI" FontSize="13.5" WindowStartupLocation="CenterOwner"
+        AutomationProperties.Name="Live output window">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
+    </Window.Resources>
+    <DockPanel>
+        <!-- Header -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,14">
+            <DockPanel>
+                <Image x:Name="BotAvatar" Width="36" Height="36" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RefreshBtn" Style="{StaticResource Ghost}" Content="Refresh" Click="OnRefresh" Padding="10,6" Margin="0,0,6,0"
+                            AutomationProperties.Name="Pop-out refresh" />
+                    <Button x:Name="StopBtn" Style="{StaticResource Danger}" Content="Stop" Click="OnStop" Padding="12,6"
+                            AutomationProperties.Name="Pop-out stop" />
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="BotTitle" Text="Bot" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Border x:Name="StatePill" Background="{StaticResource SurfaceHi}" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="StateText" Text="idle" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextDim}" />
+                        </Border>
+                        <TextBlock x:Name="ElapsedLabel" Text="" Foreground="{StaticResource Gold}" FontSize="12.5" FontWeight="SemiBold"
+                                   Margin="10,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock x:Name="ActivityLine" Text="" Foreground="{StaticResource TextDim}" FontSize="12" Margin="0,3,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Footer: honest source disclosure -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="16,8">
+            <TextBlock x:Name="FooterNote" Foreground="{StaticResource TextFaint}" FontSize="11.5" TextWrapping="Wrap"
+                       Text="Live output fed by the service API (GET /api/v1/bots/&lt;id&gt;) — updates automatically. The bot runs on the service, not a local terminal." />
+        </Border>
+
+        <!-- Content -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,16">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="CURRENT TASK" />
+                <TextBlock x:Name="TaskTitleText" Text="No active task." FontSize="14.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,14" />
+
+                <!-- Collapsible step list -->
+                <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                    <Expander x:Name="StepsExpander" IsExpanded="True" Foreground="{StaticResource Text}">
+                        <Expander.Header>
+                            <TextBlock x:Name="StepsHeaderText" Text="0 steps" FontWeight="SemiBold" Foreground="{StaticResource Text}" />
+                        </Expander.Header>
+                        <StackPanel Margin="0,8,0,0">
+                            <ItemsControl x:Name="StepsList" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:LiveStepRow}">
+                                        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                CornerRadius="8" Padding="8,6" Margin="0,0,0,6">
+                                            <Expander Foreground="{StaticResource Text}">
+                                                <Expander.Header>
+                                                    <DockPanel>
+                                                        <TextBlock Text="{Binding Glyph}" Foreground="{Binding GlyphBrush}" FontWeight="Bold" Width="18" VerticalAlignment="Center" />
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding At}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                                   Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding HasAt, Converter={StaticResource Show}}" />
+                                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    </DockPanel>
+                                                </Expander.Header>
+                                                <TextBox Text="{Binding Detail, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                                         Foreground="{StaticResource TextDim}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap"
+                                                         Margin="22,6,4,2" Padding="0" />
+                                            </Expander>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="NoStepsText" Text="No progress steps reported yet." Foreground="{StaticResource TextFaint}" FontSize="12.5" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Expander>
+                </Border>
+
+                <!-- Result / Error when finished -->
+                <Border x:Name="ResultCard" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                        CornerRadius="10" Padding="14,10" Margin="0,12,0,0" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Label}" Text="LATEST OUTPUT" Margin="0,0,0,6" />
+                        <TextBox x:Name="ResultBox" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                 Foreground="{StaticResource Text}" TextWrapping="Wrap" Padding="0" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
