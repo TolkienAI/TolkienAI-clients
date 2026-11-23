@@ -1,27 +1,51 @@
 package ai.tolkien.client
 
 import ai.tolkien.client.api.ApiClient
-import ai.tolkien.client.api.ChatAttachment
-import ai.tolkien.client.api.VisionModelResolver
-import ai.tolkien.client.api.VisionState
+import ai.tolkien.client.api.ApiException
+import ai.tolkien.client.api.Approval
 import ai.tolkien.client.api.Avatar
+import ai.tolkien.client.api.BotFields
 import ai.tolkien.client.api.BotSettings
+import ai.tolkien.client.api.BotUpdate
+import ai.tolkien.client.api.ChatAttachment
 import ai.tolkien.client.api.HistoryEntry
 import ai.tolkien.client.api.MemoryFile
+import ai.tolkien.client.api.Routine
+import ai.tolkien.client.api.ServiceStatus
+import ai.tolkien.client.api.TemplateCard
+import ai.tolkien.client.api.TemplateFile
+import ai.tolkien.client.api.VisionModelResolver
+import ai.tolkien.client.api.VisionState
 import ai.tolkien.client.api.avatarBytes
 import ai.tolkien.client.api.botSettings
 import ai.tolkien.client.api.isUndoConflict
-import ai.tolkien.client.api.ApiException
-import ai.tolkien.client.api.Approval
-import ai.tolkien.client.api.BotFields
-import ai.tolkien.client.api.BotUpdate
-import ai.tolkien.client.api.Routine
-import ai.tolkien.client.api.ServiceStatus
 import ai.tolkien.client.auth.TokenStore
 import ai.tolkien.client.crew.ChatItem
 import ai.tolkien.client.crew.CrewController
 import ai.tolkien.client.crew.CrewState
 import ai.tolkien.client.crew.NeedsConfirmation
+import ai.tolkien.client.relay.AndroidCallDispatcher
+import ai.tolkien.client.relay.AndroidPhoneHelpers
+import ai.tolkien.client.relay.AndroidRelayLog
+import ai.tolkien.client.relay.AndroidSmsDispatcher
+import ai.tolkien.client.relay.CallsRelayPolicyState
+import ai.tolkien.client.relay.ConnectorInfo
+import ai.tolkien.client.relay.ConnectorsCatalog
+import ai.tolkien.client.relay.DistributionChannel
+import ai.tolkien.client.relay.KeystoreRelayCredentialStore
+import ai.tolkien.client.relay.PhoneRelayEngine
+import ai.tolkien.client.relay.PhoneRelayPolicy
+import ai.tolkien.client.relay.RelayApiClient
+import ai.tolkien.client.relay.RelayHttpException
+import ai.tolkien.client.relay.RelayLocalCallRecord
+import ai.tolkien.client.relay.RelayLocalStatus
+import ai.tolkien.client.relay.RelayPairingCode
+import ai.tolkien.client.relay.RelayPollOutcome
+import ai.tolkien.client.relay.SmsRelayPolicyState
+import ai.tolkien.client.relay.connectorsStatus
+import ai.tolkien.client.relay.isUnsupportedConnectors
+import ai.tolkien.client.relay.registerRelayPairingCode
+import ai.tolkien.client.relay.revokeRelayCredential
 import ai.tolkien.client.settings.AlertKind
 import ai.tolkien.client.settings.AlertWatcher
 import ai.tolkien.client.settings.DevicePrefs
@@ -30,24 +54,23 @@ import ai.tolkien.client.settings.Notifier
 import ai.tolkien.client.settings.SettingsController
 import ai.tolkien.client.settings.SettingsState
 import ai.tolkien.client.settings.SlashCommands
-import ai.tolkien.client.api.TemplateCard
-import ai.tolkien.client.api.TemplateFile
 import ai.tolkien.client.templates.TemplatesController
 import ai.tolkien.client.templates.TemplatesState
 import android.app.Application
-import android.os.Build
 import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /** One page of a bot's settings. */
 enum class Section(val title: String) {
@@ -69,13 +92,18 @@ sealed class NewSheet {
  */
 class PendingConfirm(val warning: String, val retry: () -> Unit, val cancelled: () -> Unit = {})
 
-/** One view-model for the whole app: pairing state, the team, and a bot's settings. */
+/** One view-model for the whole app: pairing state, the team, connectors, phone relay, and a bot's settings. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = TokenStore(app)
     val prefs = DevicePrefs(app)
+    private val relayStore = KeystoreRelayCredentialStore(app)
     private val notifier = Notifier(app)
     private val watcher = AlertWatcher()
     private var client: ApiClient? = store.baseUrl?.let { runCatching { newClient(it) }.getOrNull() }
+    private var relayApi: RelayApiClient? = null
+    private var relayEngine: PhoneRelayEngine? = null
+    private var connectorsJson: JsonObject? = null
+    private var connectorsEndpointAvailable: Boolean = true
 
     var paired by mutableStateOf(store.isPaired && client != null); private set
     var busy by mutableStateOf(false); private set
@@ -110,6 +138,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The brain this phone asks for in the chief's chat; "" = the service's default. */
     var chatBrain by mutableStateOf(prefs.chatBrain); private set
 
+    /** Phone relay & Connectors state (abilities start OFF by default). */
+    var relayPaired by mutableStateOf(relayStore.isPaired); private set
+    var smsRelayEnabled by mutableStateOf(prefs.smsRelayEnabled); private set
+    var callsRelayEnabled by mutableStateOf(prefs.callsRelayEnabled); private set
+    var callLogSyncEnabled by mutableStateOf(prefs.callLogSyncEnabled); private set
+    var smsRelayPolicy by mutableStateOf(evaluateSmsPolicy()); private set
+    var callsRelayPolicy by mutableStateOf(evaluateCallsPolicy()); private set
+    var relayPairingCode by mutableStateOf<RelayPairingCode?>(null); private set
+    var recentRelayCalls by mutableStateOf<List<RelayLocalCallRecord>>(emptyList()); private set
+    var connectors by mutableStateOf<List<ConnectorInfo>>(emptyList()); private set
+
     /** The brains as the service lists them for the chief (model.choices): configured ones, and the ones not set up, with why. */
     var chiefChoices by mutableStateOf<List<ai.tolkien.client.api.BrainChoice>>(emptyList()); private set
 
@@ -137,7 +176,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var templates by mutableStateOf(TemplatesState()); private set
     private var pollJob: kotlinx.coroutines.Job? = null
 
-    init { if (paired) startSession() }
+    init {
+        rebuildConnectors()
+        if (paired) startSession()
+    }
 
     // Each of these reads [crew] first, so a screen that draws them is redrawn when the team changes.
     val chiefItems: List<ChatItem> get() = crew.let { controller?.chiefItems ?: emptyList() }
@@ -152,6 +194,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearError() { error = null }
     fun clearStatusError() { statusError = null }
     fun clearFlash() { flash = null }
+    fun showFlash(message: String) { flash = message }
 
     fun pair(url: String, code: String) = run(setBusy = true, isPairing = true) {
         val c = try { newClient(url) } catch (e: IllegalArgumentException) {
@@ -168,14 +211,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val token = store.token()
         // Best effort: forget locally even if the server cannot be told.
         runCatching { if (token != null) client?.unpair(token) }
+        runCatching { if (token != null && relayStore.isPaired) client?.revokeRelayCredential(token) }
         forgetPairing()
     }
 
     private fun forgetPairing() {
         pollJob?.cancel()
         store.clear()
+        relayStore.clear()
         prefs.clear()
         client = null
+        relayApi = null
+        relayEngine?.resetSessionState()
+        relayEngine = null
         controller = null
         settingsCtl = null
         templatesCtl = null
@@ -184,6 +232,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         crew = CrewState(); nav = NavState(); reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
         privateMode = false; chatBrain = ""
+        relayPaired = false; smsRelayEnabled = false; callsRelayEnabled = false; callLogSyncEnabled = false
+        relayPairingCode = null; recentRelayCalls = emptyList(); connectorsJson = null; connectorsEndpointAvailable = true
+        rebuildConnectors()
         status = null; statusError = null; confirm = null; working = false; reachable = null
         paired = false
     }
@@ -193,11 +244,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         controller = CrewController(c, ::token, sessionId) { crew = it }
         settingsCtl = SettingsController(c, ::token) { settings = it }
         templatesCtl = TemplatesController(c, ::token) { templates = it }
+        val url = store.baseUrl
+        relayApi = url?.let { runCatching { RelayApiClient(it, allowLoopback = BuildConfig.ALLOW_LOOPBACK) }.getOrNull() }
+        relayEngine = relayApi?.let { gw ->
+            PhoneRelayEngine(
+                credentials = relayStore,
+                gateway = gw,
+                smsSender = AndroidSmsDispatcher(getApplication()),
+                callPlacer = AndroidCallDispatcher(getApplication()),
+                log = AndroidRelayLog,
+            )
+        }
+        syncRelayEngineFlags()
+        rebuildConnectors()
         nav = NavState()
         run(quiet = true) { ctl().loadChiefHistory() }
         run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts(); ctl().refreshRecent() }
         run(quiet = true) { sctl().loadCommands() }
         refreshStatus(quiet = true)
+        refreshConnectors(quiet = true)
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
             var tick = 1
@@ -206,10 +271,286 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (foreground && paired) {
                     run(quiet = true) { ctl().refreshTeam(); learnBots(); checkAlerts(); if (tab == Tab.Chat) ctl().refreshRecent() }
                     if (screen == Screen.Bot || screen == Screen.Thread) run(quiet = true) { ctl().refreshOpenBot() }
-                    if (tick % 3 == 0) refreshStatus(quiet = true)
+                    if (tick % 3 == 0) {
+                        refreshStatus(quiet = true)
+                        if (relayPaired && (smsRelayEnabled || callsRelayEnabled)) {
+                            pollPhoneRelayInternal(quiet = true)
+                        }
+                    }
                     tick++
                 }
             }
+        }
+    }
+
+    // ---- Connectors & Android phone relay ----
+
+    private fun distributionChannel(): DistributionChannel =
+        if (BuildConfig.IS_PLAY_DISTRIBUTION) DistributionChannel.PlayStore else DistributionChannel.Sideload
+
+    private fun evaluateSmsPolicy(): SmsRelayPolicyState {
+        val ctx = getApplication<Application>()
+        return PhoneRelayPolicy.evaluateSms(
+            channel = distributionChannel(),
+            smsPermissionsGranted = AndroidPhoneHelpers.hasAllSmsPermissions(ctx),
+            holdsDefaultSmsRole = AndroidPhoneHelpers.holdsDefaultSmsRole(ctx),
+        )
+    }
+
+    private fun evaluateCallsPolicy(): CallsRelayPolicyState {
+        val ctx = getApplication<Application>()
+        return PhoneRelayPolicy.evaluateCalls(
+            callPhonePermissionGranted = AndroidPhoneHelpers.hasCallPhonePermission(ctx),
+            readCallLogPermissionGranted = AndroidPhoneHelpers.hasReadCallLogPermission(ctx),
+        )
+    }
+
+    private fun syncRelayEngineFlags() {
+        relayEngine?.let { eng ->
+            eng.smsRelayEnabled = smsRelayEnabled
+            eng.callsRelayEnabled = callsRelayEnabled
+            eng.callLogSyncEnabled = callLogSyncEnabled
+        }
+    }
+
+    private fun rebuildConnectors() {
+        val smsPol = evaluateSmsPolicy()
+        val callsPol = evaluateCallsPolicy()
+        smsRelayPolicy = smsPol
+        callsRelayPolicy = callsPol
+        relayPaired = relayStore.isPaired
+        connectors = ConnectorsCatalog.merge(
+            serverJson = connectorsJson,
+            relay = RelayLocalStatus(
+                isPaired = relayPaired,
+                smsEnabled = smsRelayEnabled,
+                callsEnabled = callsRelayEnabled,
+                callLogSyncEnabled = callLogSyncEnabled,
+                smsPolicy = smsPol,
+                callsPolicy = callsPol,
+            ),
+            serviceHasConnectorsEndpoint = connectorsEndpointAvailable,
+        )
+    }
+
+    fun refreshPhoneRelayPermissions() {
+        rebuildConnectors()
+    }
+
+    fun refreshConnectors(quiet: Boolean = false) = run(
+        quiet = quiet,
+        onError = { e ->
+            if (e.isUnsupportedConnectors()) {
+                connectorsEndpointAvailable = false
+                rebuildConnectors()
+                true
+            } else {
+                false
+            }
+        },
+    ) {
+        val c = client ?: return@run
+        val json = c.connectorsStatus(token())
+        connectorsJson = json
+        connectorsEndpointAvailable = true
+        rebuildConnectors()
+    }
+
+    fun generateRelayPairingCode() {
+        val code = RelayPairingCode.generate()
+        relayPairingCode = code
+        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        run(quiet = true) {
+            runCatching { client?.registerRelayPairingCode(token(), code.code, deviceName) }
+        }
+        flash = "6-digit relay pairing code generated (valid for 5 minutes)."
+    }
+
+    fun completeRelayPairingWithCode(code: String) {
+        val clean = code.trim()
+        if (!RelayPairingCode.isValidFormat(clean)) {
+            error = "Enter a 6-digit relay pairing code."
+            return
+        }
+        val url = store.baseUrl
+        val gw = relayApi ?: url?.let { runCatching { RelayApiClient(it, allowLoopback = BuildConfig.ALLOW_LOOPBACK) }.getOrNull() }
+        if (url.isNullOrBlank() || gw == null) {
+            error = "Pair this phone with your TolkienAI service first."
+            return
+        }
+        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        if (working) return
+        working = true
+        run(
+            onDone = { working = false },
+            onError = { false },
+        ) {
+            // Best-effort owner-authenticated registration before claiming the 256-bit relay credential.
+            runCatching { client?.registerRelayPairingCode(token(), clean, deviceName) }
+            val (deviceId, relayToken) = try {
+                gw.claimRelayPairing(clean, deviceName)
+            } catch (e: RelayHttpException) {
+                throw ApiException(
+                    e.httpCode,
+                    e.errorCode,
+                    if (e.httpCode == 404) {
+                        "Your service does not expose the phone relay pairing endpoint yet. Update the service to pair SMS & Calls relay."
+                    } else {
+                        e.message ?: "Relay pairing failed."
+                    },
+                )
+            }
+            relayStore.save(url, deviceId.ifBlank { nodeId }, relayToken)
+            relayPairingCode = null
+            relayApi = gw
+            relayEngine = PhoneRelayEngine(
+                credentials = relayStore,
+                gateway = gw,
+                smsSender = AndroidSmsDispatcher(getApplication()),
+                callPlacer = AndroidCallDispatcher(getApplication()),
+                log = AndroidRelayLog,
+            )
+            syncRelayEngineFlags()
+            rebuildConnectors()
+            flash = "Phone relay paired. Credential sealed in Android Keystore."
+        }
+    }
+
+    fun revokePhoneRelay() {
+        if (working) return
+        working = true
+        run(onDone = { working = false }) {
+            runCatching { client?.revokeRelayCredential(token()) }
+            relayStore.clear()
+            relayEngine?.resetSessionState()
+            prefs.smsRelayEnabled = false
+            prefs.callsRelayEnabled = false
+            prefs.callLogSyncEnabled = false
+            smsRelayEnabled = false
+            callsRelayEnabled = false
+            callLogSyncEnabled = false
+            relayPairingCode = null
+            recentRelayCalls = emptyList()
+            syncRelayEngineFlags()
+            rebuildConnectors()
+            flash = "Phone relay credential revoked and cleared."
+        }
+    }
+
+    fun toggleSmsRelay(on: Boolean) {
+        if (on && distributionChannel() == DistributionChannel.PlayStore) {
+            rebuildConnectors()
+            flash = "Google Play blocks direct SMS relay. Use the direct sideloaded APK or Compose in your SMS app."
+            return
+        }
+        if (on && !AndroidPhoneHelpers.hasAllSmsPermissions(getApplication())) {
+            rebuildConnectors()
+            flash = "Allow Android SMS permissions first to enable SMS relay."
+            return
+        }
+        prefs.smsRelayEnabled = on
+        smsRelayEnabled = on
+        syncRelayEngineFlags()
+        rebuildConnectors()
+        flash = if (on) "SMS relay is ON (all sends stay approval-gated)." else "SMS relay is OFF."
+    }
+
+    fun toggleCallsRelay(on: Boolean) {
+        if (on && !AndroidPhoneHelpers.hasCallPhonePermission(getApplication())) {
+            rebuildConnectors()
+            flash = "Allow CALL_PHONE first to enable Phone calls relay."
+            return
+        }
+        prefs.callsRelayEnabled = on
+        callsRelayEnabled = on
+        syncRelayEngineFlags()
+        rebuildConnectors()
+        flash = if (on) "Phone calls relay is ON (ACTION_CALL · you talk)." else "Phone calls relay is OFF."
+    }
+
+    fun toggleCallLogSync(on: Boolean) {
+        if (on && !AndroidPhoneHelpers.hasReadCallLogPermission(getApplication())) {
+            rebuildConnectors()
+            flash = "Allow READ_CALL_LOG first to share device call history."
+            return
+        }
+        prefs.callLogSyncEnabled = on
+        callLogSyncEnabled = on
+        syncRelayEngineFlags()
+        rebuildConnectors()
+        flash = if (on) "Device call history sync is ON." else "Device call history sync is OFF."
+    }
+
+    fun onSmsPermissionsResult(granted: Boolean) {
+        if (granted) {
+            prefs.smsRelayEnabled = true
+            smsRelayEnabled = true
+            syncRelayEngineFlags()
+            flash = "SMS permissions granted. SMS relay is ON."
+        } else {
+            prefs.smsRelayEnabled = false
+            smsRelayEnabled = false
+            syncRelayEngineFlags()
+            flash = "SMS permission denied. You can still use Compose in your SMS app or Gmail/Slack."
+        }
+        rebuildConnectors()
+    }
+
+    fun onCallPermissionResult(granted: Boolean) {
+        if (granted) {
+            prefs.callsRelayEnabled = true
+            callsRelayEnabled = true
+            syncRelayEngineFlags()
+            flash = "CALL_PHONE granted. Phone calls relay is ON."
+        } else {
+            prefs.callsRelayEnabled = false
+            callsRelayEnabled = false
+            syncRelayEngineFlags()
+            flash = "CALL_PHONE denied. You can still use Open system dialer instead (ACTION_DIAL)."
+        }
+        rebuildConnectors()
+    }
+
+    fun onCallLogPermissionResult(granted: Boolean) {
+        if (granted) {
+            prefs.callLogSyncEnabled = true
+            callLogSyncEnabled = true
+            syncRelayEngineFlags()
+            flash = "READ_CALL_LOG granted. Device call history sync is ON."
+        } else {
+            prefs.callLogSyncEnabled = false
+            callLogSyncEnabled = false
+            syncRelayEngineFlags()
+            flash = "READ_CALL_LOG denied. Only relay-placed calls will be logged."
+        }
+        rebuildConnectors()
+    }
+
+    fun pollPhoneRelayNow() {
+        viewModelScope.launch { pollPhoneRelayInternal(quiet = false) }
+    }
+
+    private suspend fun pollPhoneRelayInternal(quiet: Boolean) {
+        val eng = relayEngine ?: return
+        rebuildConnectors()
+        syncRelayEngineFlags()
+        val smsOut = eng.pollSmsOnce(smsRelayPolicy)
+        val callOut = eng.pollCallsOnce(callsRelayPolicy)
+        if (callLogSyncEnabled && relayStore.isPaired && AndroidPhoneHelpers.hasReadCallLogPermission(getApplication())) {
+            val entries = AndroidPhoneHelpers.readRecentDeviceCallLog(getApplication())
+            if (entries.isNotEmpty()) eng.syncCallLog(entries)
+        }
+        recentRelayCalls = eng.recentCallLog
+        if (smsOut is RelayPollOutcome.RevokedUnpaired || callOut is RelayPollOutcome.RevokedUnpaired) {
+            relayPaired = false
+            rebuildConnectors()
+            if (!quiet) error = "Phone relay credential was revoked by the service. Pair again when ready."
+            return
+        }
+        if (!quiet) {
+            val executed = ((smsOut as? RelayPollOutcome.Processed)?.executed ?: 0) +
+                ((callOut as? RelayPollOutcome.Processed)?.executed ?: 0)
+            flash = if (executed > 0) "Processed $executed approved relay job(s)." else "No approved phone relay jobs waiting."
         }
     }
 
@@ -289,6 +630,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Screen.Library -> run(quiet = true) { sctl().loadLibrary() }
             Screen.Routines -> run(quiet = true) { sctl().loadRoutines() }
             Screen.Templates -> run(quiet = true) { tctl().refresh() }
+            Screen.Connectors -> refreshConnectors(quiet = true)
             else -> Unit
         }
     }
@@ -363,11 +705,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- a bot's settings ----
 
     /** The settings of one bot: a page of sections, each with a one-line summary of where it stands. */
-    fun openSettings(botId: String) {
-        section = null
+    fun openSettings(botId: String, initialSection: Section? = null) {
+        section = initialSection
         val dest = Dest(Screen.Settings, botId)
         nav = if (screen == Screen.Settings) nav.replaceTop(dest) else nav.push(dest)
         loadSettings(botId)
+        if (initialSection != null) openSection(initialSection)
     }
 
     private fun loadSettings(botId: String) {

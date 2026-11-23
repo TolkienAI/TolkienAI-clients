@@ -8,7 +8,7 @@ enum class Screen {
     // tab roots
     Bots, Chat, Teams, AppSettings,
     // pushed screens
-    Chief, Bot, Thread, TeamMap, History, Status, Settings, Alerts, Commands, Library, Routines, Templates,
+    Chief, Bot, Thread, TeamMap, History, Status, Settings, Alerts, Connectors, Commands, Library, Routines, Templates,
 }
 
 /** The four bottom tabs, always visible once paired. */

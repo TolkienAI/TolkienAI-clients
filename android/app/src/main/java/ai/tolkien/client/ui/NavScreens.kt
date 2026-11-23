@@ -13,6 +13,7 @@ import ai.tolkien.client.crew.RecentThread
 import ai.tolkien.client.crew.Team
 import ai.tolkien.client.crew.Times
 import ai.tolkien.client.crew.Transcript
+import ai.tolkien.client.relay.ConnectorState
 import ai.tolkien.client.settings.AlertKind
 import android.Manifest
 import android.os.Build
@@ -484,6 +485,8 @@ fun AppSettingsScreen(vm: AppViewModel, onUnpair: () -> Unit) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     val needsAsk = Build.VERSION.SDK_INT >= 33
     val host = vm.baseUrl.removePrefix("https://").removePrefix("http://")
+    val connectedCount = vm.connectors.count { it.state == ConnectorState.Connected }
+    val relayNote = if (vm.relayPaired) "phone relay paired" else "phone relay unpaired"
     SectionPage {
         // the owner
         Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxWidth()) {
@@ -502,6 +505,12 @@ fun AppSettingsScreen(vm: AppViewModel, onUnpair: () -> Unit) {
         LinkRow(Ico.Status, "Status", "$host · " + when (vm.reachable) {
             true -> "online"; false -> "can't reach it"; null -> "checking…"
         } + (vm.status?.version?.takeIf { it.isNotBlank() }?.let { " · service $it" } ?: "")) { vm.go(Screen.Status) }
+        Caps("Connectors")
+        LinkRow(
+            Ico.Plug,
+            "Connectors",
+            "$connectedCount of ${vm.connectors.size.coerceAtLeast(6)} connected · $relayNote · Gmail, Calendar, Drive, Slack, SMS & Calls",
+        ) { vm.go(Screen.Connectors) }
         Caps("Notifications")
         SettingCard("Notifications", subtitle = if (!needsAsk || allowed) "Allowed on this phone." else "Android has them off for TolkienAI.") {
             if (needsAsk && !allowed) OutlinedButton({ permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }

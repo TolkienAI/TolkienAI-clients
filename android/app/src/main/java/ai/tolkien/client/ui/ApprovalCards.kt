@@ -2,6 +2,7 @@ package ai.tolkien.client.ui
 
 import ai.tolkien.client.api.Approval
 import ai.tolkien.client.crew.Transcript
+import ai.tolkien.client.relay.PhoneApprovalPreview
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -45,7 +47,8 @@ import kotlinx.coroutines.delay
  * ([compact]), and can be answered from the "To review" sheet. Once decided, the inline card stays
  * and says how it ended; the list of past decisions is Approvals History.
  *
- * [who] names the bot that asked, where that is not obvious from the chat it is in.
+ * Security Requirement 3: Before any SMS or Call approval, the owner sees the FULL SMS text and
+ * recipient, or the FULL phone number to call, with zero truncation.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -60,6 +63,7 @@ fun ApprovalCard(
     var showMenu by remember { mutableStateOf(false) }
     val now by produceNow()
     val leftS = if (a.pending && a.expiresEpoch > 0) (a.expiresEpoch - now / 1000.0).coerceAtLeast(0.0) else null
+    val phonePreview = remember(a.id, a.kind, a.action) { PhoneApprovalPreview.parse(a) }
     if (showMenu) {
         LongPressSheet(
             title = a.kind.ifBlank { "Approval" }.replace('_', ' '),
@@ -97,10 +101,34 @@ fun ApprovalCard(
                 if (leftS != null) Pill(clock(leftS), if (leftS < 60) Tone.Bad else Tone.Warn, dot = true)
             }
             if (who.isNotBlank()) Text(who, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-            // The exact action, in full: this is what the yes applies to.
-            Surface(color = cs.surfaceContainerLowest, shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxWidth()) {
-                Text(a.action, Modifier.padding(if (compact) 10.dp else 12.dp), fontFamily = Mono, style = MaterialTheme.typography.bodyMedium)
+            // Security Requirement 3: FULL SMS text + recipient, or FULL phone number to call, never truncated.
+            if (phonePreview != null) {
+                Surface(
+                    color = cs.surfaceContainerLowest,
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(if (compact) 10.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(phonePreview.headerNote, color = cs.tertiary, style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            if (phonePreview.isSms) "RECIPIENT (FULL NUMBER)" else "NUMBER TO CALL (FULL)",
+                            color = cs.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Text(phonePreview.recipient, fontFamily = Mono, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        if (phonePreview.isSms) {
+                            Text("FULL SMS MESSAGE", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            Text(phonePreview.fullBody, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            } else {
+                // The exact action, in full: this is what the yes applies to.
+                Surface(color = cs.surfaceContainerLowest, shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+                    Text(a.action, Modifier.padding(if (compact) 10.dp else 12.dp), fontFamily = Mono, style = MaterialTheme.typography.bodyMedium)
+                }
             }
             if (compact) {
                 if (a.whyAsked.isNotBlank()) Text("Why you are asked: ${a.whyAsked}", color = cs.onSurfaceVariant,

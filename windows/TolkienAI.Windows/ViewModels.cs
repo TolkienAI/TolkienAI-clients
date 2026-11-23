@@ -175,10 +175,20 @@ public sealed class ApprovalCard : Observable
     public string HowItRuns => string.IsNullOrWhiteSpace(_a.Effects) ? "—" : _a.Effects!;
     public string AskedVia => string.Join(" · ", new[] { _a.Door, _a.Brain, _a.Session }.Where(s => !string.IsNullOrEmpty(s)));
 
+    private PhoneApprovalPreview? PhonePreview => PhoneApprovalPreview.Parse(_a);
+    public bool HasPhonePreview => PhonePreview is not null;
+    public string PhonePreviewHeader => PhonePreview?.HeaderNote ?? "";
+    public string PhoneRecipientLabel => PhonePreview?.IsSms == true ? "SMS RECIPIENT (FULL NUMBER)" : "PHONE NUMBER TO CALL (FULL)";
+    public string PhoneRecipient => PhonePreview?.Recipient ?? "";
+    public bool HasPhoneBody => PhonePreview is { IsSms: true } p && !string.IsNullOrEmpty(p.FullBody);
+    public string PhoneFullBody => PhonePreview?.FullBody ?? "";
+
     public string ApproveLabel => _a.Kind switch
     {
         "command" => "Approve — run it once",
         "build_merge" => "Approve — merge this build",
+        "sms_send" => "Approve — send this exact SMS",
+        "call_place" => "Approve — place this call (you talk)",
         _ => "Approve — allow it once",
     };
     public string DenyLabel => "Deny — nothing runs";
@@ -872,4 +882,93 @@ public sealed class VaultLoginRow
     public string CopyUserName => $"Copy username for {Site}";
     public string EditName => $"Change password for {Site}";
     public string RemoveName => $"Remove login for {Site}";
+}
+
+/// <summary>One bot shortcut button inside a Connector card ("Turn on per bot → Permissions").</summary>
+public sealed class ConnectorBotLink
+{
+    public string BotId { get; init; } = "";
+    public string BotName { get; init; } = "";
+    public string ConnectorName { get; init; } = "";
+    public string Label => $"{BotName} → Permissions";
+    public string AutomationName => $"Configure {ConnectorName} for {BotName}";
+}
+
+/// <summary>One concrete alternative button shown when a connector is blocked (no-hard-no).</summary>
+public sealed class ConnectorAltRow
+{
+    public string Id { get; init; } = "";
+    public string Label { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public string ActionKind { get; init; } = "";
+    public string AutomationName => $"Alternative: {Label}";
+}
+
+/// <summary>
+/// One connector card inside Desktop App Settings -> Connectors.
+/// Status-only (Security Requirement 1): never carries OAuth or Slack tokens.
+/// </summary>
+public sealed class ConnectorRow
+{
+    public ConnectorRow(ConnectorSummary summary, IReadOnlyList<Bot> bots)
+    {
+        Id = summary.Id;
+        Name = summary.Name;
+        Category = summary.Category;
+        Status = summary.Status;
+        StatusLine = summary.StatusLine;
+        ReadSummary = summary.ReadSummary;
+        WriteSummary = summary.WriteSummary;
+        BlockedReason = summary.BlockedReason;
+        SetupDoc = summary.SetupDoc;
+        SetupStepsText = string.Join(Environment.NewLine, summary.SetupSteps.Select((s, i) => $"{i + 1}. {s}"));
+        Alternatives = summary.EffectiveAlternatives
+            .Select(a => new ConnectorAltRow { Id = a.Id, Label = a.Label, Detail = a.Detail, ActionKind = a.ActionKind })
+            .ToList();
+
+        var enabledBots = bots
+            .Where(b => summary.Tools.Any(t => b.Tools.Any(bt => string.Equals(bt, t, StringComparison.OrdinalIgnoreCase))))
+            .Select(b => b.Name)
+            .ToList();
+        PerBotSummary = enabledBots.Count == 0
+            ? $"Per-bot abilities: OFF for all bots by default. Pick a bot below to turn {summary.Name} on."
+            : $"Enabled on: {string.Join(", ", enabledBots)} · Other bots stay OFF.";
+
+        BotLinks = bots
+            .Take(6)
+            .Select(b => new ConnectorBotLink { BotId = b.Id, BotName = b.Name, ConnectorName = summary.Name })
+            .ToList();
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+    public string Category { get; }
+    public ConnectorStatus Status { get; }
+    public string StatusLine { get; }
+    public string ReadSummary { get; }
+    public string WriteSummary { get; }
+    public string BlockedReason { get; }
+    public bool IsBlocked => Status == ConnectorStatus.Blocked && BlockedReason.Length > 0;
+    public string SetupDoc { get; }
+    public string SetupStepsText { get; }
+    public string SetupHeader => $"Setup steps ({SetupDoc})";
+    public List<ConnectorAltRow> Alternatives { get; }
+    public bool HasAlternatives => Alternatives.Count > 0;
+    public string PerBotSummary { get; }
+    public List<ConnectorBotLink> BotLinks { get; }
+    public bool HasBotLinks => BotLinks.Count > 0;
+    public string StatusBadge => Status switch
+    {
+        ConnectorStatus.Connected => "✓ Connected",
+        ConnectorStatus.Blocked => "⚠ Blocked · choices below",
+        _ => "○ Not connected",
+    };
+    public Brush StatusBrush => (Brush)Application.Current.Resources[Status switch
+    {
+        ConnectorStatus.Connected => "Ok",
+        ConnectorStatus.Blocked => "Warn",
+        _ => "TextDim",
+    }];
+    public Brush CardBorder => (Brush)Application.Current.Resources[Status == ConnectorStatus.Blocked ? "Warn" : "Line"];
+    public string AutomationName => $"Connector {Name}: {StatusBadge}";
 }

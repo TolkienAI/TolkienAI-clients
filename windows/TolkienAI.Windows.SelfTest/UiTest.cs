@@ -1268,6 +1268,110 @@ public static class UiTest
             vaultProbField.SetValue(_window, prevProb);
             renderVault.Invoke(_window, null);
             await SettleAsync();
+
+            Say();
+            Say("=== 10. Nov 23 Connectors pass (§3: all 6 connectors, states, blocked alternatives, phone preview) ===");
+            El<RadioButton>("NavInbox").IsChecked = true;
+            await SettleAsync();
+            await ClickAsync("App settings");
+            await UntilAsync("App settings overlay opens for Connectors", () => El<Grid>("SettingsOverlay").Visibility == Visibility.Visible);
+            await SettleAsync();
+            var connItems = ((IEnumerable<object>)El<ItemsControl>("SettingsConnectorsList").ItemsSource).Cast<ConnectorRow>().ToList();
+            Check("§3 Connectors settings lists all 6 core services in order",
+                connItems.Select(c => c.Id).SequenceEqual(new[] { "gmail", "calendar", "drive", "slack", "sms", "calls" }),
+                string.Join(", ", connItems.Select(c => c.Id)));
+            Check("§3 Abilities start OFF by default for all bots on every connector",
+                connItems.All(c => c.PerBotSummary.Contains("OFF", StringComparison.OrdinalIgnoreCase)));
+            Check("§3 Android 6-digit phone relay pairing controls are present",
+                El<TextBox>("ConnectorRelayCode") is not null && El<Button>("ConnectorPairRelayButton") is not null);
+            El<ScrollViewer>("SettingsScroll").ScrollToVerticalOffset(220);
+            await SettleAsync();
+            await ShotAsync("36-connectors-default");
+
+            // Inject Connected, NotConnected, and Blocked-with-alternatives states (+ bogus token fields that must NEVER render)
+            using (var connDoc = System.Text.Json.JsonDocument.Parse("""
+            {
+              "connectors": [
+                {"id":"gmail","connected":true,"account":"owner@example.com","access_token":"ya29.ui_secret_never_shown"},
+                {"id":"calendar","connected":false},
+                {"id":"drive","connected":false},
+                {"id":"slack","connected":true,"summary":"Team #general","bot_token":"xoxb-ui-secret-never-shown"},
+                {"id":"sms","status":"blocked","blocked_reason":"Google Play restricts direct SMS relay in store builds. Use the direct sideloaded APK or pick an alternative below."},
+                {"id":"calls","connected":false}
+              ]
+            }
+            """))
+            {
+                _window.SetConnectorsForTest(connDoc.RootElement, serviceHasEndpoint: true);
+            }
+            await SettleAsync();
+            var mixedItems = ((IEnumerable<object>)El<ItemsControl>("SettingsConnectorsList").ItemsSource).Cast<ConnectorRow>().ToList();
+            var mixedTexts = Texts(El<ScrollViewer>("SettingsScroll"));
+            Check("§3 Connectors settings renders Connected, Not connected, and Blocked-with-alternatives states",
+                mixedItems.Any(c => c.Id == "gmail" && c.Status == ConnectorStatus.Connected) &&
+                mixedItems.Any(c => c.Id == "calendar" && c.Status == ConnectorStatus.NotConnected) &&
+                mixedItems.Any(c => c.Id == "sms" && c.Status == ConnectorStatus.Blocked && c.Alternatives.Count >= 3));
+            Check("§3 OAuth and Slack tokens never appear anywhere in desktop Connectors UI",
+                !mixedTexts.Any(t => t.Contains("ya29.ui_secret_never_shown") || t.Contains("xoxb-ui-secret-never-shown")));
+            El<ScrollViewer>("SettingsScroll").ScrollToVerticalOffset(220);
+            await SettleAsync();
+            await ShotAsync("37-connectors-mixed-states");
+            El<ScrollViewer>("SettingsScroll").ScrollToEnd();
+            await SettleAsync();
+            await ShotAsync("38-connectors-phone-relay-blocked");
+
+            // Clicking an alternative on Blocked SMS gives actionable guidance (no hard no)
+            var altBtn = Named<Button>("Alternative: Use direct sideloaded Android APK").FirstOrDefault();
+            Check("§3 Blocked SMS connector renders clickable alternative buttons", altBtn is not null);
+            if (altBtn is not null)
+            {
+                await ClickAsync(altBtn);
+                await SettleAsync();
+                Check("§3 Clicking a blocked alternative shows actionable guidance",
+                    El<TextBlock>("ConnectorRelayFeedback").Visibility == Visibility.Visible &&
+                    El<TextBlock>("ConnectorRelayFeedback").Text.Contains("sideloaded", StringComparison.OrdinalIgnoreCase));
+            }
+
+            // Clicking "Wren -> Permissions" closes SettingsOverlay and opens Wren's panel
+            var botPermBtn = Named<Button>("Configure Gmail for Wren").FirstOrDefault();
+            Check("§3 Connectors card exposes direct per-bot Permissions button", botPermBtn is not null);
+            if (botPermBtn is not null)
+            {
+                await ClickAsync(botPermBtn);
+                await UntilAsync("Wren panel opens from Connectors per-bot link",
+                    () => El<Grid>("SettingsOverlay").Visibility != Visibility.Visible &&
+                          El<Border>("DetailPanel").Visibility == Visibility.Visible &&
+                          El<TextBlock>("PanelTitle").Text == "Wren");
+                Check("§3 Per-bot Permissions button jumps straight to Wren's settings panel", true);
+                await ClickAsync("Close panel");
+                await SettleAsync();
+            }
+            else
+            {
+                await ClickAsync("Close app settings");
+                await SettleAsync();
+            }
+
+            // Full un-truncated SMS & Call ApprovalCard preview check (Security Requirement 3)
+            var fullSmsText = string.Join(" ", Enumerable.Range(1, 20).Select(i => $"Part-{i} exact approved SMS line."));
+            var smsCard = new ApprovalCard(new Approval
+            {
+                Id = "apr-sms-ui",
+                Kind = "sms_send",
+                Action = System.Text.Json.JsonSerializer.Serialize(new { to = "+15558675309", body = fullSmsText }),
+                Status = "pending",
+            });
+            var callCard = new ApprovalCard(new Approval
+            {
+                Id = "apr-call-ui",
+                Kind = "call_place",
+                Action = """{"to":"+14155550192"}""",
+                Status = "pending",
+            });
+            Check("§3 SMS ApprovalCard exposes FULL recipient and FULL long SMS body with zero truncation",
+                smsCard.HasPhonePreview && smsCard.PhoneRecipient == "+15558675309" && smsCard.PhoneFullBody == fullSmsText);
+            Check("§3 Call ApprovalCard exposes FULL phone number and states no AI call-answering",
+                callCard.HasPhonePreview && callCard.PhoneRecipient == "+14155550192" && callCard.PhonePreviewHeader.Contains("no AI call-answering", StringComparison.OrdinalIgnoreCase));
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or ApiException)
         {

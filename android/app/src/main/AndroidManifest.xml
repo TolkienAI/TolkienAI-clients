@@ -8,11 +8,21 @@
     <!-- Only for the per-bot alerts the owner switches on (Voice & alerts); asked for at that moment. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Phone relay permissions (Security Requirement 5): minimum set, ALL requested at moment of use
+         with a clear rationale, and OFF by default. Telephony hardware is optional so tablets/Wi-Fi devices still install. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Optional & requested separately ONLY if the owner turns on device call history sync. -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+
     <!-- Cleartext is permitted at the platform level ONLY because the app's own
          BaseUrlGuard refuses any http:// address outside the tailnet range
          (100.64.0.0/10), where WireGuard already encrypts. Everything else must
-         be https://*.ts.net. allowBackup is off so the encrypted token blob is
-         never copied off the phone. -->
+         be https://*.ts.net. allowBackup is off so the encrypted token and relay
+         credential blobs are never copied off the phone. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -30,5 +40,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Forwards incoming SMS ONLY when paired (Keystore credential present) AND SMS relay is explicitly ON. -->
+        <receiver
+            android:name=".relay.InboundSmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

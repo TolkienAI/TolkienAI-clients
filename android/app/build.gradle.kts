@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val isPlayDistribution = (project.findProperty("playDistribution")?.toString()?.toBooleanStrictOrNull() == true)
+
 android {
     namespace = "ai.tolkien.client"
     compileSdk = 35
@@ -14,6 +16,9 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "0.5.1"
+        // Sideloaded/direct builds support full SMS relay once permissions are granted;
+        // set -PplayDistribution=true for a Play Store build where full SMS is honestly blocked with alternatives.
+        buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", isPlayDistribution.toString())
     }
     buildTypes {
         debug {

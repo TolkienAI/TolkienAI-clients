@@ -15,6 +15,7 @@ import ai.tolkien.client.ui.ChatInboxScreen
 import ai.tolkien.client.ui.ChatPane
 import ai.tolkien.client.ui.ChiefStrip
 import ai.tolkien.client.ui.CommandsScreen
+import ai.tolkien.client.ui.ConnectorsScreen
 import ai.tolkien.client.ui.EmptyState
 import ai.tolkien.client.ui.Ico
 import ai.tolkien.client.ui.Illustration
@@ -166,6 +167,7 @@ private fun AppShell(vm: AppViewModel) {
                     Screen.Chat -> ChatInboxScreen(vm)
                     Screen.Teams -> TeamsScreen(vm)
                     Screen.AppSettings -> AppSettingsScreen(vm) { confirmUnpair = true }
+                    Screen.Connectors -> ConnectorsScreen(vm)
                     Screen.Alerts -> AlertsScreen(vm)
                     Screen.Chief -> ChiefChat(vm)
                     Screen.Bot -> BotPage(vm)
@@ -211,6 +213,7 @@ private fun Header(vm: AppViewModel) {
                     Screen.Chat -> "TolkienAI" to vm.baseUrl.removePrefix("https://").removePrefix("http://")
                     Screen.Teams -> "Teams" to when (val n = vm.crew.reviewCount) { 0 -> "nothing waiting for you"; else -> "$n waiting for your yes" }
                     Screen.AppSettings -> "Settings" to "this phone and the app"
+                    Screen.Connectors -> "Connectors" to "services & phone relay"
                     Screen.Alerts -> "Voice & alerts" to "notifications and reading aloud"
                     Screen.Chief -> (vm.crew.chief?.name?.ifBlank { "TolkienAI" } ?: "TolkienAI") to run {
                         val brain = vm.chatBrain.takeIf { it.isNotBlank() }

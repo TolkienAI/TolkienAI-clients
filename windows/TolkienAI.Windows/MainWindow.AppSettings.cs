@@ -6,6 +6,7 @@ namespace TolkienAI.Windows;
 // The app-level Settings overlay (the gear by the owner's name) — how the app behaves, never a bot's own
 // panel. Pure local preference, so it saves straight to LocalPrefs with no server round trip and no
 // SaveStepAsync (that helper refills a BotDetail from the server, which this has none of).
+// Also hosts the app-wide Connectors catalog (status-only) and Android phone relay pairing bar.
 public partial class MainWindow
 {
     private void OnSettingsOpen(object sender, RoutedEventArgs e)
@@ -14,7 +15,9 @@ public partial class MainWindow
         SettingsMaxThreadsError.Visibility = Visibility.Collapsed;
         SettingsSaved.Visibility = Visibility.Collapsed;
         SettingsSave.IsEnabled = false;
+        if (ConnectorRelayFeedback is not null) ConnectorRelayFeedback.Visibility = Visibility.Collapsed;
         SettingsOverlay.Visibility = Visibility.Visible;
+        _ = LoadConnectorsAsync();
     }
 
     private void OnSettingsClose(object sender, RoutedEventArgs e) => SettingsOverlay.Visibility = Visibility.Collapsed;
