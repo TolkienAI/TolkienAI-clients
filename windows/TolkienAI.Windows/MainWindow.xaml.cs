@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     //   MainWindow.Team.cs      the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
     //   MainWindow.Panel.cs     the bot detail panel on the right, the "more" menu and find
     //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
-    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork }
+    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork, Vault }
 
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -53,6 +53,7 @@ public partial class MainWindow : Window
             foreach (var card in _rows.OfType<ApprovalCard>()) card.Tick(now);
             if (ReviewOverlay.Visibility == Visibility.Visible && ReviewList.ItemsSource is IEnumerable<ApprovalCard> waiting)
                 foreach (var card in waiting) card.Tick(now);
+            VaultIdleTick();
         };
     }
 
@@ -108,7 +109,10 @@ public partial class MainWindow : Window
             _crew.Changed += Render;
         }
         ShowPaired(paired);
+        InitAutoUpdateToggle();
+        _ = CheckForUpdatesOnLaunchAsync();
         if (!paired) { SplashReady(); return; }
+        if (!_skipWalkthroughCheckForTest) await MaybeShowWalkthroughAsync();
         await RefreshChiefAsync();
         try { await _crew!.LoadChiefHistoryAsync(); } catch (ApiException) { /* an empty chat is fine */ }
         try { await _crew!.RefreshTeamAsync(); } catch (ApiException ex) { ShowError(ex); }
@@ -150,6 +154,8 @@ public partial class MainWindow : Window
     internal async Task StartForTestAsync(ApiClient client, Pairing pairing)
     {
         LocalPrefs.InMemoryOnly = true;                // never the owner's own preferences file
+        DisableUpdateCheckForTest = true;              // never phones GitHub for a real check
+        _skipWalkthroughCheckForTest = true;           // the rig predates service job #53; the UI test opens the tour deliberately
         _prefs = new LocalPrefs();
         BeginSplash();                                 // the window is never shown here, so Loaded never runs
         _client = client;
@@ -335,7 +341,8 @@ public partial class MainWindow : Window
         StatusView.Visibility = view == View.Status ? Visibility.Visible : Visibility.Collapsed;
         TemplatesView.Visibility = view == View.Templates ? Visibility.Visible : Visibility.Collapsed;
         LiveWorkView.Visibility = view == View.LiveWork ? Visibility.Visible : Visibility.Collapsed;
-        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork))
+        VaultView.Visibility = view == View.Vault ? Visibility.Visible : Visibility.Collapsed;
+        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork or View.Vault))
         {
             // A bot's thread is open: no tool is. The chief's own inbox is NavInbox itself.
             NavInbox.IsChecked = view == View.Chief;
@@ -345,6 +352,7 @@ public partial class MainWindow : Window
             NavStatus.IsChecked = false;
             NavTemplates.IsChecked = false;
             NavLiveWork.IsChecked = false;
+            NavVault.IsChecked = false;
         }
         if (FindBar.Visibility == Visibility.Visible && !chat) CloseFind();
         NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
@@ -374,6 +382,15 @@ public partial class MainWindow : Window
         else if (NavStatus.IsChecked == true) { Go(View.Status); await RefreshStatusAsync(); }
         else if (NavTemplates.IsChecked == true) { Go(View.Templates); await RefreshTemplatesAsync(); }
         else if (NavLiveWork.IsChecked == true) { Go(View.LiveWork); if (_crew is not null) await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: true); RenderLiveWork(); }
+        else if (NavVault.IsChecked == true) { Go(View.Vault); await RefreshVaultAsync(); }
+    }
+
+    /// <summary>Jumps straight to the Vault from a not-ready brain row's "Add key" link.</summary>
+    private async void OnGoToVault(object sender, RoutedEventArgs e)
+    {
+        NavVault.IsChecked = true;
+        Go(View.Vault);
+        await RefreshVaultAsync();
     }
 
     private async Task PollAsync()
@@ -400,7 +417,7 @@ public partial class MainWindow : Window
         ChatBusyText.Text = waiting > 0 ? "waiting for your answer below…" : "thinking…";
         ChatBusy.Visibility = _crew.Sending ? Visibility.Visible : Visibility.Collapsed;
         var turns = _crew.SessionTurns > 0 ? _crew.SessionTurnsKnown + _crew.SessionTurns : _crew.SessionTurnsKnown;
-        TokenText.Text = $"{_crew.SessionTokens:N0} tok" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
+        TokenText.Text = $"{_crew.SessionTokens:N0} tokens" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
         TokenChip.ToolTip = $"This conversation: {_crew.SessionTokens:N0} tokens over {turns:N0} turn(s), as the service's token counter has them"
                             + (_crew.LastTurnTokens > 0 ? $"; the last reply used {_crew.LastTurnTokens:N0}." : ".");
         var brain = _crew.ChiefBrain ?? _lastStatus?.DefaultBrain ?? "—";
@@ -499,8 +516,9 @@ public partial class MainWindow : Window
         else if (bot is not null)
         {
             var thread = _crew.OpenBot!.Threads.FirstOrDefault(t => t.Id == _crew.OpenThreadId);
+            var brainLine = bot.BrainEffective is { Length: > 0 } eff ? $" · brain: {eff}" : "";
             ChatTitle.Text = bot.Name;
-            ChatSubtitle.Text = thread?.Title ?? "new thread";
+            ChatSubtitle.Text = (thread?.Title ?? "new thread") + brainLine;
             ChatBusy.Visibility = Visibility.Collapsed;
             Draft.Tag = $"Message {bot.Name} — or type / for a command";
             ComposerHint.Text = $"This goes to {bot.Name} as a task. To tag a department or @everyone, use the chief's chat.  ·  Enter sends.";
@@ -814,7 +832,7 @@ public partial class MainWindow
         var def = _lastStatus?.DefaultBrain ?? "";
         var options = new List<Choice>
         {
-            new() { Name = "", Title = "The service's default" + (def.Length > 0 ? $" ({def})" : ""), On = picked is null, Detail = "Whatever the server's settings say." },
+            new() { Name = "", Title = "The service's default" + (def.Length > 0 ? $" ({def})" : ""), On = picked is null, Detail = "Whatever the service's settings say." },
         };
         if (_chiefDetail?.Model?.Choices is { Count: > 0 } choices)
             options.AddRange(choices.Select(c => new Choice
@@ -945,9 +963,19 @@ public partial class MainWindow
         _alertsPrimed = true;
     }
 
+    /// <summary>Every alert sound this PC can offer, by the name <see cref="LocalPrefs.AlertSound"/> stores.</summary>
+    internal static readonly Dictionary<string, System.Media.SystemSound> AlertSounds = new()
+    {
+        ["Asterisk"] = System.Media.SystemSounds.Asterisk,
+        ["Beep"] = System.Media.SystemSounds.Beep,
+        ["Exclamation"] = System.Media.SystemSounds.Exclamation,
+        ["Hand"] = System.Media.SystemSounds.Hand,
+        ["Question"] = System.Media.SystemSounds.Question,
+    };
+
     private void Alert(bool force = false)
     {
-        System.Media.SystemSounds.Asterisk.Play();
+        (AlertSounds.TryGetValue(_prefs.AlertSound ?? "", out var sound) ? sound : System.Media.SystemSounds.Asterisk).Play();
         if (IsActive && !force) return;
         var info = new FlashInfo
         {

@@ -12,5 +12,5 @@
   "notes"
  ],
  "truncated": false,
- "how": "The workspace folder on the server: the only place the chief and bots with the file tools can read or write. Shared by all of them."
+ "how": "The workspace folder on the machine running the service: the only place the chief and bots with the file tools can read or write. Shared by all of them."
 }

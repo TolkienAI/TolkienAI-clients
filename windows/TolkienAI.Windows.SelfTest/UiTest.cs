@@ -350,6 +350,14 @@ public static class UiTest
             Say();
             Say("=== 1. Team list renders the bots with avatars, roles, thread counts ===");
             Check("the shell is up and the pairing screen is gone", El<Grid>("MainPanel").Visibility == Visibility.Visible && El<Grid>("PairPanel").Visibility != Visibility.Visible);
+            await _window.ShowWalkthroughForTestAsync();
+            await SettleAsync();
+            Check("the fresh-install walkthrough starts with a visible Skip", El<Grid>("WalkthroughOverlay").Visibility == Visibility.Visible
+                && El<TextBlock>("WalkthroughBody").Text.Contains("chat-only") && Named<ButtonBase>("Skip walkthrough").Count == 1);
+            await ClickAsync("Walkthrough next");
+            Check("the walkthrough explains approvals in plain words", El<TextBlock>("WalkthroughBody").Text.Contains("10 minutes with no answer"));
+            await ClickAsync("Skip walkthrough");
+            Check("Skip closes the walkthrough without claiming tools were enabled", El<Grid>("WalkthroughOverlay").Visibility == Visibility.Collapsed);
             Check("a fresh service: the chief alone, first in the inbox", Named<Button>("bot ", startsWith: true).Select(AutomationProperties.GetName).SequenceEqual(new[] { "bot TolkienAI" }));
             Check("…and the app says there are no built-in bots", OnScreen("ships with none built in"));
             await ShotAsync("01-inbox-chief-only");
@@ -587,6 +595,11 @@ public static class UiTest
             await ClickAsync("Save identity");
             await UntilAsync("the identity save lands", () => El<TextBlock>("SavedIdentity").Visibility == Visibility.Visible);
             Check("the picked template is saved on this PC", AvatarsFor.Picks.GetValueOrDefault("wren") == pickedId, AvatarsFor.Picks.GetValueOrDefault("wren") ?? "(none)");
+            // The free Pollinations avatar generator sits alongside the template picker: no key, works even with
+            // no image provider configured. Its own network call is not exercised here (no live Pollinations
+            // dependency in headless CI).
+            Check("the free avatar generator is on with no key needed", El<Button>("GenerateFreeAvatar").IsEnabled && El<TextBox>("FreeAvatarPrompt") is not null);
+            Check("its status line starts empty", El<TextBlock>("FreeAvatarStatus").Text == "");
             await ShotAsync("16-panel-identity-templates");
 
             // Letter option works

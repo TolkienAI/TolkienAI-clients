@@ -76,6 +76,17 @@ public sealed class ServiceStatus
     [JsonPropertyName("usage")] public UsageStatus Usage { get; set; } = new();
 }
 
+/// <summary>
+/// The first-run walkthrough flag (service job #53).  Tools stay off until the
+/// owner has completed the short introduction; a skipped introduction leaves
+/// this state unchanged.
+/// </summary>
+public sealed class WalkthroughState
+{
+    [JsonPropertyName("completed")] public bool Completed { get; set; }
+    [JsonPropertyName("tools_enabled")] public bool ToolsEnabled { get; set; }
+}
+
 public sealed class Approval
 {
     [JsonPropertyName("id")] public string Id { get; set; } = "";

@@ -127,7 +127,7 @@ public partial class MainWindow
             + "Cost is only meaningful on metered LLMs (brains); subscription and free-tier ones read $0.";
 
         DevicesLine.Text = chief && _lastStatus is { } st
-            ? $"{st.PairedNodes} device(s) are paired with the chief, this PC included. Pair or remove devices on the server; this PC is under Status."
+            ? $"{st.PairedNodes} device(s) are paired with the chief, this PC included. Pair or remove devices on the machine running the service; this PC is under Status."
             : "";
 
         if (!refill) return;
@@ -145,7 +145,7 @@ public partial class MainWindow
     {
         MenuUsage.Text = _view != View.Chief ? "see this bot's panel"
             : _crew is null || _crew.SessionTurns == 0 ? "no turns yet"
-            : $"{_crew.SessionTokens:N0} tok this conversation";
+            : $"{_crew.SessionTokens:N0} tokens this conversation";
         var any = _rows.Count > 0;
         MenuFind.IsEnabled = any;
         MenuCopy.IsEnabled = any;

@@ -26,6 +26,14 @@ public sealed class LocalPrefs
     [JsonPropertyName("avatar_templates")] public Dictionary<string, string> AvatarPicks { get; set; } = new();
     /// <summary>Threads a bot may have open at once before "New thread" is blocked. Settings, default 3.</summary>
     [JsonPropertyName("max_open_threads")] public int MaxOpenThreads { get; set; } = 3;
+    /// <summary>Which System.Media.SystemSounds member plays for an alert on this PC. Null/unknown = Asterisk.</summary>
+    [JsonPropertyName("alert_sound")] public string? AlertSound { get; set; }
+    /// <summary>The OFF switch (workstream 8): null/missing = ON (the default). Once false, the app never checks again until this is true.</summary>
+    [JsonPropertyName("auto_update_check")] public bool? AutoUpdateCheck { get; set; }
+    /// <summary>A release tag the user chose "Skip this version" for; that one release stops offering until a newer one exists.</summary>
+    [JsonPropertyName("skipped_update_version")] public string? SkippedUpdateVersion { get; set; }
+    /// <summary>Stops a skipped first-run tutorial appearing again automatically. The owner can always open it again from app settings.</summary>
+    [JsonPropertyName("walkthrough_dismissed")] public bool WalkthroughDismissed { get; set; }
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 

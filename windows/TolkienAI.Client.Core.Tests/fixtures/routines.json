@@ -29,6 +29,6 @@
  ],
  "engine": {
   "running": true,
-  "how": "The crew loop checks every few seconds and hands a due routine's task to its bot, like a task you gave it. Times are the server's clock. A routine missed while the service was off runs once when it is back."
+  "how": "The crew loop checks every few seconds and hands a due routine's task to its bot, like a task you gave it. Times are the service's clock. A routine missed while the service was off runs once when it is back."
  }
 }

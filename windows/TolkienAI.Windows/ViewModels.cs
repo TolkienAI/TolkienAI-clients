@@ -509,6 +509,30 @@ public sealed class Choice : Observable
     }
 }
 
+/// <summary>One provider row in the API Keys (Vault) section.</summary>
+public sealed class VaultRow : Observable
+{
+    private bool _editing;
+    private string _keyInput = "";
+    public string Id { get; init; } = "";
+    public string Label { get; init; } = "";
+    public bool Configured { get; init; }
+    public bool NotConfigured => !Configured;
+    /// <summary>Last 4 characters only, as the service sends it — never the real key.</summary>
+    public string Masked { get; init; } = "";
+    public string StatusLine => Configured ? $"Key on file, ending {Masked}" : "No key set — this provider is skipped.";
+    public bool Editing
+    {
+        get => _editing;
+        set { if (_editing == value) return; _editing = value; if (!value) KeyInput = ""; Changed(); }
+    }
+    public string KeyInput
+    {
+        get => _keyInput;
+        set { if (_keyInput == value) return; _keyInput = value; Changed(); }
+    }
+}
+
 /// <summary>A row of the @ hint above the composer.</summary>
 public sealed record HintRow(string Tag, string Label);
 

@@ -1,9 +1,11 @@
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.CSharp.RuntimeBinder;
 using TolkienAI.Client;
 
 namespace TolkienAI.Windows;
@@ -236,7 +238,6 @@ public partial class MainWindow
             ? "The chief answers to this name, here and on every door. Its blurb is shown in the team list and on the map."
             : "Shown in the team list and on the map, and the chief matches tasks against it when you let it pick the bot. Standing instructions belong in Soul.";
         PanelGroups.ItemsSource = Departments.GroupNames(_crew!.Bots);
-
         var image = detail.Identity?.Avatar.Image;
         var picked = AvatarsFor.Picks.GetValueOrDefault(bot.Id);
         // the picture counts as chosen once the service says so, before its bytes have reached this PC
@@ -406,6 +407,31 @@ public partial class MainWindow
         if (PanelBot is { } bot) await UploadPictureAsync(bot);
     }
 
+    private async void OnGenerateFreeAvatar(object sender, RoutedEventArgs e)
+    {
+        if (PanelBot is not { } bot || _client is null || _working) return;
+        var prompt = FreeAvatarPrompt.Text;
+        GenerateFreeAvatar.IsEnabled = false;
+        FreeAvatarStatus.Text = "Asking Pollinations…";
+        try
+        {
+            using var generator = new PollinationsImageGenerator();
+            var (picture, generateWhy) = await generator.GenerateAsync(prompt);
+            if (picture is null) { FreeAvatarStatus.Text = generateWhy; return; }
+            var max = PanelDetail?.Identity?.Options.ImageMaxBytes is > 0 and var m ? m : 196_608;
+            var (data, shrinkWhy) = Pictures.Shrink(picture, max);
+            if (data is null) { FreeAvatarStatus.Text = shrinkWhy; return; }
+            var ok = await SaveStepAsync(async () =>
+            {
+                var detail = await _client.UploadAvatarAsync(Token, bot.Id, data);
+                Pictures.Remember(bot.Id, detail.Identity?.Avatar.Image?.UpdatedAt, data);
+            }, null, FillIdentity, RenderIdentity);
+            if (ok) Redraw();
+            FreeAvatarStatus.Text = ok ? "Done — that's the new avatar." : "";
+        }
+        finally { GenerateFreeAvatar.IsEnabled = true; }
+    }
+
     private async void OnRemovePicture(object sender, RoutedEventArgs e)
     {
         if (PanelBot is not { } bot || _client is null) return;
@@ -473,6 +499,15 @@ public partial class MainWindow
     {
         if (PanelBot is { } bot && _crew is not null)
             await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Personality: PanelSoul.Text.Trim())), SavedSoul, FillSoul, UpdateSoulSave);
+    }
+
+    // "Restore default" only fills the box with the approved text — it still needs Save to persist,
+    // same as typing it by hand, so there's no separate undo path to build or explain.
+    private void OnRestoreDefaultSoul(object sender, RoutedEventArgs e)
+    {
+        if (PanelSoul.IsReadOnly) return;
+        PanelSoul.Text = DefaultSoul.Text;
+        PanelSoul.CaretIndex = PanelSoul.Text.Length;
     }
 
     // ================================================================== Skills
@@ -918,9 +953,9 @@ public partial class MainWindow
         AccessNote.Text = chief
             ? "The chief is reached through every door switched on in the service's settings: "
               + string.Join(", ", (access?.ServiceDoors ?? _lastStatus?.Doors ?? new Dictionary<string, bool>()).Select(d => $"{d.Key} {(d.Value ? "on" : "off")}"))
-              + ". Doors are changed on the server, not from here."
+              + ". Doors are changed on the machine running the service, not from here."
             : _nodesProblem.Length > 0 ? _nodesProblem
-            : "The terminal on the server can always give it work.";
+            : "The terminal on the machine running the service can always give it work.";
     }
 
     private void OnAccessChanged(object sender, RoutedEventArgs e)
@@ -990,7 +1025,7 @@ public partial class MainWindow
         if (now.Editable && next.Devices is not null)
             AccessNote.Text = next.Devices.Count == 0 ? "No device ticked: no app could give it work (the terminal still can)."
                 : !next.Devices.Contains(me) ? "This PC is not ticked: once saved, this PC cannot give it work."
-                : "Only the ticked devices can give it work. The terminal on the server always can.";
+                : "Only the ticked devices can give it work. The terminal on the machine running the service always can.";
         else if (now.Editable && !next.Doors.Values.Any(v => v))
             AccessNote.Text = "Both doors off: no app or browser can give it work (the terminal and its routines still can).";
     }
@@ -1164,6 +1199,8 @@ public partial class MainWindow
     {
         var voice = detail.Voice ?? new VoiceSection();
         ReadAloud.IsChecked = voice.ReadAloud;
+        ReadAloud.IsEnabled = voice.Playback.Available;
+        ReadAloudComingSoon.Text = voice.Playback.Available ? "" : " · Coming soon";
         PlaybackWhy.Text = voice.Playback.Why.Length > 0 ? voice.Playback.Why
             : "Read-aloud is not built yet: no speech is wired into TolkienAI. The choice is kept for when it is.";
         var installed = InstalledVoices();
@@ -1178,6 +1215,51 @@ public partial class MainWindow
         AlertFailed.IsChecked = voice.Alert("task_failed");
         _voiceLoaded = VoiceSignature();
         _alertPrefs[detail.Bot.Id] = voice;
+        var chosenSound = MainWindow.AlertSounds.ContainsKey(_prefs.AlertSound ?? "") ? _prefs.AlertSound! : "Asterisk";
+        AlertSoundList.ItemsSource = MainWindow.AlertSounds.Keys.Select(s => new Choice { Name = s, Title = s, On = s == chosenSound }).ToList();
+    }
+
+    /// <summary>The alert sound is kept on this PC, not the service — it takes effect the moment it's picked.</summary>
+    private void OnAlertSoundChanged(object sender, RoutedEventArgs e)
+    {
+        if (_filling || sender is not FrameworkElement { DataContext: Choice c }) return;
+        _prefs.AlertSound = c.Name;
+        _prefs.Save();
+    }
+
+    /// <summary>Speaks a short sample in the given SAPI voice (by its registry display name) so the user can
+    /// hear volume and tone before picking it. "" asks for Windows' current default voice. Quietly does
+    /// nothing if SAPI is not available on this PC (no speech engine installed) — there is nothing to fall
+    /// back to, and a silent no-op is better than an error dialog over a preview button.</summary>
+    private static void SpeakSample(string voiceName)
+    {
+        try
+        {
+            var voiceType = Type.GetTypeFromProgID("SAPI.SpVoice");
+            if (voiceType is null) return;
+            dynamic spVoice = Activator.CreateInstance(voiceType)!;
+            if (voiceName.Length > 0)
+            {
+                dynamic tokens = spVoice.GetVoices("", "");
+                int count = tokens.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    dynamic token = tokens.Item(i);
+                    if (string.Equals((string)token.GetDescription(0, 0), voiceName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        spVoice.Voice = token;
+                        break;
+                    }
+                }
+            }
+            spVoice.Speak("This is what I sound like.", 1); // 1 = SVSFlagsAsync, so the UI thread never blocks
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or MissingMemberException or RuntimeBinderException) { }
+    }
+
+    private void OnTestVoice(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: Choice c }) SpeakSample(c.Name);
     }
 
     private string PickedVoice => (VoiceList.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On)?.Name ?? "";
@@ -1250,10 +1332,10 @@ public partial class MainWindow
     {
         PanelUsage.ItemsSource = new[] { Tile("Since reset", report.SinceReset), Tile("All time", report.AllTime) };
         UsageByBrain.ItemsSource = report.AllTimeByBrain.Where(b => b.Value.Turns > 0)
-            .Select(b => new Fact(b.Key, $"{b.Value.TotalTokens:N0} tok · {b.Value.Turns:N0} turn(s) · ${b.Value.EstCostUsd:0.0000}")).ToList();
+            .Select(b => new Fact(b.Key, $"{Words.Tokens(b.Value.TotalTokens)} · {b.Value.Turns:N0} turn(s) · ${b.Value.EstCostUsd:0.0000}")).ToList();
         UsageByBrainLabel.Visibility = report.AllTimeByBrain.Any(b => b.Value.Turns > 0) ? Visibility.Visible : Visibility.Collapsed;
         UsageRecent.ItemsSource = report.Recent.Take(10)
-            .Select(t => new Fact(Times.Short(t.At), $"{t.TotalTokens:N0} tok · {t.Brain}" + (t.UsageKnown ? "" : " (usage unknown)"))).ToList();
+            .Select(t => new Fact(Times.Short(t.At), $"{Words.Tokens(t.TotalTokens)} · {t.Brain}" + (t.UsageKnown ? "" : " (usage unknown)"))).ToList();
         UsageRecentLabel.Visibility = report.Recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (report.SinceResetAt is { Length: > 0 } reset) PanelUsageNote.Text = $"Since reset counts from {Times.Short(reset)}. " + PanelUsageNote.Text;
     }
