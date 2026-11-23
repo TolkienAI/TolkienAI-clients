@@ -839,3 +839,36 @@ public sealed class LiveBotRow
     }];
     public Brush ResultBrush => (Brush)Application.Current.Resources[IsErrorResult ? "Bad" : "TextDim"];
 }
+
+
+/// <summary>One free TTS engine row in Settings -> Voice &amp; alerts (§2).</summary>
+public sealed class FreeVoiceEngineRow
+{
+    public string Id { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string CostNote { get; init; } = "";
+    public string Summary { get; init; } = "";
+    public bool Ready { get; init; }
+    public string StatusBadge { get; init; } = "";
+    public bool On { get; set; }
+    public Brush BadgeBrush => (Brush)Application.Current.Resources[Ready ? "Good" : "TextDim"];
+    public string RadioName => $"Free voice engine: {Title}";
+}
+
+/// <summary>One saved username+password row in Password Vault (§2). Never stores plaintext password.</summary>
+public sealed class VaultLoginRow
+{
+    public string Id { get; init; } = "";
+    public string Site { get; init; } = "";
+    public string Username { get; init; } = "";
+    public string MaskedPassword { get; init; } = "••••••••";
+    public string Notes { get; init; } = "";
+    public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
+    public string Source { get; init; } = "vault";
+    public bool IsLocalFallback => string.Equals(Source, "local_dpapi", StringComparison.OrdinalIgnoreCase);
+    public string SourceBadge => IsLocalFallback ? "◆ Encrypted on this PC (DPAPI)" : "✓ Encrypted in Vault";
+    public Brush SourceBrush => (Brush)Application.Current.Resources[IsLocalFallback ? "Gold" : "Good"];
+    public string CopyUserName => $"Copy username for {Site}";
+    public string EditName => $"Change password for {Site}";
+    public string RemoveName => $"Remove login for {Site}";
+}

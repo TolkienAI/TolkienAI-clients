@@ -104,6 +104,8 @@ using (var api = new ApiClient("https://example.ts.net:8443", recorder))
         && !recorder.LastUri.Contains("dummy-token"));
 }
 
+Check("DpapiLoginStore encrypts/decrypts round-trip with no plaintext leak", DpapiLoginStore.SelfTestRoundTrip());
+
 Console.WriteLine(failures == 0 ? "ALL PASS" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;
 

@@ -638,6 +638,7 @@ public partial class MainWindow : Window
         {
             SendButton.IsEnabled = true;
             Render();
+            MaybeAutoSpeakLatestChiefReply();
             Draft.Focus();
         }
     }
@@ -813,6 +814,7 @@ public partial class MainWindow : Window
     {
         _poll.Stop();
         _clock.Stop();
+        StopSpeaking();
         ClearTransientVaultSecrets();
         ClearActivePairingCode();
         CloseAllPopOuts();

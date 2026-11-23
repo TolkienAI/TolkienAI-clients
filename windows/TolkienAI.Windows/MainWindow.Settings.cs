@@ -1200,11 +1200,11 @@ public partial class MainWindow
     private void FillVoice(BotDetail detail)
     {
         var voice = detail.Voice ?? new VoiceSection();
-        ReadAloud.IsChecked = voice.Playback.Available && voice.ReadAloud;
-        ReadAloud.IsEnabled = voice.Playback.Available;
-        ReadAloudComingSoon.Text = voice.Playback.Available ? "" : " · Coming soon";
-        PlaybackWhy.Text = voice.Playback.Why.Length > 0 ? voice.Playback.Why
-            : "Read-aloud is not built yet: no speech is wired into TolkienAI. The choice is kept for when it is.";
+        ReadAloud.IsEnabled = true;
+        ReadAloud.IsChecked = _prefs.LocalReadAloud || (voice.Playback.Available && voice.ReadAloud);
+        ReadAloudComingSoon.Text = " · Free local voice";
+        PlaybackWhy.Text = "Free local voice is ready on this PC (Windows Built-in SAPI). Optional free engines (Edge TTS, Piper, Kokoro) need no API keys or signups.";
+        FillFreeVoiceEngines();
         var installed = InstalledVoices();
         var list = new List<Choice> { new() { Name = "", Title = "Windows' default voice", On = voice.Voice.Length == 0 } };
         list.AddRange(installed.Select(v => new Choice { Name = v, Title = v, On = v == voice.Voice }));
@@ -1288,6 +1288,12 @@ public partial class MainWindow
     private void OnVoiceChanged(object sender, RoutedEventArgs e)
     {
         if (_filling) return;
+        if (ReferenceEquals(sender, ReadAloud))
+        {
+            _prefs.LocalReadAloud = ReadAloud.IsChecked == true;
+            _prefs.Save();
+            if (!_prefs.LocalReadAloud) StopSpeaking();
+        }
         SavedVoice.Visibility = Visibility.Collapsed;
         UpdateVoiceSave();
     }

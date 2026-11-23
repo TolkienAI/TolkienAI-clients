@@ -35,4 +35,25 @@ public sealed partial class ApiClient
         object body = create ? new { passphrase, create = true } : new { passphrase };
         return SendAsync<System.Text.Json.JsonElement>(HttpMethod.Post, VaultPath + "/unlock", token, body, DefaultTimeout, ct);
     }
+
+    // [STUB CONTRACT — §2 Password vault] Username+password login entries layered on top of
+    // the existing vault lock/unlock flow. Against a service without /api/v1/settings/logins yet,
+    // these throw ApiException with IsMissingEndpoint() == true and the Windows client falls back
+    // to DPAPI-encrypted local storage (never plaintext, never sent to bots automatically).
+    private const string VaultLoginsPath = "/api/v1/settings/logins";
+
+    public Task<VaultLoginsResponse> VaultLoginsAsync(string token, CancellationToken ct = default) =>
+        SendAsync<VaultLoginsResponse>(HttpMethod.Get, VaultLoginsPath, token, null, DefaultTimeout, ct);
+
+    public Task SaveVaultLoginAsync(
+        string token, string site, string username, string password, string? notes = null, string? id = null, CancellationToken ct = default)
+    {
+        object body = string.IsNullOrWhiteSpace(id)
+            ? new { site, username, password, notes = notes ?? "" }
+            : new { id, site, username, password, notes = notes ?? "" };
+        return SendAsync<System.Text.Json.JsonElement>(HttpMethod.Put, VaultLoginsPath, token, body, DefaultTimeout, ct);
+    }
+
+    public Task DeleteVaultLoginAsync(string token, string id, CancellationToken ct = default) =>
+        SendAsync<System.Text.Json.JsonElement>(HttpMethod.Delete, VaultLoginsPath + "/" + Uri.EscapeDataString(id), token, null, DefaultTimeout, ct);
 }

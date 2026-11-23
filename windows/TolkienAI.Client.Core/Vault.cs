@@ -136,3 +136,52 @@ public static class VaultErrorSanitizer
         return message.Trim();
     }
 }
+
+
+/// <summary>
+/// One saved username+password entry in the password vault (§2).
+/// Never carries a plaintext password — only masked display metadata.
+/// </summary>
+public sealed class VaultLoginEntry
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("site")] public string Site { get; set; } = "";
+    [JsonPropertyName("username")] public string Username { get; set; } = "";
+    [JsonPropertyName("masked_password")] public string MaskedPassword { get; set; } = "••••••••";
+    [JsonPropertyName("notes")] public string Notes { get; set; } = "";
+    [JsonPropertyName("updated_at")] public string UpdatedAt { get; set; } = "";
+    [JsonPropertyName("source")] public string Source { get; set; } = "vault";
+}
+
+public sealed class VaultLoginsResponse
+{
+    [JsonPropertyName("logins")] public List<VaultLoginEntry> Logins { get; set; } = new();
+}
+
+/// <summary>Validates password-vault login entries without ever persisting or echoing the password.</summary>
+public static class VaultLoginValidator
+{
+    public const int MaxSiteLength = 120;
+    public const int MaxUsernameLength = 160;
+    public const int MaxNotesLength = 300;
+
+    public static string? Validate(string? site, string? username, string? password, bool isEdit = false)
+    {
+        var s = (site ?? "").Trim();
+        var u = (username ?? "").Trim();
+        if (s.Length == 0) return "Enter a site or service name (for example, github.com or Router admin).";
+        if (s.Length > MaxSiteLength) return $"Site name must be {MaxSiteLength} characters or fewer.";
+        if (u.Length == 0) return "Enter a username or email address.";
+        if (u.Length > MaxUsernameLength) return $"Username must be {MaxUsernameLength} characters or fewer.";
+        if (HasControlChars(site ?? "") || HasControlChars(username ?? "")) return "Site and username cannot contain control characters.";
+        if (!isEdit && string.IsNullOrEmpty(password)) return "Enter a password to store encrypted in the vault.";
+        return null;
+    }
+
+    private static bool HasControlChars(string value)
+    {
+        foreach (var ch in value)
+            if (char.IsControl(ch)) return true;
+        return false;
+    }
+}

@@ -71,6 +71,9 @@
             <MenuItem Header="Copy as Markdown" Click="OnMenuCopyMessageMarkdown" AutomationProperties.Name="Menu: copy message as markdown">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoDownload}" /></MenuItem.Icon>
             </MenuItem>
+            <MenuItem Header="Read aloud (free voice)" Click="OnMenuReadAloud" AutomationProperties.Name="Menu: read message aloud">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoMic}" /></MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="Copy message ID" Click="OnMenuCopyMessageId" AutomationProperties.Name="Menu: copy message ID">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoChip}" /></MenuItem.Icon>
             </MenuItem>
@@ -764,13 +767,10 @@
                                                   StrokeThickness="2.3" />
                                         </Viewbox>
                                     </Button>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" IsEnabled="False" VerticalAlignment="Bottom" Padding="6,4"
-                                            Margin="0,0,4,0" ToolTip="Voice input is coming soon (voice playback is in Settings)" ToolTipService.ShowOnDisabled="True"
-                                            AutomationProperties.Name="Voice input (coming soon)">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoMic}" /></Viewbox>
-                                            <TextBlock Text="Soon" FontSize="10" Foreground="{StaticResource TextFaint}" VerticalAlignment="Center" Margin="4,0,0,0" />
-                                        </StackPanel>
+                                    <Button x:Name="MicButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnComposerMic" VerticalAlignment="Bottom" Padding="7,5"
+                                            Margin="0,0,4,0" ToolTip="Dictate message using Windows' built-in free voice typing (Win+H)"
+                                            AutomationProperties.Name="Voice input (free)">
+                                        <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoMic}" /></Viewbox>
                                     </Button>
                                     <TextBox x:Name="Draft" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" MinHeight="36"
                                              VerticalScrollBarVisibility="Auto" PreviewKeyDown="OnDraftKey" VerticalContentAlignment="Center"
@@ -785,6 +785,20 @@
                         <!-- Still waiting on you: always in reach -->
                         <ItemsControl x:Name="PinnedList" DockPanel.Dock="Bottom" Margin="22,0,22,2" MaxWidth="820" Focusable="False"
                                       ItemTemplate="{StaticResource ApprovalPinned}" />
+
+                        <!-- Active speech bar (§2 free local voice): visible while reading a reply aloud -->
+                        <Border x:Name="VoiceSpeakingBar" DockPanel.Dock="Bottom" Background="{StaticResource Surface}"
+                                BorderBrush="{StaticResource Gold}" BorderThickness="1" CornerRadius="4"
+                                Padding="12,6" Margin="22,0,22,6" MaxWidth="820" Visibility="Collapsed">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Stop speaking" Click="OnStopSpeaking" Padding="10,3" FontSize="12"
+                                        AutomationProperties.Name="Stop speaking" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="▸" Foreground="{StaticResource Gold}" FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="VoiceSpeakingLabel" Text="Speaking reply · Windows Built-in (SAPI)" FontSize="12.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
 
                         <!-- Live task progress card (#47): collapsible steps & pop-out right above the composer -->
                         <Border x:Name="ChatLiveProgressCard" DockPanel.Dock="Bottom" Background="{StaticResource Surface}"
@@ -1788,6 +1802,85 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                                <!-- §2 Password Vault: username + password logins layered on top of Vault lock/unlock -->
+                                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,8,0,12">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <Button x:Name="VaultAddLoginButton" DockPanel.Dock="Right" Style="{StaticResource Primary}"
+                                                    Content="Add login" Click="OnVaultAddLogin" Padding="11,5" FontSize="12.5"
+                                                    AutomationProperties.Name="Add password vault login" />
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Label}" Text="SAVED LOGINS (PASSWORD VAULT)" />
+                                                <TextBlock x:Name="VaultLoginsStorageBadge" Foreground="{StaticResource TextDim}" FontSize="12" Margin="0,2,0,0"
+                                                           Text="◆ Encrypted locally via Windows DPAPI" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <Border Background="{StaticResource GoldDim}" CornerRadius="4" Padding="10,7" Margin="0,10,0,10">
+                                            <TextBlock Foreground="{StaticResource Gold}" FontSize="12" TextWrapping="Wrap"
+                                                       Text="Open design question: What should consume stored passwords (bots, browser tools, or copy-only), and should every use require your explicit approval? Stored passwords are never sent to bots automatically." />
+                                        </Border>
+
+                                        <Border x:Name="VaultLoginEditor" Background="{StaticResource Bg}" BorderBrush="{StaticResource Gold}"
+                                                BorderThickness="1" CornerRadius="4" Padding="12,10" Margin="0,0,0,10" Visibility="Collapsed">
+                                            <StackPanel>
+                                                <TextBlock x:Name="VaultLoginEditorTitle" Text="Add a login to your vault" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,8" />
+                                                <TextBlock Style="{StaticResource Label}" Text="SITE OR SERVICE" Margin="0,0,0,3" />
+                                                <TextBox x:Name="VaultLoginSite" Margin="0,0,0,8" AutomationProperties.Name="Login site or service" />
+                                                <TextBlock Style="{StaticResource Label}" Text="USERNAME OR EMAIL" Margin="0,0,0,3" />
+                                                <TextBox x:Name="VaultLoginUsername" Margin="0,0,0,8" AutomationProperties.Name="Login username" />
+                                                <TextBlock Style="{StaticResource Label}" Text="PASSWORD (MASKED &amp; ENCRYPTED)" Margin="0,0,0,3" />
+                                                <PasswordBox x:Name="VaultLoginPassword" PasswordChanged="OnVaultLoginPasswordChanged" Margin="0,0,0,8"
+                                                             AutomationProperties.Name="Login password" />
+                                                <TextBlock Style="{StaticResource Label}" Text="NOTES (OPTIONAL)" Margin="0,0,0,3" />
+                                                <TextBox x:Name="VaultLoginNotes" Margin="0,0,0,8" AutomationProperties.Name="Login notes" />
+                                                <TextBlock x:Name="VaultLoginError" Foreground="{StaticResource Bad}" FontSize="12" TextWrapping="Wrap"
+                                                           Margin="0,0,0,8" Visibility="Collapsed" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button x:Name="VaultLoginSaveButton" Style="{StaticResource Primary}" Content="Save login"
+                                                            Click="OnVaultSaveLogin" AutomationProperties.Name="Save vault login" />
+                                                    <Button x:Name="VaultLoginCancelButton" Content="Cancel" Click="OnVaultCancelLogin" Margin="8,0,0,0"
+                                                            AutomationProperties.Name="Cancel vault login" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <TextBlock x:Name="VaultLoginsEmpty" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,2,0,2"
+                                                   Text="No saved logins yet. Choose Add login to store a username and password encrypted under your vault." />
+                                        <ItemsControl x:Name="VaultLoginsList" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:VaultLoginRow}">
+                                                    <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                            CornerRadius="4" Padding="12,9" Margin="0,0,0,6">
+                                                        <DockPanel>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Button Content="Copy user" Tag="{Binding}" Click="OnVaultCopyLoginUsername" Padding="8,3" FontSize="11.5"
+                                                                        AutomationProperties.Name="{Binding CopyUserName}" />
+                                                                <Button Content="Change" Tag="{Binding}" Click="OnVaultEditLogin" Padding="8,3" FontSize="11.5" Margin="6,0,0,0"
+                                                                        AutomationProperties.Name="{Binding EditName}" />
+                                                                <Button Style="{StaticResource Danger}" Content="Remove" Tag="{Binding}" Click="OnVaultRemoveLogin"
+                                                                        Padding="8,3" FontSize="11.5" Margin="6,0,0,0" AutomationProperties.Name="{Binding RemoveName}" />
+                                                            </StackPanel>
+                                                            <StackPanel>
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding Site}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                                    <Border Background="{StaticResource Surface}" BorderBrush="{Binding SourceBrush}" BorderThickness="1"
+                                                                            CornerRadius="3" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding SourceBadge}" Foreground="{Binding SourceBrush}" FontSize="10.5" FontWeight="SemiBold" />
+                                                                    </Border>
+                                                                </StackPanel>
+                                                                <TextBlock Foreground="{StaticResource TextDim}" FontSize="12.5" Margin="0,3,0,0">
+                                                                    <Run Text="{Binding Username, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding MaskedPassword, Mode=OneWay}" />
+                                                                </TextBlock>
+                                                                <TextBlock Text="{Binding Notes}" Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="0,2,0,0"
+                                                                           Visibility="{Binding HasNotes, Converter={StaticResource Show}}" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
                                 <Button x:Name="VaultLockNow" Content="Lock now" Click="OnVaultLockNow" HorizontalAlignment="Left" Margin="0,4,0,0" />
                             </StackPanel>
                         </StackPanel>
@@ -2514,16 +2607,44 @@
                                     </ToggleButton>
                                     <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecVoice, Converter={StaticResource Show}}">
                                         <DockPanel>
-                                            <CheckBox x:Name="ReadAloud" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnVoiceChanged" IsEnabled="False" AutomationProperties.Name="Read replies aloud" />
-                                            <TextBlock VerticalAlignment="Center"><Run Text="Read its replies aloud" /><Run x:Name="ReadAloudComingSoon" Text=" · Coming soon" Foreground="{StaticResource TextDim}" FontSize="12" /></TextBlock>
+                                            <CheckBox x:Name="ReadAloud" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnVoiceChanged" IsEnabled="True" AutomationProperties.Name="Read replies aloud" />
+                                            <TextBlock VerticalAlignment="Center"><Run Text="Read its replies aloud" /><Run x:Name="ReadAloudComingSoon" Text=" · Free local voice" Foreground="{StaticResource TextDim}" FontSize="12" /></TextBlock>
                                         </DockPanel>
                                         <Border Background="{StaticResource GoldDim}" CornerRadius="4" Padding="10,7" Margin="0,8,0,0">
                                             <TextBlock x:Name="PlaybackWhy" Foreground="{StaticResource Gold}" FontSize="12" TextWrapping="Wrap" />
                                         </Border>
-                                        <TextBlock Style="{StaticResource Label}" Text="VOICE" Margin="0,12,0,4" />
+                                        <TextBlock Style="{StaticResource Label}" Text="FREE VOICE ENGINE (NO KEYS OR SIGNUPS)" Margin="0,12,0,4" />
+                                        <ItemsControl x:Name="FreeVoiceEngineList" Focusable="False" Margin="0,2,0,6">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:FreeVoiceEngineRow}">
+                                                    <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                            CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
+                                                        <DockPanel>
+                                                            <Border DockPanel.Dock="Right" Background="{StaticResource Surface}" BorderBrush="{Binding BadgeBrush}"
+                                                                    BorderThickness="1" CornerRadius="3" Padding="7,1" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                                <TextBlock Text="{Binding StatusBadge}" Foreground="{Binding BadgeBrush}" FontSize="11" FontWeight="SemiBold" />
+                                                            </Border>
+                                                            <RadioButton Style="{StaticResource Radio}" GroupName="FreeVoiceEngine" IsChecked="{Binding On, Mode=TwoWay}"
+                                                                         Checked="OnFreeVoiceEngineChanged" AutomationProperties.Name="{Binding RadioName}">
+                                                                <StackPanel>
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" />
+                                                                        <TextBlock Text="{Binding CostNote}" Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="8,1,0,0" />
+                                                                    </StackPanel>
+                                                                    <TextBlock Text="{Binding Summary}" Foreground="{StaticResource TextDim}" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                                </StackPanel>
+                                                            </RadioButton>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <DockPanel Margin="0,8,0,4">
+                                            <Button DockPanel.Dock="Right" Content="Stop speaking" Click="OnStopSpeaking" FontSize="11" Padding="8,2"
+                                                    AutomationProperties.Name="Stop voice playback" />
+                                            <TextBlock Style="{StaticResource Label}" Text="WINDOWS VOICE" VerticalAlignment="Center" />
+                                        </DockPanel>
                                         <TextBlock x:Name="VoicesNote" Style="{StaticResource Dim}" FontSize="12" />
-                                        <Button Content="ElevenLabs or FishAudio key? Open API keys" Click="OnGoToVault" HorizontalAlignment="Left"
-                                                Padding="8,2" Margin="0,6,0,0" FontSize="11.5" />
                                         <ItemsControl x:Name="VoiceList" Focusable="False" Margin="0,4,0,0">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type local:Choice}">

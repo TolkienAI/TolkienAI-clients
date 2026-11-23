@@ -22,6 +22,10 @@ public partial class MainWindow
     private string? _vaultProblem;
     private string? _pendingVaultProviderId;
     private readonly Dictionary<string, string> _transientKeyInputs = new(StringComparer.OrdinalIgnoreCase);
+    private List<VaultLoginEntry> _vaultLogins = new();
+    private bool _vaultLoginsUsingLocalFallback;
+    private string? _editingLoginId;
+    private string _transientLoginPassword = "";
     private int _vaultIdleSeconds;
     private const int VaultAutoLockAfterSeconds = 300;
 
@@ -45,9 +49,13 @@ public partial class MainWindow
     private void ClearTransientVaultSecrets()
     {
         _transientKeyInputs.Clear();
+        _transientLoginPassword = "";
+        _editingLoginId = null;
         if (VaultUnlockPassphrase is not null) VaultUnlockPassphrase.Password = "";
         if (VaultCreatePassphrase is not null) VaultCreatePassphrase.Password = "";
         if (VaultCreateConfirm is not null) VaultCreateConfirm.Password = "";
+        if (VaultLoginPassword is not null) VaultLoginPassword.Password = "";
+        if (VaultLoginEditor is not null) VaultLoginEditor.Visibility = Visibility.Collapsed;
     }
 
     private async Task RefreshVaultAsync()
@@ -71,6 +79,7 @@ public partial class MainWindow
             _vault = null;
             _vaultProblem = VaultErrorSanitizer.Clean(ex.Message);
         }
+        await RefreshVaultLoginsAsync();
         RenderVault();
     }
 
@@ -157,6 +166,7 @@ public partial class MainWindow
         }
         _pendingVaultProviderId = null;
         VaultList.ItemsSource = rows;
+        RenderVaultLogins();
     }
 
     private void OnVaultAddOrChange(object sender, RoutedEventArgs e)
@@ -316,5 +326,190 @@ public partial class MainWindow
         try { await _client.LockVaultAsync(Token); } catch (ApiException) { }
         if (_vault is not null) _vault.VaultLocked = true;
         RenderVault();
+    }
+
+    // ----- §2 Password Vault (username + password logins on top of Vault lock/unlock) -----
+
+    private async Task RefreshVaultLoginsAsync()
+    {
+        if (_client is null || _vault is null || !_vault.Exists || _vault.VaultLocked)
+        {
+            _vaultLogins = new();
+            return;
+        }
+        try
+        {
+            var resp = await _client.VaultLoginsAsync(Token);
+            _vaultLogins = resp.Logins ?? new();
+            _vaultLoginsUsingLocalFallback = false;
+        }
+        catch (ApiException ex) when (ex.IsMissingEndpoint())
+        {
+            _vaultLogins = DpapiLoginStore.ListEntries();
+            _vaultLoginsUsingLocalFallback = true;
+        }
+        catch (ApiException)
+        {
+            _vaultLogins = DpapiLoginStore.ListEntries();
+            _vaultLoginsUsingLocalFallback = true;
+        }
+    }
+
+    private void RenderVaultLogins()
+    {
+        if (VaultLoginsList is null) return;
+        var rows = _vaultLogins.Select(e => new VaultLoginRow
+        {
+            Id = e.Id,
+            Site = e.Site,
+            Username = e.Username,
+            MaskedPassword = string.IsNullOrEmpty(e.MaskedPassword) ? "••••••••" : e.MaskedPassword,
+            Notes = e.Notes,
+            Source = string.IsNullOrEmpty(e.Source) ? (_vaultLoginsUsingLocalFallback ? "local_dpapi" : "vault") : e.Source,
+        }).ToList();
+        VaultLoginsList.ItemsSource = rows;
+        if (VaultLoginsEmpty is not null)
+            VaultLoginsEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (VaultLoginsStorageBadge is not null)
+            VaultLoginsStorageBadge.Text = _vaultLoginsUsingLocalFallback
+                ? "◆ Encrypted locally via Windows DPAPI (awaiting service /api/v1/settings/logins)"
+                : "✓ Synced with encrypted service Vault";
+    }
+
+    private void OnVaultAddLogin(object sender, RoutedEventArgs e)
+    {
+        _vaultIdleSeconds = 0;
+        _editingLoginId = null;
+        _transientLoginPassword = "";
+        if (VaultLoginEditorTitle is not null) VaultLoginEditorTitle.Text = "Add a login to your vault";
+        if (VaultLoginSite is not null) VaultLoginSite.Text = "";
+        if (VaultLoginUsername is not null) VaultLoginUsername.Text = "";
+        if (VaultLoginPassword is not null) VaultLoginPassword.Password = "";
+        if (VaultLoginNotes is not null) VaultLoginNotes.Text = "";
+        if (VaultLoginError is not null) { VaultLoginError.Text = ""; VaultLoginError.Visibility = Visibility.Collapsed; }
+        if (VaultLoginEditor is not null) VaultLoginEditor.Visibility = Visibility.Visible;
+        VaultLoginSite?.Focus();
+    }
+
+    private void OnVaultEditLogin(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).Tag is not VaultLoginRow row) return;
+        _vaultIdleSeconds = 0;
+        _editingLoginId = row.Id;
+        _transientLoginPassword = "";
+        if (VaultLoginEditorTitle is not null) VaultLoginEditorTitle.Text = $"Update login for {row.Site}";
+        if (VaultLoginSite is not null) VaultLoginSite.Text = row.Site;
+        if (VaultLoginUsername is not null) VaultLoginUsername.Text = row.Username;
+        if (VaultLoginPassword is not null) VaultLoginPassword.Password = "";
+        if (VaultLoginNotes is not null) VaultLoginNotes.Text = row.Notes;
+        if (VaultLoginError is not null) { VaultLoginError.Text = ""; VaultLoginError.Visibility = Visibility.Collapsed; }
+        if (VaultLoginEditor is not null) VaultLoginEditor.Visibility = Visibility.Visible;
+        VaultLoginPassword?.Focus();
+    }
+
+    private void OnVaultLoginPasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is PasswordBox pb) _transientLoginPassword = pb.Password;
+        _vaultIdleSeconds = 0;
+    }
+
+    private void OnVaultCancelLogin(object sender, RoutedEventArgs e)
+    {
+        _vaultIdleSeconds = 0;
+        _editingLoginId = null;
+        _transientLoginPassword = "";
+        if (VaultLoginPassword is not null) VaultLoginPassword.Password = "";
+        if (VaultLoginError is not null) { VaultLoginError.Text = ""; VaultLoginError.Visibility = Visibility.Collapsed; }
+        if (VaultLoginEditor is not null) VaultLoginEditor.Visibility = Visibility.Collapsed;
+    }
+
+    private async void OnVaultSaveLogin(object sender, RoutedEventArgs e)
+    {
+        if (_working || _vault is null || !_vault.Exists || _vault.VaultLocked) return;
+        _vaultIdleSeconds = 0;
+        var site = (VaultLoginSite?.Text ?? "").Trim();
+        var user = (VaultLoginUsername?.Text ?? "").Trim();
+        var notes = (VaultLoginNotes?.Text ?? "").Trim();
+        var pass = !string.IsNullOrEmpty(_transientLoginPassword) ? _transientLoginPassword : (VaultLoginPassword?.Password ?? "");
+        var isEdit = !string.IsNullOrWhiteSpace(_editingLoginId);
+
+        var err = VaultLoginValidator.Validate(site, user, pass, isEdit);
+        if (err is not null)
+        {
+            if (VaultLoginError is not null) { VaultLoginError.Text = err; VaultLoginError.Visibility = Visibility.Visible; }
+            return;
+        }
+        if (VaultLoginError is not null) { VaultLoginError.Text = ""; VaultLoginError.Visibility = Visibility.Collapsed; }
+
+        _working = true;
+        try
+        {
+            var savedRemotely = false;
+            if (_client is not null && !_vaultLoginsUsingLocalFallback)
+            {
+                try
+                {
+                    await _client.SaveVaultLoginAsync(Token, site, user, pass, notes, _editingLoginId);
+                    savedRemotely = true;
+                }
+                catch (ApiException ex) when (ex.IsMissingEndpoint())
+                {
+                    _vaultLoginsUsingLocalFallback = true;
+                }
+            }
+            if (!savedRemotely)
+                DpapiLoginStore.Save(site, user, pass, notes, _editingLoginId);
+
+            await RefreshVaultLoginsAsync();
+            RenderVaultLogins();
+            if (VaultLoginEditor is not null) VaultLoginEditor.Visibility = Visibility.Collapsed;
+            ShowToast(savedRemotely ? $"Saved login for {site} to your vault." : $"Saved login for {site} encrypted on this PC (DPAPI).");
+        }
+        catch (Exception ex)
+        {
+            if (VaultLoginError is not null)
+            {
+                VaultLoginError.Text = VaultErrorSanitizer.Clean(Describe(ex));
+                VaultLoginError.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            _transientLoginPassword = "";
+            _editingLoginId = null;
+            if (VaultLoginPassword is not null) VaultLoginPassword.Password = "";
+            _working = false;
+        }
+    }
+
+    private void OnVaultCopyLoginUsername(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).Tag is not VaultLoginRow row) return;
+        _vaultIdleSeconds = 0;
+        CopyText(row.Username, $"Copied username for {row.Site}.");
+    }
+
+    private async void OnVaultRemoveLogin(object sender, RoutedEventArgs e)
+    {
+        if (_working || ((FrameworkElement)sender).Tag is not VaultLoginRow row) return;
+        _vaultIdleSeconds = 0;
+        _working = true;
+        try
+        {
+            if (_client is not null && !row.IsLocalFallback)
+            {
+                try { await _client.DeleteVaultLoginAsync(Token, row.Id); }
+                catch (ApiException ex) when (ex.IsMissingEndpoint()) { DpapiLoginStore.Delete(row.Id); }
+            }
+            else
+            {
+                DpapiLoginStore.Delete(row.Id);
+            }
+            await RefreshVaultLoginsAsync();
+            RenderVaultLogins();
+            ShowToast($"Removed login for {row.Site}.");
+        }
+        catch (Exception ex) { ShowError(new InvalidOperationException(VaultErrorSanitizer.Clean(Describe(ex)))); }
+        finally { _working = false; }
     }
 }

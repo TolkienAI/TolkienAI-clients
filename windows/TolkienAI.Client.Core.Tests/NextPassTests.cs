@@ -17,6 +17,8 @@ internal static class NextPassTests
     {
         RunInteractiveToolDefaultsTests(t);
         await RunLiveTaskProgressTestsAsync(t);
+        RunFreeVoiceEngineTests(t);
+        await RunPasswordVaultTestsAsync(t);
     }
 
     private static void RunInteractiveToolDefaultsTests(T t)
@@ -108,6 +110,81 @@ internal static class NextPassTests
         var streamed = await api200.StreamTaskProgressAsync("tok", "t-47", received.Add);
         t.Check("#47 StreamTaskProgressAsync streams SSE events when endpoint is present",
             streamed == TaskProgressStreamOutcome.Completed && received.Count == 2 && received[1].State == "done");
+    }
+
+
+    private static void RunFreeVoiceEngineTests(T t)
+    {
+        var tts = FreeVoiceCatalog.TtsEngines;
+        t.Check("§2 voice catalog offers only free engines (Windows SAPI, Edge TTS, Piper, Kokoro)",
+            tts.Count == 4 &&
+            tts.Any(e => e.Id == "windows_sapi" && e.BuiltIn) &&
+            tts.Any(e => e.Id == "edge_tts" && !e.BuiltIn) &&
+            tts.Any(e => e.Id == "piper" && !e.BuiltIn) &&
+            tts.Any(e => e.Id == "kokoro" && !e.BuiltIn) &&
+            tts.All(e => e.CostNote.Contains("Free", StringComparison.OrdinalIgnoreCase)));
+
+        t.Check("§2 ResolveTts defaults unknown/null engine to Windows Built-in SAPI",
+            FreeVoiceCatalog.ResolveTts(null).Id == "windows_sapi" &&
+            FreeVoiceCatalog.ResolveTts("unknown-paid").Id == "windows_sapi" &&
+            FreeVoiceCatalog.ResolveTts("piper").Id == "piper");
+
+        t.Check("§2 IsInstalled respects built-in vs command probe and badges differ in shape",
+            FreeVoiceCatalog.IsInstalled(FreeVoiceCatalog.ResolveTts("windows_sapi"), _ => false) &&
+            !FreeVoiceCatalog.IsInstalled(FreeVoiceCatalog.ResolveTts("piper"), _ => false) &&
+            FreeVoiceCatalog.IsInstalled(FreeVoiceCatalog.ResolveTts("piper"), cmd => cmd == "piper") &&
+            FreeVoiceCatalog.StatusBadge(true)[0] != FreeVoiceCatalog.StatusBadge(false)[0]);
+
+        var cleaned = FreeVoiceCatalog.StripForSpeech("## Hello **world**! See [docs](https://example.com) and ```cs\nvar x=1;\n```");
+        t.Check("§2 StripForSpeech cleans markdown, links, and fenced code blocks cleanly",
+            cleaned.Contains("Hello world!") && cleaned.Contains("docs") && !cleaned.Contains("https://") && cleaned.Contains("code block omitted"));
+    }
+
+    private static async Task RunPasswordVaultTestsAsync(T t)
+    {
+        t.Check("§2 VaultLoginValidator rejects missing site, username, or password on new entry",
+            VaultLoginValidator.Validate("", "alice", "pw") is not null &&
+            VaultLoginValidator.Validate("github.com", "", "pw") is not null &&
+            VaultLoginValidator.Validate("github.com", "alice", "") is not null &&
+            VaultLoginValidator.Validate("github.com\n", "alice", "pw") is not null);
+
+        t.Check("§2 VaultLoginValidator allows valid new entry and password-unchanged edit",
+            VaultLoginValidator.Validate("github.com", "alice", "s3cr3t", isEdit: false) is null &&
+            VaultLoginValidator.Validate("github.com", "alice", "", isEdit: true) is null);
+
+        // Stub contract: 404 from /api/v1/settings/logins reports IsMissingEndpoint() == true
+        using var api404 = new ApiClient("https://hermes.tail.ts.net", new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("""{"error":"No such page or endpoint."}""", Encoding.UTF8, "application/json")
+        }));
+        var missingCaught = false;
+        try { await api404.VaultLoginsAsync("tok"); }
+        catch (ApiException ex) { missingCaught = ex.IsMissingEndpoint(); }
+        t.Check("§2 VaultLoginsAsync signals IsMissingEndpoint on 404 so local DPAPI fallback activates", missingCaught);
+
+        // Stub contract: 200 GET / PUT / DELETE round-trip shape
+        string? lastMethod = null;
+        string? lastPath = null;
+        string? lastBody = null;
+        using var api200 = new ApiClient("https://hermes.tail.ts.net", new StubHttpHandler(req =>
+        {
+            lastMethod = req.Method.Method;
+            lastPath = req.RequestUri?.AbsolutePath;
+            lastBody = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            var json = lastMethod == "GET"
+                ? """{"logins":[{"id":"l-1","site":"router.local","username":"admin","masked_password":"••••••••","source":"vault"}]}"""
+                : """{"ok":true}""";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }));
+        var listed = await api200.VaultLoginsAsync("tok");
+        t.Check("§2 VaultLoginsAsync parses masked login entries without plaintext password",
+            listed.Logins.Count == 1 && listed.Logins[0].Site == "router.local" && listed.Logins[0].MaskedPassword == "••••••••");
+        await api200.SaveVaultLoginAsync("tok", "router.local", "admin", "pw123", "lan");
+        t.Check("§2 SaveVaultLoginAsync sends PUT /api/v1/settings/logins with site/username/password",
+            lastMethod == "PUT" && lastPath == "/api/v1/settings/logins" && (lastBody?.Contains("\"site\":\"router.local\"") ?? false));
+        await api200.DeleteVaultLoginAsync("tok", "l-1");
+        t.Check("§2 DeleteVaultLoginAsync sends DELETE /api/v1/settings/logins/{id}",
+            lastMethod == "DELETE" && lastPath == "/api/v1/settings/logins/l-1");
     }
 
     private sealed class StubHttpHandler : HttpMessageHandler

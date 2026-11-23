@@ -40,6 +40,12 @@ public sealed class LocalPrefs
     [JsonPropertyName("pinned_messages")] public Dictionary<string, List<string>> PinnedMessages { get; set; } = new();
     /// <summary>Bot ids whose first-run creation card was dismissed on this PC.</summary>
     [JsonPropertyName("dismissed_first_run")] public List<string> DismissedFirstRun { get; set; } = new();
+    /// <summary>Selected free TTS engine id (windows_sapi, edge_tts, piper, kokoro). No paid keys.</summary>
+    [JsonPropertyName("free_tts_engine")] public string? FreeTtsEngine { get; set; }
+    /// <summary>Selected free STT engine id (windows_dictation, whisper_local).</summary>
+    [JsonPropertyName("free_stt_engine")] public string? FreeSttEngine { get; set; }
+    /// <summary>Local read-aloud toggle on this PC using free speech engines.</summary>
+    [JsonPropertyName("local_read_aloud")] public bool LocalReadAloud { get; set; }
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 
