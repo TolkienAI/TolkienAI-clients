@@ -47,9 +47,12 @@ public partial class MainWindow
         if (id is not null) await OpenBotAsync(id);
     }
 
+    private int _openBotSeq;
+
     private async Task OpenBotAsync(string id)
     {
         if (_crew is null) return;
+        var seq = ++_openBotSeq;
         ClearError();
         _showClosedThreads = false;
         if (_crew.Bot(id)?.IsChief == true)
@@ -62,7 +65,9 @@ public partial class MainWindow
         try
         {
             await _crew.OpenBotAsync(id);
+            if (seq != _openBotSeq) return;
             await OpenLatestOrNewThreadAsync();
+            if (seq != _openBotSeq) return;
             if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: true);
         }
         catch (Exception ex) { ShowError(ex); }
@@ -181,6 +186,7 @@ public partial class MainWindow
     private void OnBackToThreads(object sender, RoutedEventArgs e)
     {
         if (_crew is null) return;
+        _openBotSeq++;
         _crew.CloseThread();
         Go(View.Threads);
     }

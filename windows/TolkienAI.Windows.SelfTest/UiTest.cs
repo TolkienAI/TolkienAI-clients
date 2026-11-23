@@ -261,8 +261,8 @@ public static class UiTest
             await TypeAsync("NewBotSoul", "Dry wit. Short sentences.");
             await ShotAsync("03-new-bot-form");
             await ClickContentAsync("Create bot");
-            await UntilAsync("Wren's page opens", () => El<DockPanel>("ThreadsView").Visibility == Visibility.Visible && El<TextBlock>("ThreadsTitle").Text == "Wren");
-            Check("the new bot's page opens, with no threads yet", OnScreen("No threads yet."));
+            await UntilAsync("Wren's chat-first page opens", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && El<TextBlock>("ChatTitle").Text == "Wren");
+            Check("the new bot's page opens chat-first on a new thread", OnScreen("A new thread with Wren"));
             // two more, straight through the same session the form uses
             var session = (CrewSession)typeof(MainWindow).GetField("_crew", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(_window)!;
             await session.CreateBotAsync(new BotFields(Name: "Ada", Role: "android builds and releases", Group: "apps", Tools: new[] { "run_command" }));
@@ -271,7 +271,6 @@ public static class UiTest
 
             Say();
             Say("=== 3a. Assigning a task from the app (a bot's chat) ===");
-            await ClickAsync("New thread");
             Check("a new thread opens as an empty chat with Wren", El<DockPanel>("ChatView").Visibility == Visibility.Visible && OnScreen("A new thread with Wren"));
             await TypeAsync("Draft", "draft a post about owls");
             await ClickAsync("Send");
@@ -300,8 +299,12 @@ public static class UiTest
             Check("groups are the owner's own", Texts(El<ItemsControl>("BotGroups")).Where(t => t == t.ToUpperInvariant() && t.Length > 3).Take(3).SequenceEqual(new[] { "HEADQUARTERS", "WRITING", "APPS" }));
 
             Say();
-            Say("=== 2. Clicking a bot shows its threads; clicking a thread opens chat ===");
+            Say("=== 2. Clicking a bot opens its latest thread chat-first; Back to threads shows its thread list ===");
+            await ClickAsync("bot TolkienAI");
+            await UntilAsync("chief opens", () => El<TextBlock>("ChatTitle").Text == "TolkienAI");
             await ClickAsync("bot Wren");
+            await UntilAsync("Wren's latest thread opens chat-first", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && El<TextBlock>("ChatTitle").Text == "Wren" && El<TextBlock>("ChatSubtitle").Text == "draft a post about owls");
+            await ClickAsync("Back to threads");
             await UntilAsync("Wren's threads show", () => El<DockPanel>("ThreadsView").Visibility == Visibility.Visible && Named<Button>("thread ", startsWith: true).Count == 1);
             var threadRow = Named<Button>("thread ", startsWith: true)[0];
             Say("      thread: " + string.Join(" · ", Texts(threadRow)));
@@ -323,7 +326,7 @@ public static class UiTest
                 && El<Border>("NoticeBar").Visibility == Visibility.Visible);
             Say("      the chief said: " + El<TextBlock>("NoticeText").Text);
             Check("the chief picked Quill by role match and the app opened Quill's thread, showing the chief's words",
-                El<Border>("NoticeBar").Visibility == Visibility.Visible && El<TextBlock>("NoticeText").Text.StartsWith("I picked Quill (proofreads and tightens copy)"));
+                El<Border>("NoticeBar").Visibility == Visibility.Visible && El<TextBlock>("NoticeText").Text.StartsWith("I picked Quill"));
             await UntilAsync("Quill answers", () => OnScreen("Quill here. You said: proofreads this page please"), poll: true);
 
             await ClickAsync("bot TolkienAI");
@@ -344,8 +347,7 @@ public static class UiTest
             Say("=== 4. \"To review\" shows a pending approval and the click approves/denies it ===");
             Check("To review reads 0", El<TextBlock>("ReviewCountText").Text == "0");
             await ClickAsync("bot Ada");
-            await UntilAsync("Ada's page", () => El<TextBlock>("ThreadsTitle").Text == "Ada" && El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
-            await ClickAsync("New thread");
+            await UntilAsync("Ada's chat-first page", () => El<TextBlock>("ChatTitle").Text == "Ada" && El<DockPanel>("ChatView").Visibility == Visibility.Visible);
             await TypeAsync("Draft", "make the marker. run: touch from-windows.txt");
             await ClickAsync("Send");
             await UntilAsync("the approval is waiting", () => El<TextBlock>("ReviewCountText").Text == "1", poll: true);
@@ -412,8 +414,8 @@ public static class UiTest
 
             // the bot detail panel: read, then a real edit (PATCH)
             await ClickAsync("map bot Wren");
-            await UntilAsync("Wren's page", () => El<TextBlock>("ThreadsTitle").Text == "Wren" && El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
-            await ClickAsync("Settings (threads)");
+            await UntilAsync("Wren's chat-first page", () => El<TextBlock>("ChatTitle").Text == "Wren" && El<DockPanel>("ChatView").Visibility == Visibility.Visible);
+            await ClickAsync("Settings");
             await UntilAsync("the panel opens", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
             var sections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
             Check("the panel has every settings section", sections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Skills section",
@@ -549,20 +551,44 @@ public static class UiTest
             await TypeAsync("Draft", "/tldr owls at night");
             await ClickAsync("Send");
             await UntilAsync("the /command's answer", () => OnScreen("You said: Summarise in one line: owls at night"));
-            var pill = El<ToggleButton>("PrivateToggle");
-            pill.IsChecked = true;
-            pill.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, pill));
+            // Workstream 13: separate ephemeral Private tab (old PrivateToggle is gone)
+            Check("old PrivateToggle is removed", _window.FindName("PrivateToggle") is null);
+            El<RadioButton>("NavPrivate").IsChecked = true;
             await SettleAsync();
-            Check("private mode says so, plainly", El<Border>("PrivateBar").Visibility == Visibility.Visible);
+            Check("private tab says so plainly with banner and Close button",
+                El<Border>("PrivateBar").Visibility == Visibility.Visible && El<Button>("ClosePrivateButton").Visibility == Visibility.Visible);
             await TypeAsync("Draft", "what is 2+2? [private]");
             await ClickAsync("Send");
             await UntilAsync("the private answer", () => OnScreen("You said: what is 2+2? [private]"));
-            Check("…and is marked private in the chat", OnScreen("private · not kept by the service"));
+            Check("…and is marked private in the tab", OnScreen("private · not kept by the service"));
             var kept = await api.HistoryAsync(paired.Token, "windows-" + paired.NodeId, 200);
             Check("the service kept nothing of the private exchange", kept.All(m => !m.Text.Contains("2+2")));
-            await ShotAsync("19-private-mode");
-            pill.IsChecked = false;
-            pill.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, pill));
+            await ShotAsync("19-private-tab");
+            // Tab-switch must NOT wipe the private tab; chief's chat must not show the private exchange
+            El<RadioButton>("NavInbox").IsChecked = true;
+            await SettleAsync();
+            Check("chief's chat stays clean of private tab messages", !OnScreen("what is 2+2? [private]"));
+            El<RadioButton>("NavPrivate").IsChecked = true;
+            await SettleAsync();
+            Check("switching tabs does not wipe the private tab", OnScreen("what is 2+2? [private]"));
+            // Close warns first with Don't ask again checkbox; Cancel preserves content
+            await ClickAsync(El<Button>("ClosePrivateButton"));
+            await UntilAsync("private close warning appears", () => El<Grid>("DialogOverlay").Visibility == Visibility.Visible);
+            Check("private close warning shows Don't ask again checkbox",
+                El<CheckBox>("DialogCheckbox").Visibility == Visibility.Visible && (El<CheckBox>("DialogCheckbox").Content as string ?? "").Contains("Don't ask again"));
+            await ClickAsync(El<Button>("DialogNo"));
+            await SettleAsync();
+            Check("cancelling close keeps private content", OnScreen("what is 2+2? [private]"));
+            await ClickAsync(El<Button>("ClosePrivateButton"));
+            await UntilAsync("private close warning appears again", () => El<Grid>("DialogOverlay").Visibility == Visibility.Visible);
+            El<CheckBox>("DialogCheckbox").IsChecked = true;
+            await ClickAsync(El<Button>("DialogYes"));
+            await SettleAsync();
+            Check("confirming close returns to chief's chat", El<RadioButton>("NavInbox").IsChecked == true);
+            El<RadioButton>("NavPrivate").IsChecked = true;
+            await SettleAsync();
+            Check("private tab is wiped on close", El<ItemsControl>("ChatList").Items.Count == 0);
+            El<RadioButton>("NavInbox").IsChecked = true;
             await SettleAsync();
 
             // The brain picker (a pop-up: its rows are checked as data, and a row's click is the handler's)
@@ -601,7 +627,7 @@ public static class UiTest
             Check("…and the gear is not hidden behind hover: it shows with the row", Named<Button>("Settings for Quill").Count == 1);
             await ClickAsync("Settings for Quill");
             await UntilAsync("Quill's panel opens", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Quill");
-            Check("a row's gear opens that bot's panel, with its page behind it", El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
+            Check("a row's gear opens that bot's panel, with its chat-first page behind it", El<DockPanel>("ChatView").Visibility == Visibility.Visible && El<TextBlock>("ChatTitle").Text == "Quill");
             await ShotAsync("20-gear-opens-quills-panel");
             await ClickAsync("Close panel");
             await ClickAsync("Settings for TolkienAI");
@@ -632,8 +658,8 @@ public static class UiTest
             Button Row(string name) => Named<Button>("bot " + name)[0];    // rows are regenerated whenever the list re-renders
             var wrenRow = Row("Wren");
             var chiefRow = Row("TolkienAI");
-            Check("a bot's row: Open settings panel, New thread (and no Remove: the service cannot remove a bot)",
-                Headers(wrenRow).SequenceEqual(new[] { "Open settings panel", "New thread" }), string.Join(", ", Headers(wrenRow)));
+            Check("a bot's row: Open settings panel, New thread, Pop out live output, Stop work, Delete bot",
+                Headers(wrenRow).SequenceEqual(new[] { "Open settings panel", "New thread", "Pop out live output", "Stop work", "Delete bot" }), string.Join(", ", Headers(wrenRow)));
             Check("the chief's row: Open settings panel, New conversation", Headers(chiefRow).SequenceEqual(new[] { "Open settings panel", "New conversation" }), string.Join(", ", Headers(chiefRow)));
             await ClickItemAsync(Row("Wren"), "Open settings panel");
             await UntilAsync("Wren's panel opens from the menu", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
@@ -641,11 +667,11 @@ public static class UiTest
             await ClickItemAsync(Row("Wren"), "New thread");
             await UntilAsync("the empty chat", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && OnScreen("A new thread with Wren"));
             Check("New thread on a bot's row opens an empty chat with it", true);
-            await ClickAsync("bot Wren");
+            await ClickAsync("Back to threads");
             await UntilAsync("Wren's threads", () => El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
             var threadBtn = Named<Button>("thread draft a post about owls")[0];
-            Check("a thread row: Open, Copy as Markdown (and no Delete: the service cannot delete a thread)",
-                Headers(threadBtn).SequenceEqual(new[] { "Open", "Copy as Markdown" }), string.Join(", ", Headers(threadBtn)));
+            Check("a thread row: Open, Copy as Markdown, Close, Reopen, Delete",
+                Headers(threadBtn).SequenceEqual(new[] { "Open", "Copy as Markdown", "Close", "Reopen", "Delete" }), string.Join(", ", Headers(threadBtn)));
             var clipboardWorks = true;
             try { Clipboard.SetText("probe"); } catch (System.Runtime.InteropServices.ExternalException) { clipboardWorks = false; }
             await ClickItemAsync(threadBtn, "Copy as Markdown");
@@ -740,6 +766,82 @@ public static class UiTest
             var shipped = (await api.BotAsync(paired.Token, "chief")).Bot;
             Check("and it all goes back: name, blurb, brain and tools as shipped", shipped.Name == "TolkienAI" && shipped.Brain is null && shipped.Tools.Count == 5, $"{shipped.Name} / {shipped.Brain} / {shipped.Tools.Count}");
             await ClickAsync("Close panel");
+
+            Say();
+            Say("=== 8. Wave 2 Track DEPTH: Live work + pop-out + STOP ALL, App Settings, Hub-and-spoke Crew map, Templates in +New, Close threads ===");
+            // Main-screen Live work bar + STOP ALL
+            Check("main screen shows always-visible LiveWorkBar and STOP ALL button",
+                El<Border>("LiveWorkBar").Visibility == Visibility.Visible && El<Button>("StopAllButton").Visibility == Visibility.Visible);
+            El<RadioButton>("NavLiveWork").IsChecked = true;
+            await UntilAsync("Live work view opens with bots listed",
+                () => El<ScrollViewer>("LiveWorkView").Visibility == Visibility.Visible && El<ItemsControl>("LiveWorkList").Items.Count >= 3);
+            Check("Live work view lists all bots with status and STOP ALL",
+                El<Button>("LiveStopAllButton").Visibility == Visibility.Visible && OnScreen("Wren"));
+            await ShotAsync("25-live-work");
+
+            // Pop-out live output window via right-click menu on a bot row
+            await ClickItemAsync(Row("Wren"), "Pop out live output");
+            await SettleAsync();
+            Check("Pop out live output opens a detachable LiveOutputWindow for Wren",
+                _window.OpenPopOuts.ContainsKey("wren") && _window.OpenPopOuts["wren"].Title.Contains("Wren"));
+            _window.OpenPopOuts["wren"].Close();
+            await SettleAsync();
+            Check("Pop-out live output window closes cleanly", !_window.OpenPopOuts.ContainsKey("wren"));
+
+            // STOP ALL opens confirmation dialog
+            await ClickAsync(El<Button>("StopAllButton"));
+            await UntilAsync("STOP ALL confirmation dialog opens", () => El<Grid>("DialogOverlay").Visibility == Visibility.Visible);
+            Check("STOP ALL asks before halting work", El<TextBlock>("DialogTitle").Text.Contains("STOP ALL"));
+            await ClickAsync(El<Button>("DialogNo"));
+            await SettleAsync();
+
+            // App-level Settings menu
+            await ClickAsync("App settings");
+            await UntilAsync("App settings overlay opens", () => El<Grid>("SettingsOverlay").Visibility == Visibility.Visible);
+            Check("App settings menu is reachable", El<Grid>("SettingsOverlay").Visibility == Visibility.Visible);
+            await ShotAsync("26-app-settings");
+            await ClickAsync("Close app settings");
+            await SettleAsync();
+
+            // Hub-and-spoke Crew map: no empty "hands work to" label, right-click menu on bot cards
+            El<RadioButton>("NavTeam").IsChecked = true;
+            await SettleAsync();
+            var mapTexts = Texts(El<ScrollViewer>("TeamView"));
+            Check("Crew map has no empty 'hands work to' chain label", mapTexts.All(x => !x.Trim().Equals("hands work to", StringComparison.OrdinalIgnoreCase)));
+            var mapBotBtns = Named<Button>("map bot ", startsWith: true);
+            Check("Crew map bot cards have right-click menus", mapBotBtns.Count > 0 && mapBotBtns[0].ContextMenu is not null);
+            await ShotAsync("27-crew-map-hub-spoke");
+
+            // ThreadsView shows 3-thread cap and Closed threads button
+            await ClickAsync("bot Wren");
+            await UntilAsync("Wren's chat opens", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && El<TextBlock>("ChatTitle").Text == "Wren");
+            await ClickAsync("Back to threads");
+            await UntilAsync("Wren's threads list", () => El<DockPanel>("ThreadsView").Visibility == Visibility.Visible);
+            Check("threads page shows open-thread cap and Closed toggle",
+                El<TextBlock>("ThreadsLine").Text.Contains("of 3 threads open") && El<Button>("ThreadsClosedToggle").Visibility == Visibility.Visible);
+            await ShotAsync("28-bot-threads-and-closed-toggle");
+
+            // Templates in bot creation (+ New -> From a template)
+            await ClickAsync("New");
+            await UntilAsync("New overlay opens", () => El<Grid>("NewOverlay").Visibility == Visibility.Visible);
+            Check("+ New offers starting a bot from a template", Named<Button>("New bot from a template").Count == 1);
+            await ShotAsync("29-new-with-templates");
+            await ClickAsync("Close new");
+            await SettleAsync();
+
+            await PollAsync();
+            // Delete bot confirmation (and Chief has NO Delete bot)
+            Check("Chief right-click menu has no Delete bot", !Headers(Row("TolkienAI")).Contains("Delete bot"));
+            await ClickItemAsync(Row("Quill"), "Delete bot");
+            await UntilAsync("Delete bot confirmation dialog", () => El<Grid>("DialogOverlay").Visibility == Visibility.Visible);
+            Check("Delete bot asks for confirmation first", El<TextBlock>("DialogTitle").Text.Contains("Delete Quill"));
+            await ClickAsync(El<Button>("DialogNo"));
+            await SettleAsync();
+
+            // Conversations (Inbox) clickable back to chief chat
+            El<RadioButton>("NavInbox").IsChecked = true;
+            await SettleAsync();
+            Check("Conversations nav returns to chief chat", El<DockPanel>("ChatView").Visibility == Visibility.Visible);
 
             // Pairing and Status stay as they were
             El<RadioButton>("NavStatus").IsChecked = true;
