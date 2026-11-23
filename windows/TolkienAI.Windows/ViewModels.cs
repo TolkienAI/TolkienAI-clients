@@ -76,9 +76,23 @@ public abstract class Observable : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-/// <summary>One bubble in the thread.</summary>
-public sealed class ChatMessage
+/// <summary>One emoji reaction pill beneath a chat message.</summary>
+public sealed class ReactionChip
 {
+    public string MessageId { get; init; } = "";
+    public string Emoji { get; init; } = "";
+    public int Count { get; init; } = 1;
+    public string Label => Count > 1 ? $"{Emoji} {Count}" : Emoji;
+    public string AutomationName => $"Toggle {Emoji} reaction";
+}
+
+/// <summary>One bubble in the thread.</summary>
+public sealed class ChatMessage : Observable
+{
+    private bool _pinned;
+    private List<ReactionChip> _reactions = new();
+
+    public string Id { get; init; } = "";
     public bool IsMine { get; init; }
     public string Text { get; init; } = "";
     /// <summary>Small print under an agent bubble: notes, tools used, token counter.</summary>
@@ -95,6 +109,18 @@ public sealed class ChatMessage
     public bool IsError { get; init; }
     /// <summary>The owner's line of a private (Q&amp;A-only) exchange: kept in this window only.</summary>
     public bool IsPrivate { get; init; }
+    public bool IsPinned
+    {
+        get => _pinned;
+        set { if (_pinned == value) return; _pinned = value; Changed(); Changed(nameof(PinMenuHeader)); }
+    }
+    public string PinMenuHeader => IsPinned ? "Unpin message" : "Pin message";
+    public List<ReactionChip> Reactions
+    {
+        get => _reactions;
+        set { _reactions = value; Changed(); Changed(nameof(HasReactions)); }
+    }
+    public bool HasReactions => _reactions.Count > 0;
     /// <summary>A bot's words sit on the page; only an error gets a ground of its own.</summary>
     public Brush BubbleBrush => IsError ? (Brush)Application.Current.Resources["BadSurface"] : Brushes.Transparent;
     /// <summary>The rule in the margin beside a bot's words: gold, or red for an error.</summary>
@@ -509,28 +535,63 @@ public sealed class Choice : Observable
     }
 }
 
-/// <summary>One provider row in the API Keys (Vault) section.</summary>
+/// <summary>One provider row in the API Keys (Vault) section, with per-provider setup steps.</summary>
 public sealed class VaultRow : Observable
 {
     private bool _editing;
-    private string _keyInput = "";
     public string Id { get; init; } = "";
     public string Label { get; init; } = "";
+    /// <summary>Named secret key when saving by secret name (e.g. ELEVENLABS_API_KEY); null for registered LLM providers.</summary>
+    public string? SecretName { get; init; }
     public bool Configured { get; init; }
     public bool NotConfigured => !Configured;
-    /// <summary>Last 4 characters only, as the service sends it — never the real key.</summary>
+    /// <summary>Masked suffix as the service sends it - never the real key.</summary>
     public string Masked { get; init; } = "";
-    public string StatusLine => Configured ? $"Key on file, ending {Masked}" : "No key set — this provider is skipped.";
+    public string Source { get; init; } = "";
+    public string ConsoleUrl { get; init; } = "";
+    public string ConsoleLabel { get; init; } = "";
+    public bool HasConsoleUrl => ConsoleUrl.Length > 0;
+    public string KeyHint { get; init; } = "Paste your API key";
+    public List<string> Steps { get; init; } = new();
+    public string StepsText => string.Join(Environment.NewLine, Steps.Select((s, i) => $"{i + 1}. {s}"));
+    public string StateBadge => Configured ? "✓ Ready" : "○ Not set";
+    public Brush StateBrush => (Brush)Application.Current.Resources[Configured ? "Ok" : "TextDim"];
+    public string StatusLine => Configured
+        ? (Masked.Length > 0 ? $"Key in {(Source.Length > 0 ? Source : "vault")}, ending {Masked}" : "Key stored in vault.")
+        : "No key set — add one here to enable this provider.";
     public bool Editing
     {
         get => _editing;
-        set { if (_editing == value) return; _editing = value; if (!value) KeyInput = ""; Changed(); }
+        set { if (_editing == value) return; _editing = value; Changed(); }
     }
-    public string KeyInput
+    public string AddActionName => $"Add key for {Label}";
+    public string ChangeActionName => $"Change key for {Label}";
+}
+
+/// <summary>One basic ability toggle (always starts OFF by default on new bots).</summary>
+public sealed class AbilityRow : Observable
+{
+    private bool _on;
+    public string Id { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Description { get; init; } = "";
+    public bool On
     {
-        get => _keyInput;
-        set { if (_keyInput == value) return; _keyInput = value; Changed(); }
+        get => _on;
+        set { if (_on == value) return; _on = value; Changed(); Changed(nameof(StateTag)); }
     }
+    public string StateTag => On ? "● ON" : "○ OFF";
+    public string AutomationName => $"Ability {Title}";
+}
+
+/// <summary>One pinned message shown in the thread's pinned bar.</summary>
+public sealed class PinnedRow
+{
+    public string MessageId { get; init; } = "";
+    public string Preview { get; init; } = "";
+    public string Who { get; init; } = "";
+    public string JumpName => $"Jump to pinned message from {Who}";
+    public string UnpinName => $"Unpin message from {Who}";
 }
 
 /// <summary>A row of the @ hint above the composer.</summary>

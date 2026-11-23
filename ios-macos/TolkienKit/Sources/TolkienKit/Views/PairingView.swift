@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Pairing: the address of the service (a tailnet address) and the one-time code from `tolkienai pair`
-/// on the server. The token is stored in the Keychain by AppModel and never shown.
+/// on your service host. The token is stored in the Keychain by AppModel and never shown.
 public struct PairingView: View {
     @EnvironmentObject var app: AppModel
     @State private var url = "https://"

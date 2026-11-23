@@ -3,6 +3,15 @@ package ai.tolkien.client.ui
 import ai.tolkien.client.api.Approval
 import ai.tolkien.client.crew.Transcript
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,16 +47,46 @@ import kotlinx.coroutines.delay
  *
  * [who] names the bot that asked, where that is not obvious from the chat it is in.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ApprovalCard(
     a: Approval, busy: Boolean, decide: (String, Boolean) -> Unit, modifier: Modifier = Modifier,
     compact: Boolean = false, who: String = "",
+    onFeedback: (String) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    var showMenu by remember { mutableStateOf(false) }
     val now by produceNow()
     val leftS = if (a.pending && a.expiresEpoch > 0) (a.expiresEpoch - now / 1000.0).coerceAtLeast(0.0) else null
+    if (showMenu) {
+        LongPressSheet(
+            title = a.kind.ifBlank { "Approval" }.replace('_', ' '),
+            subtitle = a.action,
+            actions = listOf(
+                SheetAction("Copy action", "Copy the exact command or request") {
+                    clipboard.setText(AnnotatedString(a.action))
+                    onFeedback("Copied approval action")
+                },
+                SheetAction("Copy approval ID", a.id) {
+                    clipboard.setText(AnnotatedString(a.id))
+                    onFeedback("Copied approval ID")
+                },
+            ),
+            onDismiss = { showMenu = false },
+        )
+    }
     Surface(
-        modifier = modifier.fillMaxWidth(), color = cs.surfaceContainer, shape = MaterialTheme.shapes.large,
+        modifier = modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).combinedClickable(
+            onClick = {},
+            onLongClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                showMenu = true
+            },
+            onLongClickLabel = "Approval actions",
+        ),
+        color = cs.surfaceContainer, shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, if (a.pending) cs.primary else cs.outlineVariant),
     ) {
         Column(Modifier.padding(if (compact) 12.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)) {

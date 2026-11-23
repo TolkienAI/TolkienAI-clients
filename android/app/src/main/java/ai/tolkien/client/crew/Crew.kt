@@ -199,7 +199,7 @@ object Transcript {
 
     private fun taskFooter(t: CrewTask): String {
         val tools = t.toolsUsed.joinToString("\n") { "${it.tool.ifBlank { "tool" }} · ${it.status} · ${it.action}" }
-        val usage = if (t.brain.isBlank()) "" else "${t.brain} · ${t.totalTokens} tok"
+        val usage = if (t.brain.isBlank()) "" else "${t.brain} · ${t.totalTokens} tokens"
         return listOf(t.note, tools, usage).filter { it.isNotBlank() }.joinToString("\n")
     }
 

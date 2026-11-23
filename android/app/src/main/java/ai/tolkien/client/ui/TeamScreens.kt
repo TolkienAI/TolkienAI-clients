@@ -10,7 +10,14 @@ import ai.tolkien.client.crew.TeamCard
 import ai.tolkien.client.crew.Transcript
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,11 +80,29 @@ internal fun Notice(title: String, body: String) {
 // ---------------------------------------------------------------- a bot's page: its threads
 
 /** Tap a bot: its threads and tasks. Tap a thread: the chat. The box at the bottom starts a new thread. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BotPage(vm: AppViewModel) {
     val detail = vm.crew.openBot ?: return
     val cs = MaterialTheme.colorScheme
     val bot = detail.bot
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    var menuThread by remember { mutableStateOf<ai.tolkien.client.api.BotThread?>(null) }
+    menuThread?.let { t ->
+        LongPressSheet(
+            title = t.title,
+            subtitle = "${bot.name} · ${Team.threadLine(t)}",
+            actions = listOf(
+                SheetAction("Open thread") { vm.openThread(t.id) },
+                SheetAction("Copy thread title", t.title) { clipboard.setText(AnnotatedString(t.title)) },
+                SheetAction("Copy thread ID", t.id) { clipboard.setText(AnnotatedString(t.id)) },
+                SheetAction("New thread with ${bot.name}") { vm.newThread() },
+                SheetAction("${bot.name} settings") { vm.openSettings(bot.id) },
+            ),
+            onDismiss = { menuThread = null },
+        )
+    }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -92,8 +117,11 @@ fun BotPage(vm: AppViewModel) {
             items(detail.threads, key = { it.id }) { t ->
                 Surface(color = cs.surfaceContainer, shape = MaterialTheme.shapes.large,
                     border = BorderStroke(1.dp, if (t.status == "waiting-review") cs.tertiary else cs.outlineVariant),
-                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { vm.openThread(t.id) }
-                        .semantics { contentDescription = "thread ${t.title}" }) {
+                    modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).combinedClickable(
+                        onClick = { vm.openThread(t.id) },
+                        onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuThread = t },
+                        onLongClickLabel = "Thread actions",
+                    ).semantics { contentDescription = "thread ${t.title}" }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -121,13 +149,29 @@ fun BotPage(vm: AppViewModel) {
 // ---------------------------------------------------------------- team map
 
 /** Departments as cards holding their bots, the chief above them, and how work flows between them. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun TeamMapScreen(vm: AppViewModel) {
     val cs = MaterialTheme.colorScheme
     val crew = vm.crew
     val chief = crew.chief
     val departments = crew.departments.filter { d -> d.bots.any { !it.isChief } || d.group.isNotEmpty() }
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    var menuBot by remember { mutableStateOf<Bot?>(null) }
+    menuBot?.let { b ->
+        LongPressSheet(
+            title = b.name,
+            subtitle = b.role.ifBlank { if (b.isChief) "Chief of Staff" else "Bot" },
+            actions = listOf(
+                SheetAction("Open chat") { if (b.isChief) vm.openChief() else vm.openBot(b.id) },
+                SheetAction("Bot settings") { vm.openSettings(b.id) },
+                SheetAction("New task") { vm.showNew(NewSheet.NewTask(b.id)) },
+                SheetAction("Copy bot name", b.name) { clipboard.setText(AnnotatedString(b.name)) },
+            ),
+            onDismiss = { menuBot = null },
+        )
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -144,7 +188,7 @@ fun TeamMapScreen(vm: AppViewModel) {
         }
         if (chief != null) item {
             Surface(color = cs.primaryContainer, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)),
-                modifier = Modifier.clip(RoundedCornerShape(22.dp)).clickable { vm.openChief() }) {
+                modifier = Modifier.clip(RoundedCornerShape(22.dp)).combinedClickable(onClick = { vm.openChief() }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuBot = chief }, onLongClickLabel = "Chief actions")) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BotAvatar(chief.avatar, 44.dp, status = chief.status)
@@ -173,7 +217,7 @@ fun TeamMapScreen(vm: AppViewModel) {
                             modifier = Modifier.semantics { contentDescription = "Add a bot to ${dept.title}" }) { Text("+ Add") }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        dept.bots.filter { !it.isChief }.forEach { bot -> MapBot(bot) { vm.openBot(bot.id) } }
+                        dept.bots.filter { !it.isChief }.forEach { bot -> MapBot(bot, onClick = { vm.openBot(bot.id) }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuBot = bot }) }
                     }
                 }
             }
@@ -200,12 +244,17 @@ private fun Flow(label: String) {
 }
 
 /** A bot on the map: avatar, name, role tag, model badge. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MapBot(bot: Bot, onClick: () -> Unit) {
+private fun MapBot(bot: Bot, onClick: () -> Unit, onLongClick: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, if (bot.status == "waiting-review") cs.tertiary else cs.outlineVariant),
-        modifier = Modifier.width(158.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
+        modifier = Modifier.width(158.dp).clip(RoundedCornerShape(18.dp)).combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onLongClickLabel = "Bot actions",
+        )) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BotAvatar(bot.avatar, 36.dp, status = bot.status)
@@ -239,7 +288,7 @@ fun ApprovalsHistoryScreen(vm: AppViewModel) {
             Text("Past decisions only — ${past.size} so far.", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         items(past, key = { it.id }) { a ->
-            ApprovalCard(a, busy = true, decide = { _, _ -> },
+            ApprovalCard(a, busy = true, decide = { _, _ -> }, onFeedback = { vm.showMessage(it) },
                 who = listOf(names[a.botId.ifBlank { "chief" }]?.let { "asked by $it" } ?: "", a.door.takeIf { it.isNotBlank() }?.let { "through $it" } ?: "")
                     .filter { it.isNotBlank() }.joinToString(" · "))
         }

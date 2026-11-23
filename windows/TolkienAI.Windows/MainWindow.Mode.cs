@@ -7,21 +7,16 @@ namespace TolkienAI.Windows;
 
 public partial class MainWindow
 {
-    // ----- Simple or Advanced -----
-    // Simple is the whole app for most days: the chief and the bots, approvals, handing out work, the team map and its
-    // history, and a bot's name, face, soul, memory and past conversations. Advanced adds the rest: Templates, the token
-    // counter and LLM (brain) picker, usage and the audit log, and every other bot setting. A fresh install opens in
-    // Simple with no question asked. The switch (top bar, the ⋯ menu's View row, and the note under a bot's settings)
-    // works at once, needs no restart, and is remembered on this PC.
-
     private bool _advanced;
-    private bool _modeSync;                          // the four switches are being lined up: not a pick
+    private bool _modeSync;
 
-    /// <summary>Bot settings only Advanced shows. Simple keeps Overview, Identity, Soul, Memory and History.</summary>
+    /// <summary>
+    /// Bot settings only Advanced shows. Simple keeps Overview, Identity, Soul, Recall (Memory), Voice &amp; alerts,
+    /// and History so free local voice setup is accessible without switching to Advanced.
+    /// </summary>
     private IEnumerable<Border> AdvancedSections =>
-        new[] { CardSkills, CardLibrary, CardRoutines, CardAccess, CardModel, CardPermissions, CardVoice, CardCommands, CardUsage };
+        new[] { CardSkills, CardLibrary, CardRoutines, CardAccess, CardModel, CardPermissions, CardCommands, CardUsage };
 
-    /// <summary>Is the app showing everything right now?</summary>
     internal bool Advanced => _advanced;
 
     private void OnModePicked(object sender, RoutedEventArgs e)
@@ -30,10 +25,13 @@ public partial class MainWindow
         ApplyMode(picked == ModeAdvanced || picked == MenuModeAdvanced, save: true);
     }
 
-    // The switch at the foot of a bot's settings: Simple shows every setting from there, and Advanced goes back.
     private void OnSheetMode(object sender, RoutedEventArgs e) => ApplyMode(!_advanced, save: true);
 
-    /// <summary>Shows Simple or Advanced everywhere at once; <paramref name="save"/> remembers it on this PC.</summary>
+    /// <summary>
+    /// Switches Simple / Advanced everywhere at once. Outside settings, toggling Advanced visibly reveals
+    /// power-user navigation tabs (Starters, Decision log, Status), the chat token counter + LLM override picker,
+    /// the advanced mode badge on the main view, and extra menu items.
+    /// </summary>
     private void ApplyMode(bool advanced, bool save)
     {
         _advanced = advanced;
@@ -52,21 +50,27 @@ public partial class MainWindow
 
         var advancedOnly = advanced ? Visibility.Visible : Visibility.Collapsed;
         NavTemplates.Visibility = advancedOnly;
+        NavHistory.Visibility = advancedOnly;
+        NavStatus.Visibility = advancedOnly;
         TokenChip.Visibility = advancedOnly;
         BrainButton.Visibility = advancedOnly;
         MenuUsageRow.Visibility = advancedOnly;
         MenuActivity.Visibility = advancedOnly;
+        if (ModeViewBadge is not null)
+        {
+            ModeViewBadge.Text = advanced ? "◆ Advanced · all tabs & controls" : "○ Simple · essentials";
+            ModeViewBadge.Foreground = (System.Windows.Media.Brush)FindResource(advanced ? "Gold" : "TextFaint");
+        }
         PanelModeLine.Text = advanced
             ? "Showing every setting (Advanced)."
-            : "Simple shows the essentials. Skills, library, routines, access, the LLM (brain), permissions, alerts, commands and usage are in Advanced.";
+            : "Simple shows the essentials (including free local Voice). Skills, library, routines, access, LLM (brain), permissions, commands and usage are in Advanced.";
         PanelModeAction.Text = advanced ? "Back to Simple" : "Show every setting";
         PanelModeIcon.Data = (System.Windows.Media.Geometry)FindResource(advanced ? "IcoSimple" : "IcoAdvanced");
         System.Windows.Automation.AutomationProperties.SetName(PanelModeSwitch, PanelModeAction.Text);
-        if (!advanced && _view == View.Templates) Go(View.Chief);
+        if (!advanced && _view is View.Templates or View.History or View.Status) Go(View.Chief);
         ApplyPanelSearch();
     }
 
-    // The bench scrolls sideways: the mouse wheel moves it along instead of doing nothing.
     private void OnBenchWheel(object sender, MouseWheelEventArgs e)
     {
         if (sender is not ScrollViewer bench || bench.ScrollableWidth <= 0) return;

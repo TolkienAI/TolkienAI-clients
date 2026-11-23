@@ -11,11 +11,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
@@ -41,33 +45,44 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** Who is on the other side of a chat pane: drawn beside each of its bubbles. */
 data class Speaker(val name: String, val color: String, val glyph: String, val isChief: Boolean, val avatar: ai.tolkien.client.api.Avatar? = null)
 
 /**
  * The chat pane, the same for the chief and for a bot's thread: bubbles with timestamps, approvals
- * inline where they were asked, the pending ones pinned above the composer, and the composer itself
- * (attachment and voice buttons, and the @ hint).
+ * inline where they were asked, the pending ones pinned above the composer, long-press actions on
+ * messages and approvals, and the composer itself (attachment and voice buttons, and the @ hint).
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ChatPane(
     items: List<ChatItem>, pinned: List<Approval>, speaker: Speaker, thinking: Boolean, busy: Boolean, canSend: Boolean,
@@ -77,14 +92,87 @@ fun ChatPane(
     /** A strip above the composer: the brain, private mode, the token counter. */
     strip: @Composable () -> Unit = {},
     empty: @Composable () -> Unit = {},
+    onFeedback: (String) -> Unit = {},
 ) {
-    // A TextFieldValue, not a String: tapping an @ hint replaces the text and puts the cursor at its end,
-    // which also tells the keyboard to drop whatever word it was still composing.
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    val cs = MaterialTheme.colorScheme
+
+    var activeMenuMessage by remember { mutableStateOf<ChatItem.Message?>(null) }
+    var reactions by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var pinnedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var replyTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var forkContext by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val pinnedMessages = remember(items, pinnedIds) {
+        items.filterIsInstance<ChatItem.Message>().filter { it.key in pinnedIds }
+    }
+
     val count = items.size + if (thinking) 1 else 0
     LaunchedEffect(count, pinned.size) { if (count > 0) listState.animateScrollToItem(count - 1) }
+
+    activeMenuMessage?.let { target ->
+        val who = if (target.fromOwner) "You" else speaker.name
+        MessageLongPressSheet(
+            who = who,
+            message = target,
+            isPinned = target.key in pinnedIds,
+            onReact = { emoji -> reactions = ChatActionFormatter.toggleReaction(reactions, target.key, emoji) },
+            onReply = {
+                replyTarget = who to ChatActionFormatter.snippet(target.text, 120)
+                onFeedback("Replying to $who")
+            },
+            onTogglePin = {
+                val adding = target.key !in pinnedIds
+                pinnedIds = ChatActionFormatter.togglePin(pinnedIds, target.key)
+                onFeedback(if (adding) "Message pinned" else "Message unpinned")
+            },
+            onCopyText = {
+                clipboard.setText(AnnotatedString(target.text))
+                onFeedback("Copied message")
+            },
+            onCopyId = {
+                clipboard.setText(AnnotatedString(target.key))
+                onFeedback("Copied message ID")
+            },
+            onFork = {
+                val ctx = ChatActionFormatter.buildForkContext(items, target.key, speaker.name)
+                if (ctx.isNotBlank()) {
+                    forkContext = "Forked from $who's message" to ctx
+                    onFeedback("Conversation forked ? send a message to continue")
+                }
+            },
+            onDismiss = { activeMenuMessage = null },
+        )
+    }
+
     Column(Modifier.fillMaxSize()) {
+        if (pinnedMessages.isNotEmpty()) {
+            Surface(color = cs.surfaceContainer, border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("PINNED IN THIS CHAT", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                    pinnedMessages.forEach { pm ->
+                        val pmWho = if (pm.fromOwner) "You" else speaker.name
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
+                                val idx = items.indexOfFirst { it.key == pm.key }
+                                if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+                            }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("\uD83D\uDCCC $pmWho: ${ChatActionFormatter.snippet(pm.text, 64)}",
+                                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            TextButton({ pinnedIds = pinnedIds - pm.key }) { Text("Unpin", style = MaterialTheme.typography.labelSmall) }
+                        }
+                    }
+                }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (count == 0) {
                 Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { empty() }
@@ -93,9 +181,21 @@ fun ChatPane(
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(items, key = { it.key }) { item ->
                         when (item) {
-                            is ChatItem.Message -> Bubble(item, speaker)
+                            is ChatItem.Message -> Bubble(
+                                m = item,
+                                speaker = speaker,
+                                isPinned = item.key in pinnedIds,
+                                emojis = reactions[item.key].orEmpty(),
+                                onLongPress = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    activeMenuMessage = item
+                                },
+                                onToggleEmoji = { emoji ->
+                                    reactions = ChatActionFormatter.toggleReaction(reactions, item.key, emoji)
+                                },
+                            )
                             is ChatItem.Working -> Thinking(speaker, Transcript.statusWord(item.status), item.note)
-                            is ChatItem.Ask -> ApprovalCard(item.approval, busy, decide, Modifier.padding(horizontal = 4.dp))
+                            is ChatItem.Ask -> ApprovalCard(item.approval, busy, decide, Modifier.padding(horizontal = 4.dp), onFeedback = onFeedback)
                             is ChatItem.Note -> Text(item.text, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                                 textAlign = TextAlign.Center)
@@ -111,7 +211,7 @@ fun ChatPane(
         if (pinned.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                pinned.forEach { ApprovalCard(it, busy, decide, compact = true) }
+                pinned.forEach { ApprovalCard(it, busy, decide, compact = true, onFeedback = onFeedback) }
             }
         }
         val commands = commandHints(draft.text)
@@ -120,7 +220,7 @@ fun ChatPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 commands.forEach { c ->
                     AssistChip(onClick = { draft = TextFieldValue("/" + c.name + " ", TextRange(c.name.length + 2)) },
-                        label = { Text("/${c.name}  ·  ${c.description}", maxLines = 1) })
+                        label = { Text("/${c.name}  \u00b7  ${c.description}", maxLines = 1) })
                 }
             }
         }
@@ -131,11 +231,43 @@ fun ChatPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 hints.forEach { h ->
                     AssistChip(onClick = { draft = TextFieldValue(h.tag + " ", TextRange(h.tag.length + 1)) },
-                        label = { Text("${h.tag}  ·  ${h.label}", maxLines = 1) })
+                        label = { Text("${h.tag}  \u00b7  ${h.label}", maxLines = 1) })
                 }
             }
         }
-        Composer(draft, { draft = it }, canSend, placeholder, hint) { onSend(draft.text); draft = TextFieldValue("") }
+        replyTarget?.let { (who, snippet) ->
+            Surface(color = cs.surfaceContainer, border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Replying to $who", style = MaterialTheme.typography.labelSmall, color = cs.primary, fontWeight = FontWeight.SemiBold)
+                        Text(snippet, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton({ replyTarget = null }) { Text("Cancel") }
+                }
+            }
+        }
+        forkContext?.let { (label, _) ->
+            Surface(color = cs.surfaceContainer, border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton({ forkContext = null }) { Text("Cancel") }
+                }
+            }
+        }
+        Composer(draft, { draft = it }, canSend, placeholder, hint) {
+            val outgoing = ChatActionFormatter.decorateOutgoing(
+                draft.text,
+                replyTarget?.first,
+                replyTarget?.second,
+                forkContext?.second,
+            )
+            replyTarget = null
+            forkContext = null
+            draft = TextFieldValue("")
+            onSend(outgoing)
+        }
     }
 }
 
@@ -148,27 +280,61 @@ private fun SpeakerMark(speaker: Speaker, modifier: Modifier = Modifier, spinnin
     else BotAvatar(speaker.color, speaker.glyph, 28.dp, modifier)
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun Bubble(m: ChatItem.Message, speaker: Speaker) {
+private fun Bubble(
+    m: ChatItem.Message,
+    speaker: Speaker,
+    isPinned: Boolean = false,
+    emojis: List<String> = emptyList(),
+    onLongPress: () -> Unit = {},
+    onToggleEmoji: (String) -> Unit = {},
+) {
     val cs = MaterialTheme.colorScheme
     val mine = m.fromOwner
     val time = if (m.epoch > 0) Times.short(m.epoch) else ""
+    val shape = RoundedCornerShape(
+        topStart = 18.dp, topEnd = 18.dp,
+        bottomStart = if (mine) 18.dp else 4.dp, bottomEnd = if (mine) 4.dp else 18.dp,
+    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top) {
         if (!mine) SpeakerMark(speaker, Modifier.padding(top = 4.dp, end = 8.dp))
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 320.dp)) {
-            if (!mine && m.isReport) Pill(m.speaker.substringAfter("· ").ifBlank { "report" }, Tone.Accent, Modifier.padding(bottom = 4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = if (isPinned || (!mine && m.isReport)) 4.dp else 0.dp)) {
+                if (!mine && m.isReport) Pill(m.speaker.substringAfter("\u00b7 ").ifBlank { "report" }, Tone.Accent)
+                if (isPinned) Pill("\uD83D\uDCCC Pinned", Tone.Warn)
+            }
             Surface(
                 color = if (mine) cs.primaryContainer else if (m.isError) cs.errorContainer else cs.surfaceContainer,
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp,
-                    bottomStart = if (mine) 18.dp else 4.dp, bottomEnd = if (mine) 4.dp else 18.dp),
+                shape = shape,
                 border = if (mine) null else BorderStroke(1.dp, if (m.isError) cs.error.copy(alpha = 0.5f) else cs.outlineVariant),
+                modifier = Modifier.clip(shape).combinedClickable(
+                    onClick = {},
+                    onLongClick = onLongPress,
+                    onLongClickLabel = "Message actions",
+                ),
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    SelectionContainer { Text(m.text, style = MaterialTheme.typography.bodyLarge) }
+                    Text(m.text, style = MaterialTheme.typography.bodyLarge)
                     if (m.footer.isNotBlank()) {
                         Spacer(Modifier.size(6.dp))
                         Text(m.footer, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            if (emojis.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 4.dp)) {
+                    emojis.forEach { emoji ->
+                        Surface(
+                            color = cs.surfaceContainer,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, cs.outlineVariant),
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onToggleEmoji(emoji) },
+                        ) {
+                            Text("$emoji 1", Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
@@ -206,13 +372,12 @@ private fun Thinking(speaker: Speaker, status: String, note: String) {
 @Composable
 private fun Composer(text: TextFieldValue, onText: (TextFieldValue) -> Unit, canSend: Boolean, placeholder: String, hint: String, onSend: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    // Attachments and voice are not something the service takes yet: the buttons say so when tapped.
     var notYet by rememberSaveable { mutableStateOf("") }
     Surface(color = cs.surfaceContainerLow, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                IconButton({ notYet = "Attachments are not built yet — the service takes text only for now." },
-                    Modifier.size(44.dp).semantics { contentDescription = "Attach a file (not available yet)" }) {
+                IconButton({ notYet = "Attachments are coming soon \u2014 the service takes text only for now." },
+                    Modifier.size(44.dp).semantics { contentDescription = "Attach a file (coming soon)" }) {
                     Icon(Ico.Attach, null, tint = cs.onSurfaceVariant)
                 }
                 OutlinedTextField(
@@ -220,8 +385,8 @@ private fun Composer(text: TextFieldValue, onText: (TextFieldValue) -> Unit, can
                     placeholder = { Text(placeholder, maxLines = 1) }, maxLines = 5, shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
                 )
-                IconButton({ notYet = "Voice is not built yet — it arrives with the voice door." },
-                    Modifier.size(44.dp).semantics { contentDescription = "Voice (not available yet)" }) {
+                IconButton({ notYet = "Voice input is coming soon." },
+                    Modifier.size(44.dp).semantics { contentDescription = "Voice input (coming soon)" }) {
                     Icon(Ico.Mic, null, tint = cs.onSurfaceVariant)
                 }
                 IconButton(

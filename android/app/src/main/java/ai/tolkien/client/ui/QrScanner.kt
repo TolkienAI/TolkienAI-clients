@@ -115,7 +115,7 @@ fun QrScannerScreen(onResult: (String) -> Unit, onCancel: () -> Unit) {
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Point the camera at the QR code on the server", color = Color.White,
+            Text("Point the camera at the pairing QR code", color = Color.White,
                 modifier = Modifier.background(Color(0x99000000)).padding(8.dp))
             Box(Modifier.weight(1f))
             Button(onCancel, Modifier.fillMaxWidth().height(50.dp)) { Text("Cancel") }

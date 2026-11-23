@@ -382,3 +382,58 @@ public static class Team
     public static string SessionLine(Session s) =>
         $"{s.TaskCount} task{(s.TaskCount == 1 ? "" : "s")} · closed {Times.Short(s.ClosedAt ?? s.UpdatedAt)}";
 }
+
+/// <summary>Suggests a numbered copy name when a starter bot already exists ("Roam" -> "Roam2", "Roam3", ...).</summary>
+public static class BotNameSuggester
+{
+    public static bool Exists(string name, IEnumerable<string> existingNames)
+    {
+        var target = (name ?? "").Trim();
+        if (target.Length == 0) return false;
+        return existingNames.Any(n => string.Equals((n ?? "").Trim(), target, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static string NextAvailable(string baseName, IEnumerable<string> existingNames)
+    {
+        var clean = (baseName ?? "").Trim();
+        if (clean.Length == 0) clean = "Bot";
+        var existing = new HashSet<string>(existingNames.Select(n => (n ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+        if (!existing.Contains(clean)) return clean;
+        var root = Regex.Replace(clean, @"\d+$", "");
+        if (root.Length == 0) root = clean;
+        for (int n = 2; n < 1000; n++)
+        {
+            var candidate = root + n;
+            if (!existing.Contains(candidate)) return candidate;
+        }
+        return clean + "2";
+    }
+}
+
+/// <summary>Metadata for a bot's basic abilities (all start OFF by default; switchable in one click).</summary>
+public sealed record BasicAbilityInfo(string Id, string Title, string Description);
+
+public static class BasicAbilityCatalog
+{
+    private static readonly BasicAbilityInfo[] Defaults =
+    {
+        new("web_search", "Web search", "Look up current facts and answers online (keyless, read-only)."),
+        new("web_fetch", "Read web pages", "Fetch and read public web pages you share with this bot."),
+    };
+
+    public static IReadOnlyList<BasicAbilityInfo> For(IEnumerable<string>? abilityIds)
+    {
+        var ids = (abilityIds ?? Array.Empty<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ids.Count == 0) return new[] { Defaults[0] };
+        var byId = Defaults.ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
+        return ids.Select(id => byId.TryGetValue(id, out var known)
+            ? known
+            : new BasicAbilityInfo(id, Humanize(id), "Basic bot ability (starts off by default).")).ToList();
+    }
+
+    private static string Humanize(string id)
+    {
+        var words = id.Replace('_', ' ').Replace('-', ' ').Trim();
+        return words.Length == 0 ? id : char.ToUpperInvariant(words[0]) + words[1..];
+    }
+}

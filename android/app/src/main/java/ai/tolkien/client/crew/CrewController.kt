@@ -273,7 +273,7 @@ class CrewController(
     private suspend fun finishTurn(reply: ChatReply) {
         val tools = reply.toolsUsed.joinToString("\n") { "${it.tool.ifBlank { "tool" }} · ${it.status} · ${it.action}" }
         val usage = if (reply.task != null) "handed to ${reply.bot?.name ?: reply.task.botName} · no brain called"
-        else "${reply.brain} · ${reply.turn.totalTokens} tok this turn · ${reply.session.totalTokens} in session"
+        else "${reply.brain} · ${reply.turn.totalTokens} tokens this turn · ${reply.session.totalTokens} in session"
         val footer = listOf(reply.note, tools, reply.reminder, usage).filter { it.isNotBlank() }.joinToString("\n")
         reply.task?.let { awaited += it.id }
         // The owner's own line was added before the turn id was known: tie both lines to the turn now,
@@ -316,7 +316,7 @@ class CrewController(
                 true -> "private · Q&A only, confirmed by the service"
                 else -> "private mode was asked for, but the service did not confirm it — this answer may have used its usual prompt, tools and memory"
             }
-            val footer = listOf(honoured, "${reply.brain} · ${reply.turn.totalTokens} tok").filter { it.isNotBlank() }.joinToString("\n")
+            val footer = listOf(honoured, "${reply.brain} · ${reply.turn.totalTokens} tokens").filter { it.isNotBlank() }.joinToString("\n")
             addLocal(ChatItem.Message(key("r"), false, reply.text.ifBlank { "(no text)" }, now(), footer = footer, speaker = "TolkienAI"))
         } catch (e: ApiException) {
             if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })

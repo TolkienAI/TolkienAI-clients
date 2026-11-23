@@ -211,7 +211,7 @@ class SettingsController(
 
     fun viewLog(log: MemoryFile) = set(state.copy(viewer = Viewer(log.name, listOfNotNull(
         log.lines.takeIf { it > 0 }?.let { "$it line${if (it == 1) "" else "s"}" },
-        if (log.truncated) "shortened by the service — the full file is on the server" else null).joinToString(" · "),
+        if (log.truncated) "shortened by the service — the full file is on your service host" else null).joinToString(" · "),
         log.text?.let { Load.Ready(it) } ?: Load.Failed("The service listed this log without its text."))))
 
     fun closeViewer() = set(state.copy(viewer = null))

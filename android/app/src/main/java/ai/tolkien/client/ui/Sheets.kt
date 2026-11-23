@@ -101,7 +101,7 @@ fun ReviewItems(vm: AppViewModel) {
                         vm.showReview(false); vm.openThread(item.approval.session, item.botId)
                     }) { Text("Open chat") }
                 }
-                ApprovalCard(item.approval, vm.busy, vm::decide)
+                ApprovalCard(item.approval, vm.busy, vm::decide, onFeedback = { vm.showMessage(it) })
             }
         }
     }

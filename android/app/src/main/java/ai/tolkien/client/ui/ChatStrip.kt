@@ -106,7 +106,7 @@ fun ChiefStrip(vm: AppViewModel) {
         }
         val chat = vm.chiefTokens
         val since = status?.sinceReset?.totalTokens
-        StripChip(Ico.Bars, listOfNotNull(chat?.let { "${compact(it)} tok this chat" }, since?.let { "${compact(it)} since reset" })
+        StripChip(Ico.Bars, listOfNotNull(chat?.let { "${compact(it)} tokens this chat" }, since?.let { "${compact(it)} since reset" })
             .joinToString(" · ").ifBlank { "tokens: reading…" }, Tone.Neutral, "Token counter", onClick = null)
     }
     if (vm.settingsService == false) Text("Private mode needs the service's bot-settings version; this service would ignore it, so it is off here.",
@@ -124,7 +124,7 @@ fun ThreadStrip(vm: AppViewModel, bot: Bot) {
             if (bot.brainKind == "abliterated") Tone.Warn else Tone.Neutral, "Change ${bot.name}'s brain") {
             vm.openSettings(bot.id); vm.openSection(Section.Model)
         }
-        StripChip(Ico.Bars, "${compact(bot.usageSinceReset.totalTokens)} tok since reset · ${compact(bot.usageAllTime.totalTokens)} all time",
+        StripChip(Ico.Bars, "${compact(bot.usageSinceReset.totalTokens)} tokens since reset · ${compact(bot.usageAllTime.totalTokens)} all time",
             Tone.Neutral, "${bot.name}'s token counter") { vm.openSettings(bot.id); vm.openSection(Section.Usage) }
     }
 }

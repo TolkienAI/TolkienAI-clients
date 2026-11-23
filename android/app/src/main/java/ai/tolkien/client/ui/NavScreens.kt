@@ -19,7 +19,13 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -142,6 +148,25 @@ fun BotsScreen(vm: AppViewModel) {
     val crew = vm.crew
     var query by rememberSaveable { mutableStateOf("") }
     val rows = Contacts.rows(crew.bots, crew.review, query)
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    var menuBot by remember { mutableStateOf<Bot?>(null) }
+    menuBot?.let { b ->
+        LongPressSheet(
+            title = b.name,
+            subtitle = b.role.ifBlank { if (b.isChief) "Chief of Staff" else "Bot" },
+            actions = listOf(
+                SheetAction("Open chat", if (b.isChief) "Go to the chief's inbox" else "View threads and tasks") {
+                    if (b.isChief) vm.openChief() else vm.openBot(b.id)
+                },
+                SheetAction("Bot settings", "Name, soul, model, permissions") { vm.openSettings(b.id) },
+                SheetAction("New task", "Assign work directly") { vm.showNew(NewSheet.NewTask(b.id)) },
+                SheetAction("Copy bot name", b.name) { clipboard.setText(AnnotatedString(b.name)) },
+                SheetAction("Copy bot ID", b.id) { clipboard.setText(AnnotatedString(b.id)) },
+            ),
+            onDismiss = { menuBot = null },
+        )
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -162,13 +187,13 @@ fun BotsScreen(vm: AppViewModel) {
             }
         }
         if (!crew.loaded && crew.bots.isEmpty()) item { Text("Reading the team…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(rows, key = { it.bot.id }) { row -> ContactCard(row) { vm.openBot(row.bot.id) } }
+        items(rows, key = { it.bot.id }) { row -> ContactCard(row, onClick = { vm.openBot(row.bot.id) }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuBot = row.bot }) }
         if (crew.loaded && rows.isEmpty() && query.isNotBlank()) item {
             Text("No bot matches that search.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         if (crew.loaded && !crew.crewAvailable) item {
             Notice("This service is older than 0.5.0, so it has no crew yet.",
-                "You can talk to the chief as before. Bots, tasks and the review bar need TolkienAI 0.5.0 or newer on the server.")
+                "You can talk to the chief as before. Bots, tasks and the review bar need TolkienAI 0.5.0 or newer on your service host.")
         } else if (crew.loaded && query.isBlank() && crew.bots.none { !it.isChief }) item {
             Notice("No bots yet — the team is yours to build.",
                 "TolkienAI ships with no built-in bots. Tap New to make your first one: give it a name, a job, and a personality in your own words.")
@@ -177,14 +202,19 @@ fun BotsScreen(vm: AppViewModel) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContactCard(row: ContactRow, onClick: () -> Unit) {
+private fun ContactCard(row: ContactRow, onClick: () -> Unit, onLongClick: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val bot = row.bot
     Surface(
         color = cs.surfaceContainer, shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, if (row.pending > 0) cs.tertiary else cs.outlineVariant),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick).semantics { contentDescription = "bot ${bot.name}" },
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onLongClickLabel = "Bot actions",
+        ).semantics { contentDescription = "bot ${bot.name}" },
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             BotAvatar(bot.avatar, 52.dp, status = bot.status)
@@ -220,20 +250,52 @@ fun ChatInboxScreen(vm: AppViewModel) {
     val cs = MaterialTheme.colorScheme
     val chief = vm.crew.chief
     val recent = vm.crew.recentThreads
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    var menuThread by remember { mutableStateOf<RecentThread?>(null) }
+    var chiefMenu by remember { mutableStateOf(false) }
+    if (chiefMenu) {
+        LongPressSheet(
+            title = chief?.name?.ifBlank { "TolkienAI" } ?: "TolkienAI",
+            subtitle = "Chief of Staff",
+            actions = listOf(
+                SheetAction("Open chief's chat") { vm.openChief() },
+                SheetAction("Chief settings", "Model, soul, permissions") { vm.openSettings("chief") },
+                SheetAction("New task", "Let the chief route work") { vm.showNew(NewSheet.NewTask()) },
+            ),
+            onDismiss = { chiefMenu = false },
+        )
+    }
+    menuThread?.let { r ->
+        LongPressSheet(
+            title = r.thread.title,
+            subtitle = r.botName,
+            actions = listOf(
+                SheetAction("Open thread") { vm.openThread(r.thread.id, r.botId) },
+                SheetAction("Bot settings", "Configure ${r.botName}") { vm.openSettings(r.botId) },
+                SheetAction("Copy thread title", r.thread.title) { clipboard.setText(AnnotatedString(r.thread.title)) },
+                SheetAction("Copy thread ID", r.thread.id) { clipboard.setText(AnnotatedString(r.thread.id)) },
+            ),
+            onDismiss = { menuThread = null },
+        )
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { ChiefConversation(vm, chief) }
+        item { ChiefConversation(vm, chief, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); chiefMenu = true }) }
         item { SectionLabel("Recent threads", Modifier.padding(top = 10.dp)) }
         if (recent.isEmpty()) item {
             Notice(if (vm.crew.loaded && vm.crew.bots.none { !it.isChief }) "No threads yet." else "No bot has a thread yet.",
                 "Open a bot under Bots to give it a task — each task starts a thread you can keep talking in. Or tag one with @ in the chief's chat.")
         }
-        items(recent, key = { "${it.botId}/${it.thread.id}" }) { r -> ThreadCard(r) { vm.openThread(r.thread.id, r.botId) } }
+        items(recent, key = { "${it.botId}/${it.thread.id}" }) { r ->
+            ThreadCard(r, onClick = { vm.openThread(r.thread.id, r.botId) }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuThread = r })
+        }
         item { Spacer(Modifier.height(4.dp)) }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChiefConversation(vm: AppViewModel, chief: Bot?) {
+private fun ChiefConversation(vm: AppViewModel, chief: Bot?, onLongClick: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val waiting = vm.pinned(chief = true).size
     val last = vm.crew.chiefHistory.lastOrNull()
@@ -246,7 +308,7 @@ private fun ChiefConversation(vm: AppViewModel, chief: Bot?) {
     Surface(
         color = cs.primaryContainer, shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.dp, if (waiting > 0) cs.tertiary else cs.primary.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable { vm.openChief() }.semantics { contentDescription = "chat with TolkienAI" },
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).combinedClickable(onClick = { vm.openChief() }, onLongClick = onLongClick, onLongClickLabel = "Chief actions").semantics { contentDescription = "chat with TolkienAI" },
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (chief != null) BotAvatar(chief.avatar, 58.dp, status = chief.status) else BrandMark(58.dp)
@@ -262,14 +324,19 @@ private fun ChiefConversation(vm: AppViewModel, chief: Bot?) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ThreadCard(r: RecentThread, onClick: () -> Unit) {
+private fun ThreadCard(r: RecentThread, onClick: () -> Unit, onLongClick: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val t = r.thread
     val waiting = t.status == "waiting-review"
     Surface(
         color = cs.surfaceContainer, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, if (waiting) cs.tertiary else cs.outlineVariant),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick).semantics { contentDescription = "thread ${t.title}" },
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onLongClickLabel = "Thread actions",
+        ).semantics { contentDescription = "thread ${t.title}" },
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             BotAvatar(r.avatar, 44.dp)
@@ -294,6 +361,22 @@ fun TeamsScreen(vm: AppViewModel) {
     val crew = vm.crew
     val chief = crew.chief
     val departments = crew.departments.filter { d -> d.bots.any { !it.isChief } || d.group.isNotEmpty() }
+    val haptics = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    var menuBot by remember { mutableStateOf<Bot?>(null) }
+    menuBot?.let { b ->
+        LongPressSheet(
+            title = b.name,
+            subtitle = b.role.ifBlank { if (b.isChief) "Chief of Staff" else "Bot" },
+            actions = listOf(
+                SheetAction("Open chat") { if (b.isChief) vm.openChief() else vm.openBot(b.id) },
+                SheetAction("Bot settings") { vm.openSettings(b.id) },
+                SheetAction("New task") { vm.showNew(NewSheet.NewTask(b.id)) },
+                SheetAction("Copy bot name", b.name) { clipboard.setText(AnnotatedString(b.name)) },
+            ),
+            onDismiss = { menuBot = null },
+        )
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (chief != null) item {
             Surface(color = cs.primaryContainer, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
@@ -358,7 +441,7 @@ fun TeamsScreen(vm: AppViewModel) {
                             modifier = Modifier.semantics { contentDescription = "Add a bot to ${dept.title}" }) { Text("+ Add") }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        dept.bots.filter { !it.isChief }.forEach { bot -> DeptMember(bot) { vm.openBot(bot.id) } }
+                        dept.bots.filter { !it.isChief }.forEach { bot -> DeptMember(bot, onClick = { vm.openBot(bot.id) }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuBot = bot }) }
                     }
                 }
             }
@@ -367,12 +450,17 @@ fun TeamsScreen(vm: AppViewModel) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DeptMember(bot: Bot, onClick: () -> Unit) {
+private fun DeptMember(bot: Bot, onClick: () -> Unit, onLongClick: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, if (bot.status == "waiting-review") cs.tertiary else cs.outlineVariant),
-        modifier = Modifier.width(158.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).semantics { contentDescription = "bot ${bot.name}" }) {
+        modifier = Modifier.width(158.dp).clip(RoundedCornerShape(18.dp)).combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            onLongClickLabel = "Bot actions",
+        ).semantics { contentDescription = "bot ${bot.name}" }) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             BotAvatar(bot.avatar, 40.dp, status = bot.status)
             Column {
@@ -401,10 +489,10 @@ fun AppSettingsScreen(vm: AppViewModel, onUnpair: () -> Unit) {
         Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Surface(color = cs.surfaceContainerHighest, shape = CircleShape, modifier = Modifier.size(46.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Text("ET", color = cs.primary, style = MaterialTheme.typography.titleSmall) }
+                    Box(contentAlignment = Alignment.Center) { Text("ME", color = cs.primary, style = MaterialTheme.typography.titleSmall) }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("Errin Tolkien", style = MaterialTheme.typography.titleMedium)
+                    Text("Owner", style = MaterialTheme.typography.titleMedium)
                     Text("owner · this phone is ${vm.nodeId.ifBlank { "paired" }}", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

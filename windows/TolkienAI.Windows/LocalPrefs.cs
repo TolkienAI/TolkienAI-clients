@@ -34,6 +34,12 @@ public sealed class LocalPrefs
     [JsonPropertyName("skipped_update_version")] public string? SkippedUpdateVersion { get; set; }
     /// <summary>Stops a skipped first-run tutorial appearing again automatically. The owner can always open it again from app settings.</summary>
     [JsonPropertyName("walkthrough_dismissed")] public bool WalkthroughDismissed { get; set; }
+    /// <summary>Local emoji reactions on chat messages (message key -> list of emojis). No secrets.</summary>
+    [JsonPropertyName("message_reactions")] public Dictionary<string, List<string>> MessageReactions { get; set; } = new();
+    /// <summary>Pinned message keys per conversation scope ("chief" or thread id). No secrets.</summary>
+    [JsonPropertyName("pinned_messages")] public Dictionary<string, List<string>> PinnedMessages { get; set; } = new();
+    /// <summary>Bot ids whose first-run creation card was dismissed on this PC.</summary>
+    [JsonPropertyName("dismissed_first_run")] public List<string> DismissedFirstRun { get; set; } = new();
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 
@@ -46,7 +52,10 @@ public sealed class LocalPrefs
         try
         {
             var prefs = JsonSerializer.Deserialize<LocalPrefs>(System.IO.File.ReadAllText(File)) ?? new LocalPrefs();
-            prefs.AvatarPicks ??= new(); // a file that says "avatar_templates": null
+            prefs.AvatarPicks ??= new();
+            prefs.MessageReactions ??= new();
+            prefs.PinnedMessages ??= new();
+            prefs.DismissedFirstRun ??= new(); // a file that says "avatar_templates": null
             return prefs;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new LocalPrefs(); }

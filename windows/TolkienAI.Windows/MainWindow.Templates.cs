@@ -149,11 +149,19 @@ public partial class MainWindow
         catch (ApiException) { /* the list card alone still pre-fills fairly */ }
 
         OpenNewBot("");
-        NewBotName.Text = c.Name;
+        var existingNames = _crew.Bots.Select(b => b.Name).ToList();
+        var suggestedName = BotNameSuggester.NextAvailable(c.Name, existingNames);
+        NewBotName.Text = suggestedName;
         NewBotRole.Text = c.Blurb;
-        NewBotSoul.Text = string.Join(Environment.NewLine + Environment.NewLine, new[] { c.Description }.Concat(c.Notes).Where(s => s.Length > 0));
+        var extraNotes = string.Join(Environment.NewLine + Environment.NewLine, new[] { c.Description }.Concat(c.Notes).Where(s => s.Length > 0));
+        NewBotSoul.Text = extraNotes.Length > 0
+            ? DefaultSoul.Text + Environment.NewLine + Environment.NewLine + $"--- Template specialization ({c.Name}) ---" + Environment.NewLine + extraNotes
+            : DefaultSoul.Text;
         NewBotGlyph.Text = c.Avatar?.Glyph ?? "";
-        NewFromTemplateNote.Text = $"Starting from the “{c.Name}” template — change anything before you create it."
+        var renamedNote = !string.Equals(suggestedName, c.Name, StringComparison.OrdinalIgnoreCase)
+            ? $" A bot named “{c.Name}” is already on your team, so we suggested “{suggestedName}” (you can edit it)."
+            : "";
+        NewFromTemplateNote.Text = $"Starting from the “{c.Name}” template — change anything before you create it." + renamedNote
             + (c.Connectors.Count > 0 ? $" It's built to work with {string.Join(", ", c.Connectors)} — switch on matching tools in its panel afterward." : "");
         NewFromTemplateNote.Visibility = Visibility.Visible;
         RenderNewBot();
@@ -173,9 +181,13 @@ public partial class MainWindow
         catch (ApiException) { /* the card alone is still a fair confirm */ }
     }
 
-    private void ShowConfirm(TemplateCard c)
+    private void ShowConfirm(TemplateCard c, bool forceDuplicate = false)
     {
-        ConfirmTitle.Text = c.IsTeam ? $"Load {c.Name}?" : $"Add {c.Name}?";
+        var existingNames = _crew?.Bots.Select(b => b.Name).ToList() ?? new List<string>();
+        var isDuplicate = !c.IsTeam && (forceDuplicate || BotNameSuggester.Exists(c.Name, existingNames));
+        ConfirmTitle.Text = isDuplicate
+            ? $"{c.Name} is already on your team"
+            : c.IsTeam ? $"Load {c.Name}?" : $"Add {c.Name}?";
         var lines = new List<string>();
         if (c.IsTeam)
         {
@@ -183,13 +195,67 @@ public partial class MainWindow
             lines.AddRange(c.Members.Select(m => "• " + m.Name + (m.Blurb.Length > 0 ? " — " + m.Blurb : "")));
             lines.AddRange(c.PlaybookList.Select(p => "Playbook: " + p.Title));
         }
+        else if (isDuplicate)
+        {
+            lines.Add($"You already have a bot named {c.Name}. You can add another copy under a fresh name below, or jump straight to your existing {c.Name}.");
+        }
         else lines.Add($"This adds one bot to your team: {c.Name}{(c.Blurb.Length > 0 ? ", " + c.Blurb : "")}.");
         if (c.Connectors.Count > 0) lines.Add("Works with " + string.Join(", ", c.Connectors) + ".");
         lines.AddRange(c.Notes);
         ConfirmBody.Text = string.Join(Environment.NewLine, lines);
-        ConfirmGo.Content = c.IsTeam ? "Load team" : "Add bot";
+
+        if (ConfirmDuplicateBox is not null && ConfirmRenameBox is not null)
+        {
+            ConfirmDuplicateBox.Visibility = isDuplicate ? Visibility.Visible : Visibility.Collapsed;
+            if (isDuplicate)
+            {
+                var suggested = BotNameSuggester.NextAvailable(c.Name, existingNames);
+                ConfirmRenameBox.Text = suggested;
+                ConfirmGo.Content = $"Add as \"{suggested}\"";
+            }
+            else
+            {
+                ConfirmRenameBox.Clear();
+                ConfirmGo.Content = c.IsTeam ? "Load team" : "Add bot";
+            }
+        }
+        else
+        {
+            ConfirmGo.Content = c.IsTeam ? "Load team" : "Add bot";
+        }
         ConfirmGo.IsEnabled = true;
         TemplateConfirm.Visibility = Visibility.Visible;
+    }
+
+    private void OnConfirmRenameChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_confirming is null || ConfirmRenameBox is null || ConfirmDuplicateBox?.Visibility != Visibility.Visible) return;
+        var typed = ConfirmRenameBox.Text.Trim();
+        var existing = _crew?.Bots.Select(b => b.Name).ToList() ?? new List<string>();
+        if (typed.Length == 0)
+        {
+            ConfirmGo.Content = "Enter a name";
+            ConfirmGo.IsEnabled = false;
+            return;
+        }
+        if (BotNameSuggester.Exists(typed, existing))
+        {
+            var next = BotNameSuggester.NextAvailable(typed, existing);
+            ConfirmGo.Content = $"Add as \"{next}\"";
+            ConfirmGo.IsEnabled = true;
+            return;
+        }
+        ConfirmGo.Content = $"Add as \"{typed}\"";
+        ConfirmGo.IsEnabled = !_working;
+    }
+
+    private async void OnOpenExistingStarterBot(object sender, RoutedEventArgs e)
+    {
+        if (_crew is null || _confirming is not { } c) return;
+        var existing = _crew.Bots.FirstOrDefault(b => string.Equals(b.Name, c.Name, StringComparison.OrdinalIgnoreCase));
+        _confirming = null;
+        TemplateConfirm.Visibility = Visibility.Collapsed;
+        if (existing is not null) await OpenBotAsync(existing.Id);
     }
 
     private void OnCancelTemplate(object sender, RoutedEventArgs e)
@@ -207,6 +273,33 @@ public partial class MainWindow
         ClearError();
         try
         {
+            var renameMode = !c.IsTeam && ConfirmDuplicateBox?.Visibility == Visibility.Visible;
+            if (renameMode)
+            {
+                var existing = _crew.Bots.Select(b => b.Name).ToList();
+                var raw = (ConfirmRenameBox?.Text ?? "").Trim();
+                var targetName = raw.Length == 0 || BotNameSuggester.Exists(raw, existing)
+                    ? BotNameSuggester.NextAvailable(raw.Length == 0 ? c.Name : raw, existing)
+                    : raw;
+                var extraNotes = string.Join(Environment.NewLine + Environment.NewLine, new[] { c.Description }.Concat(c.Notes).Where(s => s.Length > 0));
+                var soul = extraNotes.Length > 0
+                    ? DefaultSoul.Text + Environment.NewLine + Environment.NewLine + $"--- Template specialization ({c.Name}) ---" + Environment.NewLine + extraNotes
+                    : DefaultSoul.Text;
+                var created = await _crew.CreateBotAsync(new BotFields(
+                    Name: targetName,
+                    Role: Given(c.Blurb),
+                    AvatarColor: Departments.FreeColor(_crew.Bots.Select(b => b.Avatar.Color)),
+                    AvatarGlyph: Given(c.Avatar?.Glyph ?? ""),
+                    Personality: soul));
+                RememberPick(created.Id, AvatarDraw.Template, FreshPick());
+                _confirming = null;
+                TemplateConfirm.Visibility = Visibility.Collapsed;
+                await _crew.RefreshTeamAsync();
+                RenderSidebar();
+                Note(TemplatesNote, $"{created.Name} is on your team — it is in the sidebar now; choose it to say hello.");
+                return;
+            }
+
             var done = await _client.LoadTemplateAsync(Token, c.Id);
             _confirming = null;
             TemplateConfirm.Visibility = Visibility.Collapsed;
@@ -219,9 +312,17 @@ public partial class MainWindow
         }
         catch (ApiException ex)
         {
+            var msg = ex.Message ?? "";
+            var looksDuplicate = !c.IsTeam && (ex.HttpCode == 409
+                || msg.Contains("already", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("exists", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("taken", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("duplicate", StringComparison.OrdinalIgnoreCase));
             ConfirmGo.IsEnabled = true;
-            ShowConfirm(c);
-            Note(TemplatesNote, ex.Message, bad: true);
+            ShowConfirm(c, forceDuplicate: looksDuplicate);
+            Note(TemplatesNote, looksDuplicate
+                ? $"{c.Name} is already on your team — pick a new name below or open your existing bot."
+                : Describe(ex), bad: !looksDuplicate);
         }
         finally { _working = false; }
     }

@@ -305,7 +305,7 @@ private fun SoulSection(vm: AppViewModel) {
         Faint("${bot.name}'s standing instructions: who it is, how it sounds, what it always or never does — " +
             "${settings.soul?.where?.ifBlank { null } ?: "added to its prompt on every task"}. Your own words, as long as you need.")
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 320.dp),
-            placeholder = { Text(if (bot.isChief) "e.g. You are Errin's private agent. Plain words, no flattery." else "e.g. You draft blog posts. Short sentences. Ask before inventing facts.") },
+            placeholder = { Text(if (bot.isChief) "e.g. You are my private agent. Plain words, no flattery." else "e.g. You draft blog posts. Short sentences. Ask before inventing facts.") },
             textStyle = MaterialTheme.typography.bodyLarge, isError = text.length > max)
         val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
         Faint("%,d of %,d characters · %,d words".format(text.length, max, words) + if (text.length > max) " — too long to save" else "")
@@ -371,7 +371,7 @@ fun LibraryBody(vm: AppViewModel) {
     Faint("The service's workspace folder: the files the chief and every bot with the file tools can open.")
     Loaded(vm.settings.library, "Library", { vm.reloadLibrary() }) { lib ->
         if (lib.how.isNotBlank()) Faint(lib.how)
-        if (lib.files.isEmpty()) { Faint("The workspace is empty. Files a bot writes, or that you put in the workspace folder on the server, show up here."); return@Loaded }
+        if (lib.files.isEmpty()) { Faint("The workspace is empty. Files a bot writes, or that you put in the workspace folder on your service host, show up here."); return@Loaded }
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Find a file") },
             leadingIcon = { Icon(Ico.Search, null, modifier = Modifier.size(18.dp)) })
         val shown = lib.files.filter { query.isBlank() || it.path.contains(query.trim(), ignoreCase = true) }
@@ -475,7 +475,7 @@ private fun NewRoutine(vm: AppViewModel, fixedBot: String) {
                     label = { Text(d.replaceFirstChar { it.titlecase(Locale.ROOT) }) })
             }
         }
-        Faint(problem ?: "Runs ${Routines.describe(schedule)} (the server's clock) for ${vm.crew.bot(bot)?.name ?: bot}.")
+        Faint(problem ?: "Runs ${Routines.describe(schedule)} (service host clock) for ${vm.crew.bot(bot)?.name ?: bot}.")
         Button({ vm.createRoutine(draft) { title = ""; text = "" } }, Modifier.fillMaxWidth(), enabled = problem == null && !vm.working) { Text("Save routine") }
     }
 }
@@ -657,7 +657,7 @@ private fun ModelSection(vm: AppViewModel) {
         val absent = listOf("chatgpt" to "ChatGPT", "gemini" to "Gemini", "radium" to "Radium").filter { (n, _) -> rows.none { it.first == n } }
         if (m == null && rows.isNotEmpty() && absent.isNotEmpty()) Faint("Not set up on your service: ${absent.joinToString(", ") { it.second }} — " +
             "the service does not list ${if (absent.size == 1) "it" else "them"}, so ${if (absent.size == 1) "it" else "they"} cannot be picked. " +
-            "A brain needs its entry in the service's config and its key in secrets.env on the server.")
+            "A brain needs its entry in the service's config and its API key in your service vault.")
         m?.note?.takeIf { it.isNotBlank() }?.let { Faint(it) }
         val kind = m?.choices?.firstOrNull { it.name == choice }?.kind ?: status?.brains?.firstOrNull { it.name == choice }?.kind
         if (kind == "abliterated") Text("An abliterated brain: every task for ${bot.name} will show its warning and wait for you to confirm. Short jobs only.",
@@ -896,7 +896,7 @@ private fun UsageSection(vm: AppViewModel) {
                             Text(listOf(t.brain, Times.short(t.at)).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                             Faint(t.session)
                         }
-                        Text(if (t.known) "%,d tok".format(t.totalTokens) else "usage unknown", style = MaterialTheme.typography.labelMedium,
+                        Text(if (t.known) "%,d tokens".format(t.totalTokens) else "usage unknown", style = MaterialTheme.typography.labelMedium,
                             color = if (t.known) cs.onSurface else cs.onSurfaceVariant)
                     }
                 }

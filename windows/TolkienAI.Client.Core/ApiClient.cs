@@ -60,6 +60,14 @@ public sealed partial class ApiClient : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Requests a short-lived one-time pairing code so another device (such as a phone) can pair via QR code.
+    /// Against a service that has not exposed POST /api/v1/pair/code yet, throws ApiException (IsMissingEndpoint).
+    /// </summary>
+    public Task<PairCodeResult> RequestPairCodeAsync(string token, string deviceName, CancellationToken ct = default) =>
+        SendAsync<PairCodeResult>(HttpMethod.Post, "/api/v1/pair/code", token,
+            new { name = string.IsNullOrWhiteSpace(deviceName) ? "Phone" : deviceName.Trim() }, DefaultTimeout, ct);
+
     public Task UnpairAsync(string token, CancellationToken ct = default) =>
         SendAsync<JsonElement>(HttpMethod.Delete, "/api/v1/pair", token, null, DefaultTimeout, ct);
 

@@ -6,7 +6,7 @@ import java.net.URI
  * Tailnet-only rule, enforced on the device before any request is made.
  * Allowed: https://<name>.ts.net, or http(s) to a 100.64.0.0/10 address.
  * Debug builds (allowLoopback = true) also accept loopback, so an emulator can reach the
- * server through `adb reverse`. Release builds never do.
+ * service host through `adb reverse`. Release builds never do.
  */
 object BaseUrlGuard {
     /** Returns the normalised base URL (no trailing slash) or throws with the reason. */

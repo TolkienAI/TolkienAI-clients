@@ -274,6 +274,10 @@ public sealed class Bot
     [JsonPropertyName("brain_effective")] public string? BrainEffective { get; set; }
     [JsonPropertyName("brain_kind")] public string? BrainKind { get; set; }
     [JsonPropertyName("tools")] public List<string> Tools { get; set; } = new();
+    /// <summary>Basic abilities map from the service (e.g. web_search: false — OFF by default).</summary>
+    [JsonPropertyName("abilities")] public Dictionary<string, bool>? AbilitiesRaw { get; set; }
+    /// <summary>True on a non-chief bot that has not run a task yet (triggers the first-run setup card).</summary>
+    [JsonPropertyName("first_run")] public bool FirstRun { get; set; }
     /// <summary>Only on the detail reply (GET /bots/{id}, create, edit).</summary>
     [JsonPropertyName("personality")] public string? Personality { get; set; }
     [JsonPropertyName("last_activity")] public LastActivity? LastActivity { get; set; }
@@ -288,6 +292,7 @@ public sealed class Bot
     [JsonIgnore] public Look Look => LookRaw ?? new Look();
     [JsonIgnore] public TaskCounts Tasks => TasksRaw ?? new TaskCounts();
     [JsonIgnore] public BotUsage Usage => UsageRaw ?? new BotUsage();
+    [JsonIgnore] public Dictionary<string, bool> Abilities => AbilitiesRaw ?? new Dictionary<string, bool>();
 
     /// <summary>What an app shows when the service is older than 0.5.0: the chief alone.</summary>
     public static Bot ChiefOnly() => new()
@@ -458,4 +463,13 @@ public sealed record BotFields(string? Name = null, string? Role = null, string?
         if (Group is not null) body["group"] = Group;
         return body;
     }
+}
+
+/// <summary>POST /api/v1/pair/code: a short-lived one-time pairing code generated for another device.</summary>
+public sealed class PairCodeResult
+{
+    [JsonPropertyName("code")] public string Code { get; set; } = "";
+    [JsonPropertyName("expires_at")] public string ExpiresAt { get; set; } = "";
+    [JsonPropertyName("ttl_s")] public int TtlSeconds { get; set; } = 600;
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
 }

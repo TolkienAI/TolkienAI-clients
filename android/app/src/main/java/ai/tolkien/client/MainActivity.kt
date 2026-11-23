@@ -212,13 +212,23 @@ private fun Header(vm: AppViewModel) {
                     Screen.Teams -> "Teams" to when (val n = vm.crew.reviewCount) { 0 -> "nothing waiting for you"; else -> "$n waiting for your yes" }
                     Screen.AppSettings -> "Settings" to "this phone and the app"
                     Screen.Alerts -> "Voice & alerts" to "notifications and reading aloud"
-                    Screen.Chief -> "TolkienAI" to "chief · " + when {
-                        vm.pinned(chief = true).isNotEmpty() -> "waiting for your yes"
-                        vm.sending -> "thinking…"
-                        else -> vm.status?.defaultBrain?.takeIf { it.isNotBlank() }?.let { "brain: $it" } ?: "your private agent"
+                    Screen.Chief -> (vm.crew.chief?.name?.ifBlank { "TolkienAI" } ?: "TolkienAI") to run {
+                        val brain = vm.chatBrain.takeIf { it.isNotBlank() }
+                            ?: vm.crew.chief?.brainEffective?.takeIf { it.isNotBlank() }
+                            ?: vm.status?.defaultBrain?.takeIf { it.isNotBlank() }
+                        val state = when {
+                            vm.pinned(chief = true).isNotEmpty() -> "waiting for your yes"
+                            vm.sending -> "thinking…"
+                            else -> "ready"
+                        }
+                        listOfNotNull("chief", brain?.let { "LLM (brain): $it" }, state).joinToString(" · ")
                     }
                     Screen.Bot -> (bot?.name ?: "") to listOf(bot?.role.orEmpty().ifBlank { "bot" }, Transcript.statusWord(bot?.status ?: "idle")).joinToString(" · ")
-                    Screen.Thread -> (bot?.name ?: "") to (vm.crew.openBot?.threads?.firstOrNull { it.id == vm.crew.openThreadId }?.title ?: "new thread")
+                    Screen.Thread -> (bot?.name ?: "") to run {
+                        val titleText = vm.crew.openBot?.threads?.firstOrNull { it.id == vm.crew.openThreadId }?.title ?: "new thread"
+                        val eff = bot?.brainEffective?.takeIf { it.isNotBlank() }
+                        if (eff != null) "$titleText · LLM (brain): $eff" else titleText
+                    }
                     Screen.TeamMap -> "Team map" to ""
                     Screen.History -> "Approvals History" to ""
                     Screen.Status -> "Status" to ""
@@ -258,7 +268,7 @@ private fun ChiefChat(vm: AppViewModel) {
     val chief = vm.crew.chief
     ChatPane(
         items = vm.chiefItems, pinned = vm.pinned(chief = true),
-        speaker = Speaker("TolkienAI", chief?.avatar?.color ?: "#6fb39f", chief?.avatar?.glyph ?: "T", isChief = true, avatar = chief?.avatar),
+        speaker = Speaker("TolkienAI", chief?.avatar?.color ?: "#b45309", chief?.avatar?.glyph ?: "T", isChief = true, avatar = chief?.avatar),
         thinking = vm.sending, busy = vm.busy, canSend = !vm.sending,
         placeholder = if (vm.privateMode) "Ask privately" else "Message TolkienAI",
         hint = if (vm.privateMode) "Private: plain Q&A. /commands still work; @tags do not." else "Tag with @ — one bot, a department, or @everyone. Type / for your commands.",
@@ -266,6 +276,7 @@ private fun ChiefChat(vm: AppViewModel) {
         mentionHints = { if (vm.privateMode) emptyList() else Mentions.hints(it, vm.crew.bots) },
         commandHints = { SlashCommands.hints(it, vm.settings.commands.valueOrNull ?: emptyList()) },
         strip = { ChiefStrip(vm) },
+        onFeedback = { vm.showMessage(it) },
         empty = {
             EmptyState(Illustration.Chat, "Ask TolkienAI anything",
                 "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.")
@@ -284,6 +295,7 @@ private fun ThreadChat(vm: AppViewModel) {
         onSend = { vm.sendBot(it) }, decide = vm::decide,
         commandHints = { SlashCommands.hints(it, vm.settings.commands.valueOrNull ?: emptyList()) },
         strip = { ThreadStrip(vm, bot) },
+        onFeedback = { vm.showMessage(it) },
         empty = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(32.dp)) {

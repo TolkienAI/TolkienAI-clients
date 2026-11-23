@@ -186,6 +186,16 @@ public static class UiTest
     }
 
     /// <summary>Waits until something on the service is true (asked without blocking the UI thread).</summary>
+    private static string SafeClipboardText()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            try { return Clipboard.GetText(); }
+            catch (System.Runtime.InteropServices.COMException) { Thread.Sleep(40); }
+        }
+        return Clipboard.GetText();
+    }
+
     private static async Task UntilServiceAsync(string what, Func<Task<bool>> check, int timeoutMs = 30_000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -322,22 +332,27 @@ public static class UiTest
             // Fresh install starts in Simple mode, switches instantly to Advanced and back, persists in prefs
             Check("fresh install opens in Simple mode",
                 !_window.Advanced && El<RadioButton>("ModeSimple").IsChecked == true && El<RadioButton>("ModeAdvanced").IsChecked != true);
-            Check("Simple mode keeps Advanced chrome out of the way (Templates, TokenChip, BrainButton)",
+            Check("Simple mode keeps Advanced chrome out of the way (Templates, History, Status, TokenChip, BrainButton)",
                 El<RadioButton>("NavTemplates").Visibility != Visibility.Visible
+                && El<RadioButton>("NavHistory").Visibility != Visibility.Visible
+                && El<RadioButton>("NavStatus").Visibility != Visibility.Visible
                 && El<Border>("TokenChip").Visibility != Visibility.Visible
-                && El<Button>("BrainButton").Visibility != Visibility.Visible);
+                && El<Button>("BrainButton").Visibility != Visibility.Visible
+                && El<TextBlock>("ModeViewBadge").Text.Contains("Simple"));
             await ClickAsync("Settings for TolkienAI");
             await UntilAsync("chief panel opens in Simple", () => El<Border>("DetailPanel").Visibility == Visibility.Visible);
             var simpleSections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
-            Check("Simple mode shows the 5 essential settings sections",
-                simpleSections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Recall section", "History section" }),
+            Check("Simple mode shows the 6 essential settings sections (including free local Voice)",
+                simpleSections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Recall section", "Voice section", "History section" }),
                 string.Join(", ", simpleSections));
             await ShotAsync("01b-simple-panel");
             await ClickAsync(El<Button>("PanelModeSwitch"));
             var advSections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
             Check("switching to Advanced from the settings sheet works instantly and shows all 14 sections",
                 _window.Advanced && advSections.Count == 14 && El<RadioButton>("ModeAdvanced").IsChecked == true
-                && El<Button>("BrainButton").Visibility == Visibility.Visible,
+                && El<Button>("BrainButton").Visibility == Visibility.Visible
+                && El<RadioButton>("NavHistory").Visibility == Visibility.Visible
+                && El<TextBlock>("ModeViewBadge").Text.Contains("Advanced"),
                 $"adv={_window.Advanced} sections={advSections.Count}");
             var prefsField = typeof(MainWindow).GetField("_prefs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             Check("Advanced choice is written to local preferences", ((LocalPrefs)prefsField.GetValue(_window)!).UiMode == UiModes.Advanced);
@@ -510,6 +525,8 @@ public static class UiTest
 
             Say();
             Say("=== The rest of the team view ===");
+            El<RadioButton>("ModeAdvanced").IsChecked = true;
+            await SettleAsync();
             El<RadioButton>("NavHistory").IsChecked = true;
             await UntilAsync("history loads", () => Texts(El<ItemsControl>("HistoryList")).Contains("touch denied-from-windows.txt"));
             var history = Texts(El<ItemsControl>("HistoryList"));
@@ -864,7 +881,7 @@ public static class UiTest
             await UntilAsync("the thread is copied", () => El<Border>("Toast").Visibility == Visibility.Visible && El<TextBlock>("ToastText").Text == "Thread copied as Markdown.");
             if (clipboardWorks)
             {
-                var copied = Clipboard.GetText();
+                var copied = SafeClipboardText();
                 Check("Copy as Markdown puts the whole thread on the clipboard", copied.Contains("# TolkienAI — Wren: draft a post about owls") && copied.Contains("**You**") && copied.Contains("Wren here. You said: draft a post about owls"), copied.Length > 200 ? copied[..200] : copied);
             }
             else Say("SKIP  the clipboard contents (no clipboard on this session); the toast said: " + El<TextBlock>("ToastText").Text);
@@ -874,13 +891,27 @@ public static class UiTest
             Check("Open on a thread row opens that chat", true);
             var bubble = Tree(El<ItemsControl>("ChatList")).OfType<Border>().First(b => b.ContextMenu is not null && b.DataContext is ChatMessage { IsMine: false });
             var theirs = (ChatMessage)bubble.DataContext;
-            Check("a chat message: Copy, Copy as Markdown", Headers(bubble).SequenceEqual(new[] { "Copy", "Copy as Markdown" }), string.Join(", ", Headers(bubble)));
+            Check("a chat message menu: Reply, Pin, Copy, Copy as Markdown, Copy ID, Fork",
+                Headers(bubble).SequenceEqual(new[] { "Reply", "Pin message", "Copy", "Copy as Markdown", "Copy message ID", "Fork conversation" }),
+                string.Join(", ", Headers(bubble)));
+            await ClickItemAsync(bubble, "Reply");
+            await SettleAsync();
+            Check("Reply opens the reply-quote banner", El<Border>("ReplyBanner").Visibility == Visibility.Visible);
+            await ClickItemAsync(bubble, "Pin message");
+            await SettleAsync();
+            Check("Pin message shows the pinned-messages bar", El<Border>("PinnedMessagesBar").Visibility == Visibility.Visible);
+            await ClickItemAsync(bubble, "Copy message ID");
+            await SettleAsync();
+            Check("Copy message ID shows toast", El<TextBlock>("ToastText").Text.Contains("ID", StringComparison.OrdinalIgnoreCase));
             await ClickItemAsync(bubble, "Copy");
             Check("Copy says it copied", El<TextBlock>("ToastText").Text == "Copied.");
-            if (clipboardWorks) Check("Copy puts the message's own text on the clipboard", Clipboard.GetText() == theirs.Text, Clipboard.GetText());
+            if (clipboardWorks) Check("Copy puts the message's own text on the clipboard", SafeClipboardText() == theirs.Text, SafeClipboardText());
             await ClickItemAsync(bubble, "Copy as Markdown");
             Check("Copy as Markdown says so", El<TextBlock>("ToastText").Text == "Copied as Markdown.");
-            if (clipboardWorks) Check("…and puts who said it, when, and what", Clipboard.GetText().StartsWith("**Wren**") && Clipboard.GetText().Contains(theirs.Text), Clipboard.GetText());
+            if (clipboardWorks) Check("…and puts who said it, when, and what", SafeClipboardText().StartsWith("**Wren**") && SafeClipboardText().Contains(theirs.Text), SafeClipboardText());
+            await ClickItemAsync(bubble, "Fork conversation");
+            await SettleAsync();
+            Check("Fork conversation opens the fork banner", El<Border>("ForkBanner").Visibility == Visibility.Visible);
             await ShotAsync("22-message-menu-done");
             await UntilAsync("the toast goes away by itself", () => El<Border>("Toast").Visibility != Visibility.Visible, timeoutMs: 8000);
             Check("a toast ('Copied.') goes away on its own", true);
@@ -905,7 +936,12 @@ public static class UiTest
             await UntilServiceAsync("the new name is on the service", async () => (await api.BotAsync(paired.Token, "chief")).Bot.Name == "Boss");
             var boss = (await api.BotAsync(paired.Token, "chief")).Bot;
             Check("the chief's name and blurb reached the service", boss.Name == "Boss" && boss.Role == "runs the crew");
-            await UntilAsync("the sidebar and the chat title follow", () => Named<Button>("bot Boss").Count == 1 && El<TextBlock>("ChatTitle").Text == "Boss");
+            try { await UntilAsync("the sidebar and the chat title follow", () => Named<Button>("bot Boss").Count == 1 && El<TextBlock>("ChatTitle").Text == "Boss"); }
+            catch (TimeoutException)
+            {
+                Say($"      DIAG: ChatTitle='{El<TextBlock>("ChatTitle").Text}' PanelTitle='{El<TextBlock>("PanelTitle").Text}' Err='{El<TextBlock>("ErrorText").Text}' Bots=[{string.Join(", ", Named<Button>("bot ", startsWith: true).Select(AutomationProperties.GetName))}]");
+                throw;
+            }
             Check("…the sidebar row, the chat title and the panel all say Boss", Named<Button>("bot Boss").Count == 1 && El<TextBlock>("ChatTitle").Text == "Boss" && El<TextBlock>("PanelTitle").Text == "Boss");
             Check("…and its gear and menu follow the name", Named<Button>("Settings for Boss").Count == 1);
             await ShotAsync("23-chief-renamed");
@@ -1029,15 +1065,92 @@ public static class UiTest
             await SettleAsync();
             Check("Conversations nav returns to chief chat", El<DockPanel>("ChatView").Visibility == Visibility.Visible);
 
-            // Pairing and Status stay as they were
+            Say();
+            Say("=== 8. Nov 22 fix-pass checks (Vault, Pair device, Abilities, Avatar, Panel delete, Status width) ===");
+            // Team map Chief identity + context menu
+            El<RadioButton>("NavTeam").IsChecked = true;
+            await SettleAsync();
+            Check("Team map shows Chief real name and has context menu",
+                El<TextBlock>("MapChiefName").Text.Length > 0 && El<Button>("MapChief").ContextMenu is not null);
+
+            // Panel Delete bot button: hidden on Chief, shown on worker bot
+            await ClickAsync("Settings for TolkienAI");
+            await UntilAsync("chief panel opens for delete check", () => El<Border>("DetailPanel").Visibility == Visibility.Visible);
+            Check("Chief settings panel has NO Delete bot button", El<Button>("PanelDeleteBot").Visibility != Visibility.Visible);
+            // Voice test button does not crash
+            El<ToggleButton>("SecVoice").IsChecked = true;
+            await SettleAsync();
+            var speakBtn = Named<Button>("Test ", startsWith: true).FirstOrDefault();
+            Check("Voice section has Test voice button", speakBtn is not null);
+            if (speakBtn is not null) { await ClickAsync(speakBtn); await SettleAsync(); }
+            Check("Clicking Test voice never crashes the app", true);
+            await ClickAsync("Close panel");
+            await SettleAsync();
+
+            await ClickAsync("Settings for Quill");
+            await UntilAsync("Quill panel opens for delete check", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Quill");
+            Check("Worker bot settings panel shows Delete bot button", El<Button>("PanelDeleteBot").Visibility == Visibility.Visible);
+            await ClickAsync("Close panel");
+            await SettleAsync();
+
+            // Basic abilities in + New start OFF by default
+            await ClickAsync("New");
+            await UntilAsync("New overlay opens for abilities check", () => El<Grid>("NewOverlay").Visibility == Visibility.Visible);
+            await ClickAsync("New bot");
+            await SettleAsync();
+            var abilityChecks = Tree(El<ItemsControl>("NewBotAbilitiesList")).OfType<CheckBox>().ToList();
+            Check("New bot form exposes basic abilities and all start OFF by default",
+                abilityChecks.Count > 0 && abilityChecks.All(cb => cb.IsChecked != true),
+                $"count={abilityChecks.Count}");
+            await ClickAsync("Close new");
+            await SettleAsync();
+
+            // Vault screen uses PasswordBox and never exposes create=true
+            El<RadioButton>("NavVault").IsChecked = true;
+            await SettleAsync();
+            await Task.Delay(350);
+            await SettleAsync();
+            var vaultTexts = Texts(El<ScrollViewer>("VaultView"));
+            Check("Vault view opens and uses PasswordBox controls",
+                El<ScrollViewer>("VaultView").Visibility == Visibility.Visible
+                && El<PasswordBox>("VaultCreatePassphrase") is not null
+                && El<PasswordBox>("VaultCreateConfirm") is not null
+                && El<PasswordBox>("VaultUnlockPassphrase") is not null);
+            Check("Vault view never leaks technical create=true text",
+                !vaultTexts.Any(t => t.Contains("create=true", StringComparison.OrdinalIgnoreCase)));
+            await ShotAsync("30-vault");
+
+            // Pair a device screen
+            El<RadioButton>("NavPairDevice").IsChecked = true;
+            await SettleAsync();
+            await Task.Delay(250);
+            await SettleAsync();
+            Check("Pair a device view opens with Generate QR button",
+                El<ScrollViewer>("PairDeviceView").Visibility == Visibility.Visible
+                && El<Button>("PairDeviceGenerateBtn") is not null);
+            await ShotAsync("31-pair-device");
+
+            // Clicking the chat avatar opens customization (Identity section)
+            El<RadioButton>("NavInbox").IsChecked = true;
+            await SettleAsync();
+            await ClickAsync("Customize chat avatar");
+            await UntilAsync("avatar click opens Identity customization", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<ToggleButton>("SecIdentity").IsChecked == true);
+            Check("Clicking chat avatar opens bot customization (Identity)", true);
+            await ClickAsync("Close panel");
+            await SettleAsync();
+
+            // Pairing and Status stay as they were ? and Status fills full width
             El<RadioButton>("NavStatus").IsChecked = true;
+            await SettleAsync();
+            var statusStack = El<ScrollViewer>("StatusView").Content as StackPanel;
+            Check("Status view fills full width (no cramped 640px clamp)", statusStack is not null && statusStack.HorizontalAlignment == HorizontalAlignment.Stretch && double.IsPositiveInfinity(statusStack.MaxWidth) && statusStack.ActualWidth > 700, $"max={statusStack?.MaxWidth} actual={statusStack?.ActualWidth}");
             await UntilAsync("status loads", () => OnScreen("TOKEN COUNTERS") && Texts(El<ItemsControl>("ServiceFacts")).Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d+\.\d+\.\d+$")));
             Check("the Status screen still works and labels the section LLMS (BRAINS)", Texts(El<ItemsControl>("BrainList")).Contains("gemini") && OnScreen("LLMS (BRAINS)"));
             await ShotAsync("17-status");
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or ApiException)
         {
-            Check("the run finished", false, e.GetType().Name + ": " + e.Message);
+            Check("the run finished", false, e.ToString());
             try { await ShotAsync("99-where-it-stopped"); } catch (Exception) { /* the picture is a help, not the test */ }
         }
         finally

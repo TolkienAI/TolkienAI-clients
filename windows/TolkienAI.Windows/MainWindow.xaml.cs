@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     //   MainWindow.Team.cs      the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
     //   MainWindow.Panel.cs     the bot detail panel on the right, the "more" menu and find
     //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
-    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork, Vault }
+    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork, Vault, PairDevice }
 
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -54,6 +54,7 @@ public partial class MainWindow : Window
             if (ReviewOverlay.Visibility == Visibility.Visible && ReviewList.ItemsSource is IEnumerable<ApprovalCard> waiting)
                 foreach (var card in waiting) card.Tick(now);
             VaultIdleTick();
+            PairDeviceTick();
         };
     }
 
@@ -182,10 +183,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private static string Describe(Exception ex) => ex is ApiException api
+    private static string Describe(Exception ex) => VaultErrorSanitizer.Clean(ex is ApiException api
         ? string.Join(Environment.NewLine, new[] { api.Message, api.OwnerAction }.Where(s => !string.IsNullOrEmpty(s)))
         : ex is NeedsConfirmationException ? ex.Message
-        : $"Unexpected error: {ex.GetType().Name}";
+        : $"Unexpected error: {ex.GetType().Name}");
 
     private void ShowError(Exception ex)
     {
@@ -331,7 +332,10 @@ public partial class MainWindow : Window
 
     private void Go(View view)
     {
+        var leaving = _view;
         _view = view;
+        if (leaving == View.Vault && view != View.Vault) ClearTransientVaultSecrets();
+        if (leaving == View.PairDevice && view != View.PairDevice) ClearActivePairingCode();
         if (ChatView is null || StatusView is null) return; // still loading the XAML
         var chat = view is View.Chief or View.Thread or View.Private;
         ChatView.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
@@ -342,7 +346,8 @@ public partial class MainWindow : Window
         TemplatesView.Visibility = view == View.Templates ? Visibility.Visible : Visibility.Collapsed;
         LiveWorkView.Visibility = view == View.LiveWork ? Visibility.Visible : Visibility.Collapsed;
         VaultView.Visibility = view == View.Vault ? Visibility.Visible : Visibility.Collapsed;
-        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork or View.Vault))
+        if (PairDeviceView is not null) PairDeviceView.Visibility = view == View.PairDevice ? Visibility.Visible : Visibility.Collapsed;
+        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork or View.Vault or View.PairDevice))
         {
             // A bot's thread is open: no tool is. The chief's own inbox is NavInbox itself.
             NavInbox.IsChecked = view == View.Chief;
@@ -353,6 +358,7 @@ public partial class MainWindow : Window
             NavTemplates.IsChecked = false;
             NavLiveWork.IsChecked = false;
             NavVault.IsChecked = false;
+            if (NavPairDevice is not null) NavPairDevice.IsChecked = false;
         }
         if (FindBar.Visibility == Visibility.Visible && !chat) CloseFind();
         NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
@@ -383,6 +389,7 @@ public partial class MainWindow : Window
         else if (NavTemplates.IsChecked == true) { Go(View.Templates); await RefreshTemplatesAsync(); }
         else if (NavLiveWork.IsChecked == true) { Go(View.LiveWork); if (_crew is not null) await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: true); RenderLiveWork(); }
         else if (NavVault.IsChecked == true) { Go(View.Vault); await RefreshVaultAsync(); }
+        else if (NavPairDevice is not null && NavPairDevice.IsChecked == true) { Go(View.PairDevice); await RefreshPairDevicesListAsync(); }
     }
 
     /// <summary>Jumps straight to the Vault from a not-ready brain row's "Add key" link.</summary>
@@ -413,14 +420,15 @@ public partial class MainWindow : Window
     {
         if (_crew is null || _view != View.Chief) return;
         var waiting = _pinned.Count;
-        ChatSubtitle.Text = "chief · " + (waiting > 0 ? $"waiting for your yes ({waiting})" : _crew.Sending ? "thinking…" : _readyLine);
+        var brain = _crew.ChiefBrain ?? _crew.Chief?.BrainEffective ?? _lastStatus?.DefaultBrain ?? "—";
+        var statePart = waiting > 0 ? $"waiting for your yes ({waiting})" : _crew.Sending ? "thinking…" : _readyLine;
+        ChatSubtitle.Text = $"chief · LLM (brain): {brain} · {statePart}";
         ChatBusyText.Text = waiting > 0 ? "waiting for your answer below…" : "thinking…";
         ChatBusy.Visibility = _crew.Sending ? Visibility.Visible : Visibility.Collapsed;
         var turns = _crew.SessionTurns > 0 ? _crew.SessionTurnsKnown + _crew.SessionTurns : _crew.SessionTurnsKnown;
         TokenText.Text = $"{_crew.SessionTokens:N0} tokens" + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
         TokenChip.ToolTip = $"This conversation: {_crew.SessionTokens:N0} tokens over {turns:N0} turn(s), as the service's token counter has them"
                             + (_crew.LastTurnTokens > 0 ? $"; the last reply used {_crew.LastTurnTokens:N0}." : ".");
-        var brain = _crew.ChiefBrain ?? _lastStatus?.DefaultBrain ?? "—";
         BrainChip.Text = _crew.ChiefBrain is null ? $"LLM (brain): {brain} (default)" : $"LLM (brain): {brain}";
     }
 
@@ -539,9 +547,12 @@ public partial class MainWindow : Window
         {
             TokenText.Text = $"{_crew.SessionTokens:N0} " + (_crew.SessionTokens == 1 ? "token" : "tokens") + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");
             TokenChip.ToolTip = "This conversation's tokens, as the service's token counter has them (a private turn is counted too, though nothing about it is kept).";
-            var brain = _crew.ChiefBrain ?? _lastStatus?.DefaultBrain ?? "—";
+            var brain = _crew.ChiefBrain ?? _crew.Chief?.BrainEffective ?? _lastStatus?.DefaultBrain ?? "—";
             BrainChip.Text = _crew.ChiefBrain is null ? $"LLM (brain): {brain} (default)" : $"LLM (brain): {brain}";
+            ChatSubtitle.Text = $"nothing saved · LLM (brain): {brain}";
         }
+        RenderFirstRunCard(bot);
+        RenderPinnedMessagesBar();
 
         // The thread itself. Redrawn only when something in it changed, so reading and selecting are not disturbed.
         var signature = (chief ? "chief" : isPrivate ? "private" : _crew.OpenThreadId) + "#" + string.Join("|", items.Select(i =>
@@ -555,14 +566,17 @@ public partial class MainWindow : Window
             ChatItemKind.Working => new WorkingRow { Avatar = avatar, Status = Transcript.StatusWord(i.Status), Note = i.Text },
             _ => new ChatMessage
             {
-                IsMine = i.FromOwner, Text = i.Text, Meta = i.Footer, Time = Times.Short(i.At), Avatar = i.IsReport || chief ? chiefAvatar : avatar,
+                Id = i.Key, IsMine = i.FromOwner, Text = i.Text, Meta = i.Footer, Time = Times.Short(i.At), Avatar = i.IsReport || chief ? chiefAvatar : avatar,
                 IsPrivate = i.FromOwner && i.Footer == "private",
                 Tag = i.IsReport ? (i.Speaker.Contains("· ") ? i.Speaker[(i.Speaker.IndexOf("· ", StringComparison.Ordinal) + 2)..] : "report") : "",
                 IsError = i.IsError,
+                IsPinned = IsMessagePinned(i.Key),
+                Reactions = BuildReactionChips(i.Key),
             },
         })).ToList();
         ChatList.ItemsSource = _rows;
         ChatEmpty.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RenderPinnedMessagesBar();
         Dispatcher.BeginInvoke(ChatScroll.ScrollToEnd, DispatcherPriority.Background);
     }
 
@@ -611,12 +625,13 @@ public partial class MainWindow : Window
         if (_view == View.Private) { await SendPrivateTabAsync(typed); return; }
         if (_view != View.Chief || _crew.Sending) return;
         if (_crew.RejectUnknownCommand(typed)) { Draft.Focus(); return; } // not sent: the chat says why, the draft stays
+        var outgoing = typed.StartsWith('/') ? typed : DecorateOutgoingMessage(typed);
         Draft.Clear();
         ClearError();
         SendButton.IsEnabled = false;
         try
         {
-            await WithConfirmationAsync(confirmed => _crew.SendToChiefAsync(typed, confirmed), reason => _crew.NotSent(reason));
+            await WithConfirmationAsync(confirmed => _crew.SendToChiefAsync(outgoing, confirmed), reason => _crew.NotSent(reason));
         }
         catch (Exception ex) { ShowError(ex); }
         finally
@@ -637,8 +652,9 @@ public partial class MainWindow : Window
         SendButton.IsEnabled = false;
         try
         {
+            var outgoing = typed.StartsWith('/') ? typed : DecorateOutgoingMessage(typed);
             TaskAssigned? sent = null;
-            await WithConfirmationAsync(async confirmed => sent = await _crew.SendToBotAsync(typed, confirmed));
+            await WithConfirmationAsync(async confirmed => sent = await _crew.SendToBotAsync(outgoing, confirmed));
             if (sent is not null) ShowNotice(sent.Chief);
         }
         catch (Exception ex) { ShowError(ex); Draft.Text = typed; }
@@ -661,7 +677,8 @@ public partial class MainWindow : Window
         SendButton.IsEnabled = false;
         try
         {
-            await WithConfirmationAsync(confirmed => _crew.SendPrivateTabAsync(typed, confirmed));
+            var outgoing = typed.StartsWith('/') ? typed : DecorateOutgoingMessage(typed);
+            await WithConfirmationAsync(confirmed => _crew.SendPrivateTabAsync(outgoing, confirmed));
         }
         catch (Exception ex) { ShowError(ex); }
         finally
@@ -796,6 +813,8 @@ public partial class MainWindow : Window
     {
         _poll.Stop();
         _clock.Stop();
+        ClearTransientVaultSecrets();
+        ClearActivePairingCode();
         CloseAllPopOuts();
         _client?.Dispose();
         base.OnClosed(e);

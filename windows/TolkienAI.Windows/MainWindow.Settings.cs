@@ -49,7 +49,8 @@ public partial class MainWindow
         try
         {
             PanelOlder.Visibility = detail.HasSettings ? Visibility.Collapsed : Visibility.Visible;
-            ApplyPanelSearch();
+            if (PanelDeleteBot is not null) PanelDeleteBot.Visibility = chief ? Visibility.Collapsed : Visibility.Visible;
+        ApplyPanelSearch();
 
             FillIdentity(detail);
             FillSoul(detail);
@@ -1140,6 +1141,7 @@ public partial class MainWindow
         PolicyLine.Text = policy is null ? ""
             : $"Command policy {policy.CommandPolicy} · command execution {(policy.CommandExecutionEnabled ? "on" : "off")} · {policy.AllowlistedForms} exact command form(s) run without asking. A tool here never loosens that: the allowlist, your approvals and the file jail still apply.";
         PanelPermissionsSave.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        FillQuickAbilities(detail);
     }
 
     private List<PermRow> PermRows => (PanelTools.ItemsSource as IEnumerable<PermRow>)?.ToList() ?? new List<PermRow>();
@@ -1198,7 +1200,7 @@ public partial class MainWindow
     private void FillVoice(BotDetail detail)
     {
         var voice = detail.Voice ?? new VoiceSection();
-        ReadAloud.IsChecked = voice.ReadAloud;
+        ReadAloud.IsChecked = voice.Playback.Available && voice.ReadAloud;
         ReadAloud.IsEnabled = voice.Playback.Available;
         ReadAloudComingSoon.Text = voice.Playback.Available ? "" : " · Coming soon";
         PlaybackWhy.Text = voice.Playback.Why.Length > 0 ? voice.Playback.Why
@@ -1231,35 +1233,46 @@ public partial class MainWindow
     /// hear volume and tone before picking it. "" asks for Windows' current default voice. Quietly does
     /// nothing if SAPI is not available on this PC (no speech engine installed) — there is nothing to fall
     /// back to, and a silent no-op is better than an error dialog over a preview button.</summary>
-    private static void SpeakSample(string voiceName)
+        /// <summary>
+    /// Speaks a short sample in the given SAPI voice (by its registry display name).
+    /// Returns null on success or a friendly error message if Windows speech fails — never crashes the app.
+    /// </summary>
+    internal static string? SpeakSample(string voiceName)
     {
         try
         {
             var voiceType = Type.GetTypeFromProgID("SAPI.SpVoice");
-            if (voiceType is null) return;
+            if (voiceType is null) return "Windows speech is not available on this PC.";
             dynamic spVoice = Activator.CreateInstance(voiceType)!;
-            if (voiceName.Length > 0)
+            if (!string.IsNullOrWhiteSpace(voiceName))
             {
                 dynamic tokens = spVoice.GetVoices("", "");
                 int count = tokens.Count;
                 for (int i = 0; i < count; i++)
                 {
                     dynamic token = tokens.Item(i);
-                    if (string.Equals((string)token.GetDescription(0, 0), voiceName, StringComparison.OrdinalIgnoreCase))
+                    string desc = (string)token.GetDescription(0);
+                    if (string.Equals(desc, voiceName, StringComparison.OrdinalIgnoreCase))
                     {
                         spVoice.Voice = token;
                         break;
                     }
                 }
             }
-            spVoice.Speak("This is what I sound like.", 1); // 1 = SVSFlagsAsync, so the UI thread never blocks
+            spVoice.Speak("This is what I sound like.", 1); // 1 = SVSFlagsAsync
+            return null;
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or MissingMemberException or RuntimeBinderException) { }
+        catch (Exception ex)
+        {
+            return $"Could not play a voice sample on this PC ({ex.GetType().Name}). Try another voice or Windows' default voice.";
+        }
     }
 
     private void OnTestVoice(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: Choice c }) SpeakSample(c.Name);
+        if (sender is not FrameworkElement { DataContext: Choice c }) return;
+        var problem = SpeakSample(c.Name);
+        if (problem is not null) ShowToast(problem);
     }
 
     private string PickedVoice => (VoiceList.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On)?.Name ?? "";

@@ -164,20 +164,39 @@ public partial class MainWindow
         catch (Exception ex) { ShowError(ex); }
     }
 
-    private void OnNewThread(object sender, RoutedEventArgs e) => StartNewThread();
+    private async void OnNewThread(object sender, RoutedEventArgs e) => await StartNewThreadAsync();
+
+    private void StartNewThread() => _ = StartNewThreadAsync();
+
+    /// <summary>Checks the open-threads cap before starting a thread or assigning a task.
+    /// Never a hard "no": offers to open that bot's threads to close one, or jump to Settings to raise the limit.</summary>
+    private async Task<bool> CheckThreadCapAsync(Bot bot, int openThreadsCount)
+    {
+        if (openThreadsCount < _prefs.MaxOpenThreads) return true;
+        var openThreads = await AskAsync(
+            $"{bot.Name} is at its {openThreadsCount}-thread limit",
+            $"{bot.Name} already has {openThreadsCount} open threads (your current limit is {_prefs.MaxOpenThreads}). Close an old thread first, or raise the limit in Settings.",
+            "Open threads to close one",
+            "Raise limit in Settings");
+        if (openThreads)
+        {
+            if (_crew?.OpenBot?.Bot.Id != bot.Id) await OpenBotAsync(bot.Id);
+            else Go(View.Threads);
+        }
+        else
+        {
+            await OpenSettingsAsync(bot.Id);
+        }
+        return false;
+    }
 
     /// <summary>The one place a thread is started client-side: enforces the open-threads cap (Settings) first.
     /// CrewSession.StartThread only flips local state — the thread itself is made server-side by the first
     /// message or task sent in it.</summary>
-    private void StartNewThread()
+    private async Task StartNewThreadAsync()
     {
         if (_crew?.OpenBot is not { } open) return;
-        if (open.Threads.Count >= _prefs.MaxOpenThreads)
-        {
-            ShowToast($"{open.Bot.Name} already has {open.Threads.Count} threads open — the limit set in Settings. Close one first, or raise the limit there.");
-            Go(View.Threads);
-            return;
-        }
+        if (!await CheckThreadCapAsync(open.Bot, open.Threads.Count)) return;
         _crew.StartThread();
         Go(View.Thread);
         Draft.Focus();
@@ -198,6 +217,8 @@ public partial class MainWindow
         if (_crew is null) return;
         var chief = _crew.Chief;
         MapChiefAvatar.Source = AvatarsFor.Bot(chief);
+        if (MapChiefName is not null) MapChiefName.Text = chief?.Name is { Length: > 0 } chiefName ? chiefName : "TolkienAI";
+        if (MapChiefRole is not null) MapChiefRole.Text = chief?.Role is { Length: > 0 } chiefRole ? chiefRole : "Chief · runs your team";
         MapChiefModel.Text = string.IsNullOrEmpty(chief?.BrainEffective) ? "default LLM (brain)" : chief!.BrainEffective!;
         var cards = _crew.Departments
             .Where(d => d.Bots.Any(b => !b.IsChief) || d.Group.Length > 0)
@@ -307,6 +328,7 @@ public partial class MainWindow
         _newPick = FreshPick();
         NewFromTemplateNote.Text = "";
         NewFromTemplateNote.Visibility = Visibility.Collapsed;
+        ResetNewBotAbilities();
         RenderNewBot();
         ShowNew("New bot", NewBotForm);
         NewBotName.Focus();
@@ -362,9 +384,11 @@ public partial class MainWindow
         try
         {
             // A colour from TolkienAI's palette goes with it (the letter is drawn in it), so the service never picks its own.
+            var selectedAbilities = SelectedNewBotAbilityIds();
             var bot = await _crew.CreateBotAsync(new BotFields(Name: NewBotName.Text.Trim(), Role: Given(NewBotRole.Text),
                 AvatarColor: Departments.FreeColor(_crew.Bots.Select(b => b.Avatar.Color)), AvatarGlyph: Given(NewBotGlyph.Text),
-                Personality: Given(NewBotSoul.Text), Group: Given(NewBotGroup.Text)));
+                Personality: Given(NewBotSoul.Text), Group: Given(NewBotGroup.Text),
+                Tools: selectedAbilities.Count > 0 ? selectedAbilities : null));
             RememberPick(bot.Id, AvatarDraw.Template, _newPick);
             NewOverlay.Visibility = Visibility.Collapsed;
             _working = false;
@@ -417,6 +441,22 @@ public partial class MainWindow
         var picked = (NewTaskBots.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On);
         var botId = string.IsNullOrEmpty(picked?.Name) ? null : picked!.Name;
         var text = NewTaskText.Text.Trim();
+        if (botId is not null && _crew.Bot(botId) is { IsChief: false } targetBot)
+        {
+            int openCount = targetBot.ThreadCount;
+            if (_crew.OpenBot?.Bot.Id == targetBot.Id) openCount = Math.Max(openCount, _crew.OpenBot.Threads.Count);
+            else if (_client is not null)
+            {
+                try { openCount = (await _client.BotAsync(Token, targetBot.Id)).Threads.Count; }
+                catch (ApiException) { /* fall back to summary count */ }
+            }
+            if (openCount >= _prefs.MaxOpenThreads)
+            {
+                NewOverlay.Visibility = Visibility.Collapsed;
+                await CheckThreadCapAsync(targetBot, openCount);
+                return;
+            }
+        }
         _working = true;
         AssignTaskButton.IsEnabled = false;
         NewTaskError.Visibility = Visibility.Collapsed;

@@ -62,7 +62,7 @@ private const val CAMERA_BLOCKED =
 /** Where the app first opens. A one-time code from `tolkienai pair` turns this phone into a paired node. */
 @Composable
 fun PairingScreen(vm: AppViewModel) {
-    // The server on the tailnet (tailscale serve fronts the service there). The emulator instead reaches it
+    // Your service host on the tailnet (tailscale serve fronts the service there). The emulator instead reaches it
     // through `adb reverse` at http://127.0.0.1:8787, which only debug builds accept.
     var url by rememberSaveable { mutableStateOf(TAILNET_ADDRESS) }
     var code by rememberSaveable { mutableStateOf("") }
@@ -115,7 +115,7 @@ fun PairingScreen(vm: AppViewModel) {
             Panel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Pair this phone", style = MaterialTheme.typography.titleMedium)
-                    Text("On the server, run  tolkienai pair . Scan the QR code it shows, or type the address and code by hand. " +
+                    Text("On your service host (or Desktop Settings → Pair a device), generate a pairing code. Scan the QR code it shows, or type the address and code by hand. " +
                         "It works once, for ten minutes. Turn Tailscale on first: the address is on your tailnet." +
                         if (BuildConfig.ALLOW_LOOPBACK) " (On the emulator, use http://127.0.0.1:8787 with adb reverse.)" else "",
                         color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

@@ -58,6 +58,65 @@ public partial class MainWindow
         if (DetailPanel.Visibility != Visibility.Visible || _panelBotId != id) await ShowPanelAsync(id);
     }
 
+    /// <summary>Opens the bot's customization (Identity) settings directly when clicking its avatar/icon.</summary>
+    private async Task OpenCustomizationAsync(string id)
+    {
+        await OpenSettingsAsync(id);
+        if (DetailPanel.Visibility != Visibility.Visible || _panelBotId != id) return;
+        SecOverview.IsChecked = false;
+        SecIdentity.IsChecked = true;
+    }
+
+    private async void OnBotAvatarClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (BotIdOf((sender as FrameworkElement)?.DataContext) is { } id)
+            await OpenCustomizationAsync(id);
+    }
+
+    private async void OnChatAvatarClick(object sender, RoutedEventArgs e)
+    {
+        if (_view == View.Private) return;
+        await OpenCustomizationAsync(CurrentBotId);
+    }
+
+    private async void OnMapChiefAvatarClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        await OpenCustomizationAsync("chief");
+    }
+
+    private void OnInboxLabelClick(object sender, RoutedEventArgs e)
+    {
+        NavInbox.IsChecked = true;
+        Go(View.Chief);
+    }
+
+    private async void OnPanelDeleteBot(object sender, RoutedEventArgs e)
+    {
+        if (_crew is null || PanelBot is not { } bot || bot.IsChief) return;
+        await DeleteBotWithConfirmAsync(bot.Id, bot.Name, e);
+    }
+
+    private async Task DeleteBotWithConfirmAsync(string id, string name, RoutedEventArgs e)
+    {
+        if (_crew is null) return;
+        if (!await AskAsync($"Delete {name} for good?",
+                "Its threads, settings and memory go with it — this cannot be undone.",
+                "Delete", "Keep it"))
+            return;
+        var wasOpen = _crew.OpenBot?.Bot.Id == id;
+        try
+        {
+            await _crew.DeleteBotAsync(id);
+            if (_panelBotId == id) OnClosePanel(this, e);
+            if (wasOpen && _view is View.Threads or View.Thread) Go(View.Chief);
+            ShowToast($"{name} deleted.");
+        }
+        catch (ApiException ex) when (ex.IsMissingEndpoint()) { ShowToast("This service cannot delete bots yet."); }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
     /// <summary>The gear on a row in the sidebar.</summary>
     private async void OnBotSettingsClick(object sender, RoutedEventArgs e)
     {
@@ -100,20 +159,7 @@ public partial class MainWindow
         var data = MenuTarget(sender).Data;
         if (_crew is null || BotIdOf(data) is not { } id) return;
         var name = BotNameOf(data) ?? id;
-        if (!await AskAsync($"Delete {name} for good?",
-                "Its threads, settings and memory go with it — this cannot be undone.",
-                "Delete", "Keep it"))
-            return;
-        var wasOpen = _crew.OpenBot?.Bot.Id == id;
-        try
-        {
-            await _crew.DeleteBotAsync(id);
-            if (_panelBotId == id) OnClosePanel(this, e);
-            if (wasOpen && _view is View.Threads or View.Thread) Go(View.Chief);
-            ShowToast($"{name} deleted.");
-        }
-        catch (ApiException ex) when (ex.IsMissingEndpoint()) { ShowToast("This service cannot delete bots yet."); }
-        catch (ApiException ex) { ShowError(ex); }
+        await DeleteBotWithConfirmAsync(id, name, e);
     }
 
     // ----- right-click: a thread -----

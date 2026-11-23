@@ -57,12 +57,26 @@
         </Style>
 
         <!-- One per bubble (x:Shared="False": a menu can belong to one element only). -->
-        <ContextMenu x:Key="ChatMessageMenu" x:Shared="False">
+        <ContextMenu x:Key="ChatMessageMenu" x:Shared="False" Opened="OnMessageMenuOpened">
+            <MenuItem Header="Reply" Click="OnMenuReplyMessage" AutomationProperties.Name="Menu: reply to message">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoBack}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Pin message" Tag="pin" Click="OnMenuPinMessage" AutomationProperties.Name="Menu: pin message">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoSparkle}" /></MenuItem.Icon>
+            </MenuItem>
+            <Separator />
             <MenuItem Header="Copy" Click="OnMenuCopyMessage" AutomationProperties.Name="Menu: copy message">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoCopy}" /></MenuItem.Icon>
             </MenuItem>
             <MenuItem Header="Copy as Markdown" Click="OnMenuCopyMessageMarkdown" AutomationProperties.Name="Menu: copy message as markdown">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoDownload}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Copy message ID" Click="OnMenuCopyMessageId" AutomationProperties.Name="Menu: copy message ID">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoChip}" /></MenuItem.Icon>
+            </MenuItem>
+            <Separator />
+            <MenuItem Header="Fork conversation" Click="OnMenuForkConversation" AutomationProperties.Name="Menu: fork conversation">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoPlus}" /></MenuItem.Icon>
             </MenuItem>
         </ContextMenu>
         <!-- Shared by the open and the Closed list; OnThreadRowMenuOpened shows/hides by Tag for the row clicked (ThreadRow.Closed). -->
@@ -248,6 +262,8 @@
                             </RadioButton>
                         </StackPanel>
                     </Border>
+                    <TextBlock x:Name="ModeViewBadge" DockPanel.Dock="Right" Text="Simple view" Foreground="{StaticResource TextFaint}"
+                               FontSize="11.5" VerticalAlignment="Center" Margin="0,0,10,0" AutomationProperties.Name="Active view mode" />
 
                     <!-- "+ New" (a bot or a task) and what is waiting for the owner -->
                     <Button x:Name="NewButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnNew" Padding="12,7" Margin="8,0,0,0"
@@ -279,6 +295,7 @@
                             <TextBlock Text="Conversations" />
                         </RadioButton>
                         <RadioButton x:Name="NavPrivate" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
+                                     ToolTip="Private chat with the LLM (brain): nothing saved to history or memory"
                                      AutomationProperties.Name="Private">
                             <TextBlock Text="Private" Foreground="{StaticResource Gold}" />
                         </RadioButton>
@@ -312,6 +329,11 @@
                                      AutomationProperties.Name="API keys (vault)">
                             <TextBlock Text="API keys" />
                         </RadioButton>
+                        <RadioButton x:Name="NavPairDevice" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
+                                     ToolTip="Pair a phone or another device with a scannable QR code"
+                                     AutomationProperties.Name="Pair device">
+                            <TextBlock Text="Pair device" />
+                        </RadioButton>
                     </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
@@ -321,7 +343,10 @@
             <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
                 <DockPanel Margin="0,12,0,4">
                     <StackPanel DockPanel.Dock="Left" Width="188" Margin="18,0,14,0">
-                        <TextBlock Text="Inbox" FontFamily="{StaticResource Serif}" FontSize="17" />
+                        <Button Style="{StaticResource Ghost}" Click="OnInboxLabelClick" HorizontalAlignment="Left" Padding="2,0"
+                                ToolTip="Open the chief's inbox" AutomationProperties.Name="Inbox">
+                            <TextBlock Text="Inbox" FontFamily="{StaticResource Serif}" FontSize="17" />
+                        </Button>
                         <Grid Margin="0,9,0,0">
                             <TextBox x:Name="Search" Tag="Search the team" Padding="30,6,8,6" TextChanged="OnSearch"
                                      AutomationProperties.Name="Search the team" />
@@ -362,7 +387,11 @@
                                                                     AutomationProperties.Name="{Binding AutomationName}"
                                                                     AutomationProperties.HelpText="{Binding FaceHelp}">
                                                                 <DockPanel Margin="0,0,22,0">
-                                                                    <Image Source="{Binding Avatar}" Width="46" Height="46" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                                    <Button Style="{StaticResource Ghost}" Click="OnBotAvatarClick" Padding="0" Margin="0,0,10,0" VerticalAlignment="Center"
+                                                                            Cursor="Hand" ToolTip="Customize avatar and settings"
+                                                                            AutomationProperties.Name="{Binding Name, StringFormat='Customize {0} avatar'}">
+                                                                        <Image Source="{Binding Avatar}" Width="46" Height="46" />
+                                                                    </Button>
                                                                     <StackPanel VerticalAlignment="Center">
                                                                         <DockPanel>
                                                                             <Border DockPanel.Dock="Right" Background="{StaticResource Bg}" CornerRadius="3" Padding="6,0" Margin="6,1,0,0"
@@ -452,7 +481,10 @@
                                         ToolTip="Back to this bot's threads" AutomationProperties.Name="Back to threads" Visibility="Collapsed">
                                     <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoBack}" Stroke="{StaticResource Text}" /></Viewbox>
                                 </Button>
-                                <Image x:Name="ChatAvatar" Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" Margin="0,0,12,0" />
+                                <Button Style="{StaticResource Ghost}" Click="OnChatAvatarClick" Padding="0" Margin="0,0,12,0" VerticalAlignment="Center"
+                                        Cursor="Hand" ToolTip="Customize avatar and settings" AutomationProperties.Name="Customize chat avatar">
+                                    <Image x:Name="ChatAvatar" Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" />
+                                </Button>
                                 <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnMore"
                                         Margin="6,0,0,0" ToolTip="More" AutomationProperties.Name="More">
                                     <Viewbox Width="20" Height="20">
@@ -571,24 +603,37 @@
                                                 <ItemsControl x:Name="BrainOptions" Focusable="False">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate DataType="{x:Type local:Choice}">
-                                                            <Button Style="{StaticResource MenuRow}" Click="OnBrainOption" IsEnabled="{Binding Enabled}" ToolTipService.ShowOnDisabled="True"
-                                                                    ToolTip="{Binding Warn}" AutomationProperties.Name="{Binding Title}">
-                                                                <DockPanel>
-                                                                    <Viewbox DockPanel.Dock="Right" Width="15" Height="15" Visibility="{Binding On, Converter={StaticResource Show}}">
-                                                                        <Path Style="{StaticResource Icon}" Data="{StaticResource IcoCheck}" Stroke="{StaticResource Accent}" StrokeThickness="2.4" />
-                                                                    </Viewbox>
-                                                                    <StackPanel>
-                                                                        <TextBlock Text="{Binding Title}" />
-                                                                        <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextFaint}" FontSize="11.5" TextWrapping="Wrap"
-                                                                                   Visibility="{Binding HasDetail, Converter={StaticResource Show}}" />
-                                                                        <TextBlock Text="{Binding Warn}" Foreground="{StaticResource Warn}" FontSize="11.5" TextWrapping="Wrap"
-                                                                                   Visibility="{Binding HasWarn, Converter={StaticResource Show}}" />
-                                                                    </StackPanel>
-                                                                </DockPanel>
-                                                            </Button>
+                                                            <StackPanel>
+                                                                <Button Style="{StaticResource MenuRow}" Click="OnBrainOption" IsEnabled="{Binding Enabled}" ToolTipService.ShowOnDisabled="True"
+                                                                        ToolTip="{Binding Warn}" AutomationProperties.Name="{Binding Title}">
+                                                                    <DockPanel>
+                                                                        <Viewbox DockPanel.Dock="Right" Width="15" Height="15" Visibility="{Binding On, Converter={StaticResource Show}}">
+                                                                            <Path Style="{StaticResource Icon}" Data="{StaticResource IcoCheck}" Stroke="{StaticResource Accent}" StrokeThickness="2.4" />
+                                                                        </Viewbox>
+                                                                        <StackPanel>
+                                                                            <TextBlock Text="{Binding Title}" />
+                                                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextFaint}" FontSize="11.5" TextWrapping="Wrap"
+                                                                                       Visibility="{Binding HasDetail, Converter={StaticResource Show}}" />
+                                                                            <TextBlock Text="{Binding Warn}" Foreground="{StaticResource Warn}" FontSize="11.5" TextWrapping="Wrap"
+                                                                                       Visibility="{Binding HasWarn, Converter={StaticResource Show}}" />
+                                                                        </StackPanel>
+                                                                    </DockPanel>
+                                                                </Button>
+                                                                <Button Content="Add key" Tag="{Binding Name}" Click="OnGoToVaultProvider" HorizontalAlignment="Left"
+                                                                        Padding="9,3" Margin="10,0,0,6" FontSize="11.5"
+                                                                        Visibility="{Binding HasWarn, Converter={StaticResource Show}}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat='Add API key for {0}'}" />
+                                                            </StackPanel>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
+                                                <Border Height="1" Background="{StaticResource Line}" Margin="6,4" />
+                                                <Button Style="{StaticResource MenuRow}" Click="OnGoToVault" AutomationProperties.Name="Add or manage API keys">
+                                                    <DockPanel>
+                                                        <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoLock}" Stroke="{StaticResource Gold}" /></Viewbox>
+                                                        <TextBlock Text="Add or manage API keys…" Foreground="{StaticResource Gold}" />
+                                                    </DockPanel>
+                                                </Button>
                                                 <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="10,6,10,6"
                                                            Text="Bots use their own LLM (brain) — Model, in each bot's settings. The service's default is set on the machine running the service." />
                                             </StackPanel>
@@ -601,6 +646,31 @@
                                                TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </DockPanel>
+                        </Border>
+
+                        <!-- Pinned messages bar -->
+                        <Border x:Name="PinnedMessagesBar" DockPanel.Dock="Top" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}"
+                                BorderThickness="0,0,0,1" Padding="22,7" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Text="PINNED IN THIS CHAT" Margin="0,0,0,4" />
+                                <ItemsControl x:Name="PinnedMessagesList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:PinnedRow}">
+                                            <DockPanel Margin="0,2">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Unpin" Tag="{Binding Id}"
+                                                        Click="OnUnpinBarMessage" Padding="8,2" FontSize="11.5" AutomationProperties.Name="Unpin message" />
+                                                <Button Style="{StaticResource Ghost}" Click="OnJumpPinned" Tag="{Binding Id}" HorizontalContentAlignment="Left" Padding="4,2">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#x1F4CC;" Margin="0,0,6,0" />
+                                                        <TextBlock Text="{Binding Who}" FontWeight="SemiBold" Foreground="{StaticResource Gold}" Margin="0,0,8,0" />
+                                                        <TextBlock Text="{Binding Snippet}" Foreground="{StaticResource TextDim}" TextTrimming="CharacterEllipsis" MaxWidth="520" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </Border>
 
                         <!-- Private mode: said plainly, all the time it is on -->
@@ -657,13 +727,35 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            <Border x:Name="ReplyBanner" Background="{StaticResource Surface}" BorderBrush="{StaticResource Gold}" BorderThickness="3,1,1,1"
+                                    CornerRadius="4" Padding="10,6" Margin="0,0,0,6" Visibility="Collapsed">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Cancel" Click="OnCancelReply"
+                                            Padding="8,2" FontSize="11.5" AutomationProperties.Name="Cancel reply" />
+                                    <StackPanel>
+                                        <TextBlock x:Name="ReplyBannerWho" Text="Replying" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
+                                        <TextBlock x:Name="ReplyBannerSnippet" Foreground="{StaticResource TextDim}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border x:Name="ForkBanner" Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="3,1,1,1"
+                                    CornerRadius="4" Padding="10,6" Margin="0,0,0,6" Visibility="Collapsed">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Cancel" Click="OnCancelFork"
+                                            Padding="8,2" FontSize="11.5" AutomationProperties.Name="Cancel fork" />
+                                    <TextBlock x:Name="ForkBannerText" Foreground="{StaticResource TextDim}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
                             <Border x:Name="ComposerBox" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1,1,1,2"
                                     CornerRadius="5" Padding="8,6">
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Left" Style="{StaticResource Ghost}" IsEnabled="False" VerticalAlignment="Bottom"
-                                            ToolTip="Attachments are not available yet" ToolTipService.ShowOnDisabled="True"
-                                            AutomationProperties.Name="Attach a file (not available yet)">
-                                        <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoAttach}" /></Viewbox>
+                                    <Button DockPanel.Dock="Left" Style="{StaticResource Ghost}" IsEnabled="False" VerticalAlignment="Bottom" Padding="6,4"
+                                            ToolTip="File attachments are coming soon" ToolTipService.ShowOnDisabled="True"
+                                            AutomationProperties.Name="Attach a file (coming soon)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoAttach}" /></Viewbox>
+                                            <TextBlock Text="Soon" FontSize="10" Foreground="{StaticResource TextFaint}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                        </StackPanel>
                                     </Button>
                                     <Button x:Name="SendButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnSend"
                                             Padding="9" VerticalAlignment="Bottom" ToolTip="Send (Enter)" AutomationProperties.Name="Send">
@@ -672,10 +764,13 @@
                                                   StrokeThickness="2.3" />
                                         </Viewbox>
                                     </Button>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" IsEnabled="False" VerticalAlignment="Bottom"
-                                            Margin="0,0,4,0" ToolTip="Voice is not available yet" ToolTipService.ShowOnDisabled="True"
-                                            AutomationProperties.Name="Voice (not available yet)">
-                                        <Viewbox Width="20" Height="20"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoMic}" /></Viewbox>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" IsEnabled="False" VerticalAlignment="Bottom" Padding="6,4"
+                                            Margin="0,0,4,0" ToolTip="Voice input is coming soon (voice playback is in Settings)" ToolTipService.ShowOnDisabled="True"
+                                            AutomationProperties.Name="Voice input (coming soon)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoMic}" /></Viewbox>
+                                            <TextBlock Text="Soon" FontSize="10" Foreground="{StaticResource TextFaint}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                        </StackPanel>
                                     </Button>
                                     <TextBox x:Name="Draft" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" MinHeight="36"
                                              VerticalScrollBarVisibility="Auto" PreviewKeyDown="OnDraftKey" VerticalContentAlignment="Center"
@@ -702,9 +797,56 @@
                                        VerticalAlignment="Center" Margin="10,0,0,0" />
                         </StackPanel>
 
+                        <Popup x:Name="ReactPopup" Placement="Top" StaysOpen="False" AllowsTransparency="True">
+                            <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="6,4">
+                                <ItemsControl x:Name="ReactPopupChoices" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource Ghost}" Content="{Binding}" Click="OnPickReaction"
+                                                    Padding="7,4" FontSize="15" AutomationProperties.Name="{Binding StringFormat='React with {0}'}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </Popup>
+
                         <!-- The thread -->
                         <ScrollViewer x:Name="ChatScroll" VerticalScrollBarVisibility="Auto" Padding="22,14,12,6">
                             <StackPanel MaxWidth="820">
+                                <Border x:Name="FirstRunCard" Style="{StaticResource Card}" BorderBrush="{StaticResource Gold}" BorderThickness="1"
+                                        Margin="0,0,0,14" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Dismiss" Click="OnDismissFirstRun"
+                                                    Padding="8,3" FontSize="11.5" AutomationProperties.Name="Dismiss first-run card" />
+                                            <TextBlock x:Name="FirstRunTitle" Text="Set up this bot before its first run" FontSize="15" FontWeight="SemiBold" />
+                                        </DockPanel>
+                                        <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,10"
+                                                   Text="All basic abilities start OFF by default. Switch on what this bot needs with one click below, or change them anytime in its Settings under Permissions." />
+                                        <ItemsControl x:Name="FirstRunAbilitiesList" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:AbilityRow}">
+                                                    <Border Background="{StaticResource Bg}" CornerRadius="4" Padding="10,7" Margin="0,0,0,6">
+                                                        <DockPanel>
+                                                            <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding On, Mode=TwoWay}"
+                                                                      Click="OnFirstRunAbilityToggled" VerticalAlignment="Center"
+                                                                      AutomationProperties.Name="{Binding Title}" />
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" />
+                                                                <TextBlock Text="{Binding Description}" Foreground="{StaticResource TextDim}" FontSize="12" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Button Content="Open full settings" Click="OnFirstRunOpenSettings" HorizontalAlignment="Left" Padding="10,5" Margin="0,4,0,0"
+                                                AutomationProperties.Name="Open full settings from first-run card" />
+                                    </StackPanel>
+                                </Border>
                                 <StackPanel x:Name="ChatEmpty" HorizontalAlignment="Center" Margin="0,70,0,0">
                                     <Image Source="{StaticResource BrandMark}" Width="56" Height="56" Opacity="0.9" />
                                     <TextBlock x:Name="ChatEmptyTitle" Text="Say something to the chief." FontFamily="{StaticResource Serif}" FontSize="21"
@@ -724,34 +866,84 @@
                                                     <Image Source="{Binding Avatar}" Width="32" Height="32" VerticalAlignment="Top"
                                                            Margin="0,0,12,0" />
                                                     <StackPanel Grid.Column="1" HorizontalAlignment="Left">
-                                                        <Border Background="{StaticResource AccentDim}" CornerRadius="3" Padding="6,0" Margin="16,0,0,4" HorizontalAlignment="Left"
-                                                                Visibility="{Binding HasTag, Converter={StaticResource Show}}">
-                                                            <TextBlock Text="{Binding Tag}" FontSize="11" Foreground="{StaticResource AccentHi}" />
-                                                        </Border>
-                                                        <!-- A bot's words sit on the page with a gold rule in the margin, not in a bubble -->
+                                                        <StackPanel Orientation="Horizontal" Margin="16,0,0,4">
+                                                            <Border Background="{StaticResource AccentDim}" CornerRadius="3" Padding="6,0" Margin="0,0,6,0" HorizontalAlignment="Left"
+                                                                    Visibility="{Binding HasTag, Converter={StaticResource Show}}">
+                                                                <TextBlock Text="{Binding Tag}" FontSize="11" Foreground="{StaticResource AccentHi}" />
+                                                            </Border>
+                                                            <Border Background="{StaticResource GoldDim}" CornerRadius="3" Padding="6,0" HorizontalAlignment="Left"
+                                                                    Visibility="{Binding IsPinned, Converter={StaticResource Show}}">
+                                                                <TextBlock Text="&#x1F4CC; Pinned" FontSize="10.5" Foreground="{StaticResource Gold}" />
+                                                            </Border>
+                                                        </StackPanel>
                                                         <Border Background="{Binding BubbleBrush}" BorderBrush="{Binding RuleBrush}" BorderThickness="2,0,0,0" Padding="14,3,10,3"
                                                                 HorizontalAlignment="Left" ContextMenu="{StaticResource ChatMessageMenu}">
                                                             <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}"
                                                                      ContextMenu="{StaticResource ChatMessageMenu}" />
                                                         </Border>
+                                                        <ItemsControl ItemsSource="{Binding Reactions}" Focusable="False" Margin="14,4,0,0"
+                                                                      Visibility="{Binding HasReactions, Converter={StaticResource Show}}">
+                                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate DataType="{x:Type local:ReactionChip}">
+                                                                    <Button Click="OnToggleReactionChip" Padding="7,1" Margin="0,0,4,2"
+                                                                            Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                                            AutomationProperties.Name="{Binding Label, StringFormat='Reaction {0}'}">
+                                                                        <TextBlock Text="{Binding Label}" FontSize="11.5" />
+                                                                    </Button>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
                                                         <TextBlock Text="{Binding Meta}" Foreground="{StaticResource TextFaint}" FontSize="11.5"
-                                                                   TextWrapping="Wrap" Margin="16,5,0,0"
+                                                                   TextWrapping="Wrap" Margin="16,4,0,0"
                                                                    Visibility="{Binding HasMeta, Converter={StaticResource Show}}" />
-                                                        <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextFaint}" FontSize="11"
-                                                                   Margin="16,3,0,0" Visibility="{Binding HasTime, Converter={StaticResource Show}}" />
+                                                        <StackPanel Orientation="Horizontal" Margin="14,2,0,0">
+                                                            <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                                       VerticalAlignment="Center" Margin="2,0,8,0" Visibility="{Binding HasTime, Converter={StaticResource Show}}" />
+                                                            <Button Style="{StaticResource Ghost}" Content="&#x21A9;" Click="OnMessageReply" Padding="5,1" FontSize="12"
+                                                                    ToolTip="Reply" AutomationProperties.Name="Reply to message" />
+                                                            <Button Style="{StaticResource Ghost}" Content="&#x263A;+" Click="OnMessageReact" Padding="5,1" FontSize="11.5"
+                                                                    ToolTip="React" AutomationProperties.Name="React to message" />
+                                                            <Button Style="{StaticResource Ghost}" Content="&#x22EF;" Click="OnMessageMoreClick" Padding="5,1" FontSize="12"
+                                                                    ToolTip="More actions" AutomationProperties.Name="More message actions" />
+                                                        </StackPanel>
                                                     </StackPanel>
                                                 </Grid>
                                                 <StackPanel x:Name="Mine" HorizontalAlignment="Right" MaxWidth="560" Visibility="Collapsed">
-                                                    <!-- The owner's words: a card set to the right -->
+                                                    <Border Background="{StaticResource GoldDim}" CornerRadius="3" Padding="6,0" Margin="0,0,4,3" HorizontalAlignment="Right"
+                                                            Visibility="{Binding IsPinned, Converter={StaticResource Show}}">
+                                                        <TextBlock Text="&#x1F4CC; Pinned" FontSize="10.5" Foreground="{StaticResource Gold}" />
+                                                    </Border>
                                                     <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="5" Padding="14,10"
                                                             HorizontalAlignment="Right" ContextMenu="{StaticResource ChatMessageMenu}">
                                                         <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}"
                                                                  ContextMenu="{StaticResource ChatMessageMenu}" />
                                                     </Border>
+                                                    <ItemsControl ItemsSource="{Binding Reactions}" Focusable="False" HorizontalAlignment="Right" Margin="0,4,4,0"
+                                                                  Visibility="{Binding HasReactions, Converter={StaticResource Show}}">
+                                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type local:ReactionChip}">
+                                                                <Button Click="OnToggleReactionChip" Padding="7,1" Margin="4,0,0,2"
+                                                                        Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                                        AutomationProperties.Name="{Binding Label, StringFormat='Reaction {0}'}">
+                                                                    <TextBlock Text="{Binding Label}" FontSize="11.5" />
+                                                                </Button>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
                                                     <TextBlock Text="private · not kept by the service" Foreground="{StaticResource Gold}" FontSize="11"
                                                                HorizontalAlignment="Right" Margin="0,3,4,0" Visibility="{Binding IsPrivate, Converter={StaticResource Show}}" />
-                                                    <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextFaint}" FontSize="11"
-                                                               HorizontalAlignment="Right" Margin="0,3,4,0" />
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,2,2,0">
+                                                        <Button Style="{StaticResource Ghost}" Content="&#x21A9;" Click="OnMessageReply" Padding="5,1" FontSize="12"
+                                                                ToolTip="Reply" AutomationProperties.Name="Reply to message" />
+                                                        <Button Style="{StaticResource Ghost}" Content="&#x263A;+" Click="OnMessageReact" Padding="5,1" FontSize="11.5"
+                                                                ToolTip="React" AutomationProperties.Name="React to message" />
+                                                        <Button Style="{StaticResource Ghost}" Content="&#x22EF;" Click="OnMessageMoreClick" Padding="5,1" FontSize="12"
+                                                                ToolTip="More actions" AutomationProperties.Name="More message actions" />
+                                                        <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                                   VerticalAlignment="Center" Margin="6,0,2,0" />
+                                                    </StackPanel>
                                                 </StackPanel>
                                             </Grid>
                                             <DataTemplate.Triggers>
@@ -794,7 +986,10 @@
                     <DockPanel x:Name="ThreadsView" Visibility="Collapsed">
                         <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="22,12">
                             <DockPanel>
-                                <Image x:Name="ThreadsAvatar" Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" Margin="0,0,12,0" />
+                                <Button Style="{StaticResource Ghost}" Click="OnChatAvatarClick" Padding="0" Margin="0,0,12,0" VerticalAlignment="Center"
+                                        Cursor="Hand" ToolTip="Customize avatar and settings" AutomationProperties.Name="Customize bot avatar">
+                                    <Image x:Name="ThreadsAvatar" Source="{x:Static local:Avatars.Chief}" Width="34" Height="34" />
+                                </Button>
                                 <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnTogglePanel" Margin="10,0,0,0" Padding="11,6"
                                         Background="{StaticResource Surface}"
                                         ToolTip="This bot's settings: name, soul, skills, memory, routines, access, model, permissions and more"
@@ -868,13 +1063,16 @@
                             <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18" Text="Your bots, their departments, and how the work flows." />
 
                             <!-- The chief: it hands out the work -->
-                            <Button x:Name="MapChief" Style="{StaticResource RowButton}" Click="OnMapChief" Background="{StaticResource AccentDim}" Padding="16,12"
+                            <Button x:Name="MapChief" Style="{StaticResource RowButton}" ContextMenu="{StaticResource ChiefRowMenu}" Click="OnMapChief" Background="{StaticResource AccentDim}" Padding="16,12"
                                     HorizontalAlignment="Left" AutomationProperties.Name="map chief">
                                 <StackPanel Orientation="Horizontal">
-                                    <Image x:Name="MapChiefAvatar" Source="{x:Static local:Avatars.Chief}" Width="42" Height="42" Margin="0,0,12,0" />
+                                    <Button Style="{StaticResource Ghost}" Click="OnMapChiefAvatarClick" Padding="0" Margin="0,0,12,0" VerticalAlignment="Center"
+                                            Cursor="Hand" ToolTip="Customize chief avatar and settings" AutomationProperties.Name="Customize chief avatar">
+                                        <Image x:Name="MapChiefAvatar" Source="{x:Static local:Avatars.Chief}" Width="42" Height="42" />
+                                    </Button>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="TolkienAI" FontSize="15" FontWeight="SemiBold" />
-                                        <TextBlock Text="the chief · hands out the work, reports back" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                        <TextBlock x:Name="MapChiefName" Text="TolkienAI" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="MapChiefRole" Text="the chief · hands out the work, reports back" Foreground="{StaticResource TextDim}" FontSize="12.5" />
                                     </StackPanel>
                                     <Border Background="{StaticResource Bg}" CornerRadius="3" Padding="9,3" Margin="16,0,0,0" VerticalAlignment="Center">
                                         <TextBlock x:Name="MapChiefModel" Text="LLM (brain)" Foreground="{StaticResource TextDim}" FontSize="12" />
@@ -927,7 +1125,11 @@
                                                                         Width="190" Padding="12" Margin="0,0,10,10" AutomationProperties.Name="{Binding AutomationName}">
                                                                     <StackPanel>
                                                                         <StackPanel Orientation="Horizontal">
-                                                                            <Image Source="{Binding Avatar}" Width="34" Height="34" Margin="0,0,10,0" />
+                                                                            <Button Style="{StaticResource Ghost}" Click="OnBotAvatarClick" Padding="0" Margin="0,0,10,0" VerticalAlignment="Center"
+                                                                                    Cursor="Hand" ToolTip="Customize avatar and settings"
+                                                                                    AutomationProperties.Name="{Binding Name, StringFormat='Customize {0} avatar'}">
+                                                                                <Image Source="{Binding Avatar}" Width="34" Height="34" />
+                                                                            </Button>
                                                                             <StackPanel VerticalAlignment="Center">
                                                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                                                                                 <TextBlock Text="{Binding Status}" Foreground="{StaticResource TextFaint}" FontSize="11.5" />
@@ -979,6 +1181,15 @@
                                 <StackPanel>
                                     <TextBlock x:Name="ConfirmTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock x:Name="ConfirmBody" Style="{StaticResource Dim}" Margin="0,6,0,0" />
+                                    <StackPanel x:Name="ConfirmDuplicateBox" Margin="0,10,0,0" Visibility="Collapsed">
+                                        <TextBlock Style="{StaticResource Label}" Text="NAME FOR THIS COPY" Margin="0,0,0,4" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBox x:Name="ConfirmRenameBox" Width="240" Background="{StaticResource Bg}" MaxLength="32"
+                                                     TextChanged="OnConfirmRenameChanged" AutomationProperties.Name="New name for starter bot" />
+                                            <Button Content="Open existing" Click="OnOpenExistingStarterBot" Margin="8,0,0,0"
+                                                    AutomationProperties.Name="Open existing starter bot" />
+                                        </StackPanel>
+                                    </StackPanel>
                                     <TextBlock x:Name="ConfirmFine" Style="{StaticResource Dim}" FontSize="12" Margin="0,8,0,0"
                                                Text="Nothing you already have is changed. Its tools still ask you first, exactly as for any bot." />
                                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
@@ -1260,7 +1471,7 @@
 
                     <!-- Status dashboard -->
                     <ScrollViewer x:Name="StatusView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="28,22">
-                        <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+                        <StackPanel HorizontalAlignment="Stretch">
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshStatus" VerticalAlignment="Center" />
                                 <StackPanel Orientation="Horizontal">
@@ -1295,8 +1506,11 @@
                                     <StackPanel>
                                         <TextBlock Style="{StaticResource Label}" Text="THIS PC" Margin="0,0,0,10" />
                                         <ItemsControl x:Name="DeviceFacts" Focusable="False" ItemTemplate="{Binding ItemTemplate, ElementName=ServiceFacts}" />
-                                        <Button Style="{StaticResource Danger}" Content="Unpair this PC" Click="OnUnpair" HorizontalAlignment="Left"
-                                                Margin="0,12,0,0" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                            <Button Style="{StaticResource Primary}" Content="Pair a phone or device" Click="OnOpenPairDevice"
+                                                    Margin="0,0,8,0" AutomationProperties.Name="Pair a phone or device" />
+                                            <Button Style="{StaticResource Danger}" Content="Unpair this PC" Click="OnUnpair" />
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
                             </Grid>
@@ -1380,33 +1594,39 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Label}" Text="APP UPDATES" Margin="0,0,0,10" />
-                                    <TextBlock x:Name="UpdateLine" Style="{StaticResource Dim}" Text="You're on the latest version." Margin="0,0,0,10" />
-                                    <StackPanel x:Name="UpdateActions" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,10">
-                                        <Button Content="Update now" Click="OnUpdateNow" Margin="0,0,8,0" />
-                                        <Button Content="Later" Click="OnUpdateLater" Margin="0,0,8,0" />
-                                        <Button Content="Skip this version" Click="OnUpdateSkip" />
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="14" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Label}" Text="APP UPDATES" Margin="0,0,0,10" />
+                                        <TextBlock x:Name="UpdateLine" Style="{StaticResource Dim}" Text="You're on the latest version." Margin="0,0,0,10" />
+                                        <StackPanel x:Name="UpdateActions" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,10">
+                                            <Button Content="Update now" Click="OnUpdateNow" Margin="0,0,8,0" />
+                                            <Button Content="Later" Click="OnUpdateLater" Margin="0,0,8,0" />
+                                            <Button Content="Skip this version" Click="OnUpdateSkip" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="AutoUpdateToggle" Content="Check for updates on launch" Click="OnAutoUpdateToggleClick" />
+                                        <Button Content="Check now" Click="OnCheckForUpdateNow" HorizontalAlignment="Left" Margin="0,8,0,0" />
                                     </StackPanel>
-                                    <CheckBox x:Name="AutoUpdateToggle" Content="Check for updates on launch" Click="OnAutoUpdateToggleClick" />
-                                    <Button Content="Check now" Click="OnCheckForUpdateNow" HorizontalAlignment="Left" Margin="0,8,0,0" />
-                                </StackPanel>
-                            </Border>
-
-                            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Label}" Text="WALKTHROUGH" Margin="0,0,0,8" />
-                                    <TextBlock Style="{StaticResource Dim}" Text="A short tour of permissions, approvals, and the fastest ways to give your team work." />
-                                    <Button Content="Show the tutorial again" Click="OnShowWalkthroughAgain" HorizontalAlignment="Left" Margin="0,10,0,0"
-                                            AutomationProperties.Name="Show tutorial again" />
-                                </StackPanel>
-                            </Border>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Label}" Text="WALKTHROUGH" Margin="0,0,0,8" />
+                                        <TextBlock Style="{StaticResource Dim}" Text="A short tour of permissions, approvals, and the fastest ways to give your team work." />
+                                        <Button Content="Show the tutorial again" Click="OnShowWalkthroughAgain" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                                AutomationProperties.Name="Show tutorial again" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
                         </StackPanel>
                     </ScrollViewer>
                     <!-- API keys (Vault): one key per provider, never the key itself after saving -->
                     <ScrollViewer x:Name="VaultView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="28,22">
-                        <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+                        <StackPanel HorizontalAlignment="Stretch">
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshVault" VerticalAlignment="Center" />
                                 <StackPanel Orientation="Horizontal">
@@ -1415,18 +1635,43 @@
                                 </StackPanel>
                             </DockPanel>
                             <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18"
-                                       Text="Every key your LLMs (brains) and voices use, kept in one place. Add a key, change it, or take it out — never edited as a file on the server." />
+                                       Text="Every key your LLMs (brains) and voices use, kept encrypted in your vault. Add a key, replace it, or remove it — keys are never logged or written to chat." />
                             <TextBlock x:Name="VaultEmpty" Style="{StaticResource Dim}" Visibility="Collapsed" Margin="0,0,0,14" />
+
+                            <!-- First-run: create your vault -->
+                            <StackPanel x:Name="VaultCreatePane" Visibility="Collapsed">
+                                <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Gold}" BorderThickness="1">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Label}" Text="CREATE YOUR VAULT" Foreground="{StaticResource Gold}" Margin="0,0,0,8" />
+                                        <TextBlock Text="Create your vault" FontFamily="{StaticResource Serif}" FontSize="19" Margin="0,0,0,6" />
+                                        <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,12"
+                                                   Text="Choose a passphrase to encrypt your API keys on your service. It is never saved in plain text." />
+                                        <TextBlock Style="{StaticResource Label}" Text="PASSPHRASE" Margin="0,0,0,4" />
+                                        <PasswordBox x:Name="VaultCreatePassphrase" Tag="Choose a passphrase" Width="300" HorizontalAlignment="Left"
+                                                     AutomationProperties.Name="New vault passphrase" />
+                                        <TextBlock Style="{StaticResource Label}" Text="CONFIRM PASSPHRASE" Margin="0,10,0,4" />
+                                        <PasswordBox x:Name="VaultCreateConfirm" Tag="Repeat passphrase" Width="300" HorizontalAlignment="Left"
+                                                     AutomationProperties.Name="Confirm vault passphrase" />
+                                        <TextBlock x:Name="VaultCreateError" Foreground="{StaticResource Bad}" FontSize="12.5" TextWrapping="Wrap"
+                                                   Margin="0,8,0,0" Visibility="Collapsed" />
+                                        <Button x:Name="VaultCreateButton" Style="{StaticResource Primary}" Content="Create vault" Click="OnVaultCreate"
+                                                HorizontalAlignment="Left" Margin="0,12,0,0" AutomationProperties.Name="Create vault" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
 
                             <StackPanel x:Name="VaultLockedPane" Visibility="Collapsed">
                                 <Border Style="{StaticResource Card}">
                                     <StackPanel>
                                         <TextBlock Style="{StaticResource Label}" Text="LOCKED" Margin="0,0,0,10" />
                                         <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,10"
-                                                   Text="Your keys are locked after a few idle minutes. Enter the vault passphrase or PIN to see and change them." />
-                                        <PasswordBox x:Name="VaultUnlockPassphrase" Tag="Passphrase or PIN" Width="260" HorizontalAlignment="Left"
-                                                     PasswordChanged="OnVaultUnlockPassphraseChanged" />
-                                        <Button Content="Unlock" Click="OnVaultUnlock" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                                                   Text="Your keys are locked after a few idle minutes. Enter your vault passphrase to view status and add or change keys." />
+                                        <PasswordBox x:Name="VaultUnlockPassphrase" Tag="Vault passphrase" Width="280" HorizontalAlignment="Left"
+                                                     PasswordChanged="OnVaultUnlockPassphraseChanged" AutomationProperties.Name="Vault passphrase" />
+                                        <TextBlock x:Name="VaultUnlockError" Foreground="{StaticResource Bad}" FontSize="12.5" TextWrapping="Wrap"
+                                                   Margin="0,8,0,0" Visibility="Collapsed" />
+                                        <Button Content="Unlock" Style="{StaticResource Primary}" Click="OnVaultUnlock" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                                AutomationProperties.Name="Unlock vault" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -1443,18 +1688,35 @@
                                                                     Visibility="{Binding Configured, Converter={StaticResource Show}}" Margin="0,0,8,0" />
                                                             <Button Content="Change" Tag="{Binding}" Click="OnVaultAddOrChange"
                                                                     Visibility="{Binding Configured, Converter={StaticResource Show}}" />
-                                                            <Button Content="Add key" Tag="{Binding}" Click="OnVaultAddOrChange"
-                                                                    Visibility="{Binding NotConfigured, Converter={StaticResource Show}}" />
+                                                            <Button Content="Add key" Style="{StaticResource Primary}" Tag="{Binding}" Click="OnVaultAddOrChange"
+                                                                    Visibility="{Binding NotConfigured, Converter={StaticResource Show}}"
+                                                                    AutomationProperties.Name="{Binding Provider, StringFormat='Add key for {0}'}" />
                                                         </StackPanel>
-                                                        <TextBlock Text="{Binding Label}" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Label}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                            <Border Background="{StaticResource Bg}" BorderBrush="{Binding StateBrush}" BorderThickness="1"
+                                                                    CornerRadius="3" Padding="7,1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding StateBadge}" Foreground="{Binding StateBrush}" FontSize="11" FontWeight="SemiBold" />
+                                                            </Border>
+                                                        </StackPanel>
                                                     </DockPanel>
                                                     <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,4,0,0" Text="{Binding StatusLine}" />
-                                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0"
-                                                                Visibility="{Binding Editing, Converter={StaticResource Show}}">
-                                                        <TextBox Tag="Paste the key here" Width="340" Text="{Binding KeyInput, UpdateSourceTrigger=PropertyChanged}" />
-                                                        <Button Content="Save" Tag="{Binding}" Click="OnVaultSaveKey" Margin="8,0,0,0" />
-                                                        <Button Content="Cancel" Tag="{Binding}" Click="OnVaultCancelEdit" Margin="8,0,0,0" />
-                                                    </StackPanel>
+                                                    <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                            CornerRadius="4" Padding="12,10" Margin="0,10,0,0"
+                                                            Visibility="{Binding Editing, Converter={StaticResource Show}}">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding StepsText}" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                                            <Button Content="Open provider console" Tag="{Binding}" Click="OnVaultOpenConsole"
+                                                                    HorizontalAlignment="Left" Padding="9,4" Margin="0,0,0,10" FontSize="12"
+                                                                    Visibility="{Binding HasConsole, Converter={StaticResource Show}}" />
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <PasswordBox Width="340" Tag="{Binding KeyHint}" PasswordChanged="OnVaultKeyPasswordChanged"
+                                                                             AutomationProperties.Name="{Binding Provider, StringFormat='API key for {0}'}" />
+                                                                <Button Style="{StaticResource Primary}" Content="Save to vault" Tag="{Binding}" Click="OnVaultSaveKey" Margin="8,0,0,0" />
+                                                                <Button Content="Cancel" Tag="{Binding}" Click="OnVaultCancelEdit" Margin="8,0,0,0" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
                                                 </StackPanel>
                                             </Border>
                                         </DataTemplate>
@@ -1462,6 +1724,98 @@
                                 </ItemsControl>
                                 <Button x:Name="VaultLockNow" Content="Lock now" Click="OnVaultLockNow" HorizontalAlignment="Left" Margin="0,4,0,0" />
                             </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Pair a phone or device: live scannable QR + manual code, strictly in memory, auto-expiring -->
+                    <ScrollViewer x:Name="PairDeviceView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="28,22">
+                        <StackPanel HorizontalAlignment="Stretch">
+                            <DockPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Viewbox Width="24" Height="24"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoShield}" Stroke="{StaticResource Gold}" /></Viewbox>
+                                    <TextBlock Text="Pair a device" FontFamily="{StaticResource Serif}" FontSize="22" Margin="12,0,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,18"
+                                       Text="Connect your phone or another computer to TolkienAI. Pairing codes expire automatically and are never written to disk or logs." />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel>
+                                    <Border Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Label}" Text="NEW PAIRING CODE" Margin="0,0,0,8" />
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,0,0,10"
+                                                       Text="Name the device you are pairing (for example, My Phone), then generate a one-time QR code to scan with the TolkienAI mobile app." />
+                                            <TextBox x:Name="PairDeviceNameBox" Tag="Device name (e.g. My Phone)" Background="{StaticResource Bg}" MaxLength="48"
+                                                     AutomationProperties.Name="Device name to pair" />
+                                            <Button x:Name="PairDeviceGenerateBtn" Style="{StaticResource Primary}" Content="Generate QR code"
+                                                    Click="OnGeneratePairCode" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                                    AutomationProperties.Name="Generate pairing QR code" />
+                                            <TextBlock x:Name="PairDeviceNote" Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap"
+                                                       Margin="0,10,0,0" Visibility="Collapsed" />
+
+                                            <Border x:Name="PairManualFallback" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="12,10" Margin="0,12,0,0" Visibility="Collapsed">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Label}" Text="RUN ON YOUR SERVICE HOST" Margin="0,0,0,6" />
+                                                    <DockPanel Margin="0,0,0,8">
+                                                        <Button DockPanel.Dock="Right" Content="Copy" Click="OnCopyPairCommand" Margin="8,0,0,0" Padding="10,4" />
+                                                        <TextBox x:Name="PairManualCommand" Style="{StaticResource Selectable}" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                                    </DockPanel>
+                                                    <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,0,0,6"
+                                                               Text="Paste the one-time code below to display a scannable QR right here (held in memory only):" />
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Show QR code" Click="OnShowManualPairQr"
+                                                                Margin="8,0,0,0" AutomationProperties.Name="Show manual pairing QR code" />
+                                                        <TextBox x:Name="PairManualCodeBox" Tag="e.g. ABCD-1234" Background="{StaticResource Surface}"
+                                                                 AutomationProperties.Name="Paste one-time pairing code" />
+                                                    </DockPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Label}" Text="CONNECTED DEVICES" Margin="0,0,0,8" />
+                                            <TextBlock x:Name="PairDeviceNodesEmpty" Style="{StaticResource Dim}" Text="Loading devices…" />
+                                            <ItemsControl x:Name="PairDeviceNodesList" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:Fact}">
+                                                        <DockPanel Margin="0,4">
+                                                            <TextBlock Text="{Binding Label}" FontWeight="SemiBold" Width="160" />
+                                                            <TextBlock Text="{Binding Value}" Foreground="{StaticResource TextDim}" TextWrapping="Wrap" />
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <Border x:Name="PairQrCard" Grid.Column="2" Style="{StaticResource Card}" BorderBrush="{StaticResource Gold}" BorderThickness="1"
+                                        VerticalAlignment="Top" Visibility="Collapsed">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <TextBlock Style="{StaticResource Label}" Text="SCAN WITH TOLKIENAI MOBILE" HorizontalAlignment="Center" Margin="0,0,0,12" />
+                                        <Border Background="White" CornerRadius="6" Padding="14" HorizontalAlignment="Center">
+                                            <Image x:Name="PairQrImage" Width="220" Height="220" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                        </Border>
+                                        <TextBlock Style="{StaticResource Label}" Text="OR ENTER CODE MANUALLY" HorizontalAlignment="Center" Margin="0,14,0,4" />
+                                        <TextBox x:Name="PairCodeDisplay" Style="{StaticResource Selectable}" FontFamily="Cascadia Mono, Consolas"
+                                                 FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Gold}" HorizontalAlignment="Center"
+                                                 AutomationProperties.Name="One-time pairing code" />
+                                        <TextBlock x:Name="PairExpiryText" Style="{StaticResource Dim}" FontSize="12.5" HorizontalAlignment="Center" Margin="0,8,0,0" />
+                                        <Button Content="Clear code now" Click="OnClearPairCode" HorizontalAlignment="Center" Margin="0,12,0,0"
+                                                AutomationProperties.Name="Clear pairing code" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
@@ -1995,18 +2349,22 @@
                                         <ItemsControl x:Name="PanelBrains" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type local:Choice}">
-                                                    <RadioButton Style="{StaticResource Radio}" GroupName="PanelBrain" IsChecked="{Binding On, Mode=TwoWay}" Checked="OnBrainPicked"
-                                                                 IsEnabled="{Binding Enabled}" AutomationProperties.Name="{Binding Title}">
-                                                        <StackPanel>
-                                                            <TextBlock Text="{Binding Title}" />
-                                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap"
-                                                                       Visibility="{Binding HasDetail, Converter={StaticResource Show}}" />
-                                                            <TextBlock Text="{Binding Warn}" Foreground="{StaticResource Warn}" FontSize="12" TextWrapping="Wrap"
-                                                                       Visibility="{Binding HasWarn, Converter={StaticResource Show}}" />
-                                                            <Button Content="Add key" Click="OnGoToVault" HorizontalAlignment="Left" Padding="8,2" Margin="0,4,0,0"
-                                                                     Visibility="{Binding HasWarn, Converter={StaticResource Show}}" />
-                                                        </StackPanel>
-                                                    </RadioButton>
+                                                    <StackPanel Margin="0,0,0,4">
+                                                        <RadioButton Style="{StaticResource Radio}" GroupName="PanelBrain" IsChecked="{Binding On, Mode=TwoWay}" Checked="OnBrainPicked"
+                                                                     IsEnabled="{Binding Enabled}" AutomationProperties.Name="{Binding Title}">
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}" />
+                                                                <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap"
+                                                                           Visibility="{Binding HasDetail, Converter={StaticResource Show}}" />
+                                                                <TextBlock Text="{Binding Warn}" Foreground="{StaticResource Warn}" FontSize="12" TextWrapping="Wrap"
+                                                                           Visibility="{Binding HasWarn, Converter={StaticResource Show}}" />
+                                                            </StackPanel>
+                                                        </RadioButton>
+                                                        <Button Content="Add key" Tag="{Binding Name}" Click="OnGoToVaultProvider" HorizontalAlignment="Left"
+                                                                Padding="9,3" Margin="26,2,0,4" FontSize="12"
+                                                                Visibility="{Binding HasWarn, Converter={StaticResource Show}}"
+                                                                AutomationProperties.Name="{Binding Name, StringFormat='Add key for {0}'}" />
+                                                    </StackPanel>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
@@ -2029,6 +2387,24 @@
                                         <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoShield}" /></Viewbox><TextBlock Text="Permissions" /></StackPanel>
                                     </ToggleButton>
                                     <StackPanel Margin="16,0,16,16" Visibility="{Binding IsChecked, ElementName=SecPermissions, Converter={StaticResource Show}}">
+                                        <TextBlock Style="{StaticResource Label}" Text="BASIC ABILITIES (ONE CLICK)" Margin="0,0,0,6" />
+                                        <ItemsControl x:Name="PanelQuickAbilities" Focusable="False" Margin="0,0,0,10">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:AbilityRow}">
+                                                    <Border Background="{StaticResource Bg}" CornerRadius="4" Padding="10,7" Margin="0,0,0,5">
+                                                        <DockPanel>
+                                                            <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding On, Mode=TwoWay}"
+                                                                      Click="OnPanelQuickAbilityToggled" VerticalAlignment="Center"
+                                                                      AutomationProperties.Name="{Binding Title, StringFormat='Quick ability: {0}'}" />
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" />
+                                                                <TextBlock Text="{Binding Description}" Foreground="{StaticResource TextDim}" FontSize="11.5" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                         <TextBlock x:Name="ToolsLine" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,0,0,8" />
                                         <ItemsControl x:Name="PanelTools" Focusable="False">
                                             <ItemsControl.ItemTemplate>
@@ -2277,6 +2653,9 @@
                                 </DockPanel>
                             </Border>
                             <TextBlock x:Name="DevicesLine" Foreground="{StaticResource TextFaint}" FontSize="12" TextWrapping="Wrap" Margin="6,8,6,0" />
+                            <Button x:Name="PanelDeleteBot" Style="{StaticResource Danger}" Content="Delete this bot" Click="OnPanelDeleteBot"
+                                    HorizontalAlignment="Left" Margin="6,12,6,6" Visibility="Collapsed"
+                                    AutomationProperties.Name="Delete bot" />
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
@@ -2463,8 +2842,25 @@
                                 <TextBox x:Name="NewBotSoul" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84" MaxHeight="160" MaxLength="2000" VerticalScrollBarVisibility="Auto"
                                          VerticalContentAlignment="Top" Background="{StaticResource Bg}" AutomationProperties.Name="New bot soul" />
                                 <TextBlock x:Name="NewFromTemplateNote" Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
-                                <TextBlock Style="{StaticResource Dim}" FontSize="12.5" Margin="0,10,0,0"
-                                           Text="It starts chat-only on the chief's default LLM (brain). Its tools are under Access and its LLM (brain) under Model, in its settings once it exists." />
+                                <TextBlock Style="{StaticResource Label}" Text="BASIC ABILITIES (START OFF BY DEFAULT)" Margin="0,12,0,4" />
+                                <ItemsControl x:Name="NewBotAbilitiesList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:AbilityRow}">
+                                            <Border Background="{StaticResource Bg}" CornerRadius="4" Padding="10,6" Margin="0,0,0,5">
+                                                <DockPanel>
+                                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding On, Mode=TwoWay}"
+                                                              VerticalAlignment="Center" AutomationProperties.Name="{Binding Title, StringFormat='New bot ability: {0}'}" />
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" />
+                                                        <TextBlock Text="{Binding Description}" Foreground="{StaticResource TextDim}" FontSize="11.5" TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,6,0,0"
+                                           Text="All basic abilities start OFF. Turn on what this bot needs now, or change them anytime in its Settings under Permissions." />
                                 <TextBlock x:Name="NewBotError" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
                                 <Button x:Name="CreateBotButton" Style="{StaticResource Primary}" Content="Create bot" Click="OnCreateBot" IsEnabled="False" Margin="0,14,0,0"
                                         HorizontalContentAlignment="Center" Padding="14,10" />

@@ -126,7 +126,7 @@ public struct TokenCounter: View {
     public var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "number.circle").imageScale(.small)
-            Text(usage.turns == 0 ? "no turns yet" : "\(compactCount(usage.totalTokens)) tok")
+            Text(usage.turns == 0 ? "no turns yet" : "\(compactCount(usage.totalTokens)) tokens")
         }
         .font(.caption.monospacedDigit()).foregroundStyle(Tolkien.textDim)
         .padding(.horizontal, 8).padding(.vertical, 4).background(Tolkien.surface, in: Capsule())

@@ -1,25 +1,138 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace TolkienAI.Client;
 
-// Workstream 11's API Keys (Vault) section. Contract from wave2-desktop-rework.md: GET /api/v1/settings/keys
-// returns vault_locked plus a per-provider list; PUT adds/edits a key; DELETE (or an empty key) removes one;
-// POST .../lock and .../unlock switch the vault's lock. vault-key-store-scope.md (the architecture scoping
-// note the brief points to) could not be found anywhere on this machine, so this is built from the brief's
-// inline contract alone — flagged in the rework report.
-
-/// <summary>GET /api/v1/settings/keys: whether the vault is locked, and every provider it knows about.</summary>
+/// <summary>
+/// GET /api/v1/settings/keys: whether the vault exists, whether it is locked, and every provider it knows about.
+/// Matches tolkienai/web/vault_routes.py ("keys", "other_secrets", "vault_exists", "vault_locked") while still
+/// reading legacy/mock "providers" payloads.
+/// </summary>
 public sealed class VaultKeysResponse
 {
+    [JsonPropertyName("vault_exists")] public bool? VaultExists { get; set; }
     [JsonPropertyName("vault_locked")] public bool VaultLocked { get; set; }
+    [JsonPropertyName("keys")] public List<VaultProviderKey> Keys { get; set; } = new();
     [JsonPropertyName("providers")] public List<VaultProviderKey> Providers { get; set; } = new();
+    [JsonPropertyName("other_secrets")] public List<VaultOtherSecret> OtherSecrets { get; set; } = new();
+
+    /// <summary>False only when the service explicitly reports no vault has been created yet.</summary>
+    [JsonIgnore] public bool Exists => VaultExists ?? true;
+
+    /// <summary>Unified provider key list from either "keys" (current service) or "providers" (legacy/mock).</summary>
+    [JsonIgnore] public IReadOnlyList<VaultProviderKey> EffectiveProviders => Keys.Count > 0 ? Keys : Providers;
 }
 
-/// <summary>One provider row: never the real key, only whether one is set and its last 4 characters.</summary>
+/// <summary>One provider row: never the real key, only whether one is set and its masked suffix.</summary>
 public sealed class VaultProviderKey
 {
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("label")] public string Label { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("configured")] public bool Configured { get; set; }
-    [JsonPropertyName("masked")] public string Masked { get; set; } = "";
+    [JsonPropertyName("masked")] public string? MaskedRaw { get; set; }
+    [JsonPropertyName("source")] public string? Source { get; set; }
+    [JsonPropertyName("locked")] public bool Locked { get; set; }
+
+    [JsonIgnore] public string Masked => MaskedRaw ?? "";
+}
+
+/// <summary>A non-LLM secret stored in the vault (e.g. ELEVENLABS_API_KEY, FISHAUDIO_API_KEY).</summary>
+public sealed class VaultOtherSecret
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("masked")] public string? MaskedRaw { get; set; }
+    [JsonIgnore] public string Masked => MaskedRaw ?? "";
+}
+
+/// <summary>Plain-English per-provider setup guide for the API Keys (Vault) flow.</summary>
+public sealed record ProviderGuide(
+    string Id,
+    string Label,
+    string SecretName,
+    string ConsoleUrl,
+    string ConsoleLabel,
+    string KeyHint,
+    IReadOnlyList<string> Steps,
+    bool SaveBySecretName = false);
+
+public static class ProviderGuides
+{
+    private static readonly Dictionary<string, ProviderGuide> ById = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["anthropic"] = new("anthropic", "Anthropic (Claude)", "ANTHROPIC_API_KEY",
+            "https://console.anthropic.com/settings/keys", "Open Anthropic Console", "sk-ant-...",
+            new[] { "Sign in at console.anthropic.com and open API Keys.", "Create a new secret key and copy it once.", "Paste it below to store it encrypted in your vault." }),
+        ["claude"] = new("claude", "Anthropic (Claude)", "ANTHROPIC_API_KEY",
+            "https://console.anthropic.com/settings/keys", "Open Anthropic Console", "sk-ant-...",
+            new[] { "Sign in at console.anthropic.com and open API Keys.", "Create a new secret key and copy it once.", "Paste it below to store it encrypted in your vault." }),
+        ["openai"] = new("openai", "OpenAI (ChatGPT)", "OPENAI_API_KEY",
+            "https://platform.openai.com/api-keys", "Open OpenAI API Keys", "sk-...",
+            new[] { "Sign in at platform.openai.com and open API keys.", "Choose Create new secret key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["chatgpt"] = new("chatgpt", "OpenAI (ChatGPT)", "OPENAI_API_KEY",
+            "https://platform.openai.com/api-keys", "Open OpenAI API Keys", "sk-...",
+            new[] { "Sign in at platform.openai.com and open API keys.", "Choose Create new secret key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["gemini"] = new("gemini", "Google Gemini", "GEMINI_API_KEY",
+            "https://aistudio.google.com/apikey", "Open Google AI Studio", "AIza...",
+            new[] { "Sign in at aistudio.google.com and open Get API key.", "Create an API key in your Google project and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["google"] = new("google", "Google Gemini", "GEMINI_API_KEY",
+            "https://aistudio.google.com/apikey", "Open Google AI Studio", "AIza...",
+            new[] { "Sign in at aistudio.google.com and open Get API key.", "Create an API key in your Google project and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["openrouter"] = new("openrouter", "OpenRouter", "OPENROUTER_API_KEY",
+            "https://openrouter.ai/keys", "Open OpenRouter Keys", "sk-or-...",
+            new[] { "Sign in at openrouter.ai and open Keys.", "Create a key (optional credit limit) and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["xai"] = new("xai", "xAI (Grok)", "XAI_API_KEY",
+            "https://console.x.ai/", "Open xAI Console", "xai-...",
+            new[] { "Sign in at console.x.ai and open API Keys.", "Create an API key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["grok"] = new("grok", "xAI (Grok)", "XAI_API_KEY",
+            "https://console.x.ai/", "Open xAI Console", "xai-...",
+            new[] { "Sign in at console.x.ai and open API Keys.", "Create an API key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["deepseek"] = new("deepseek", "DeepSeek", "DEEPSEEK_API_KEY",
+            "https://platform.deepseek.com/api_keys", "Open DeepSeek Platform", "sk-...",
+            new[] { "Sign in at platform.deepseek.com and open API keys.", "Create a new API key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["elevenlabs"] = new("elevenlabs", "ElevenLabs (voice)", "ELEVENLABS_API_KEY",
+            "https://elevenlabs.io/app/settings/api-keys", "Open ElevenLabs Keys", "sk_...",
+            new[] { "Sign in at elevenlabs.io and open Profile -> API Keys.", "Create a key with Text-to-Speech access and copy it.", "Paste it below to enable ElevenLabs voices (Windows local voices remain free without a key)." },
+            SaveBySecretName: true),
+        ["fishaudio"] = new("fishaudio", "FishAudio (voice)", "FISHAUDIO_API_KEY",
+            "https://fish.audio/go-api/", "Open FishAudio API", "fish-...",
+            new[] { "Sign in at fish.audio and open API Keys.", "Create an API key and copy it.", "Paste it below to enable FishAudio voices (Windows local voices remain free without a key)." },
+            SaveBySecretName: true),
+    };
+
+    public static ProviderGuide For(string id, string? label = null, string? secretName = null)
+    {
+        if (ById.TryGetValue(id ?? "", out var found))
+            return found with
+            {
+                Id = string.IsNullOrWhiteSpace(id) ? found.Id : id,
+                Label = string.IsNullOrWhiteSpace(label) ? found.Label : label,
+                SecretName = string.IsNullOrWhiteSpace(secretName) ? found.SecretName : secretName,
+            };
+        var cleanId = (id ?? "").Trim();
+        var display = string.IsNullOrWhiteSpace(label) ? (cleanId.Length > 0 ? cleanId : "Provider") : label!;
+        var envName = string.IsNullOrWhiteSpace(secretName) ? cleanId.ToUpperInvariant().Replace('-', '_') + "_API_KEY" : secretName!;
+        return new ProviderGuide(
+            cleanId, display, envName, "", "", "Paste your API key",
+            new[]
+            {
+                $"Open your {display} account dashboard and locate API Keys.",
+                "Create a new secret key and copy it once.",
+                "Paste it below — it is stored encrypted in your TolkienAI vault.",
+            });
+    }
+}
+
+/// <summary>Ensures technical API parameters like "create=true" never leak into user-facing copy.</summary>
+public static class VaultErrorSanitizer
+{
+    private static readonly Regex CreateParam = new(@"create\s*=\s*true", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public static string Clean(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return "";
+        if (CreateParam.IsMatch(message))
+            return "No vault has been set up yet. Choose a passphrase below to create your vault.";
+        return message.Trim();
+    }
 }
