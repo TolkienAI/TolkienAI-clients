@@ -21,6 +21,8 @@ public sealed class LocalPrefs
     [JsonPropertyName("auto_update_check")] public bool? AutoUpdateCheck { get; set; }
     /// <summary>A release tag the user chose "Skip this version" for; that one release stops offering until a newer one exists.</summary>
     [JsonPropertyName("skipped_update_version")] public string? SkippedUpdateVersion { get; set; }
+    /// <summary>Stops a skipped first-run tutorial appearing again automatically. The owner can always open it again from app settings.</summary>
+    [JsonPropertyName("walkthrough_dismissed")] public bool WalkthroughDismissed { get; set; }
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 

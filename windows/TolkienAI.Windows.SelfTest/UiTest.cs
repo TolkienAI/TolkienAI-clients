@@ -246,6 +246,14 @@ public static class UiTest
             Say();
             Say("=== 1. Team list renders the bots with avatars, roles, thread counts ===");
             Check("the shell is up and the pairing screen is gone", El<Grid>("MainPanel").Visibility == Visibility.Visible && El<Grid>("PairPanel").Visibility != Visibility.Visible);
+            await _window.ShowWalkthroughForTestAsync();
+            await SettleAsync();
+            Check("the fresh-install walkthrough starts with a visible Skip", El<Grid>("WalkthroughOverlay").Visibility == Visibility.Visible
+                && El<TextBlock>("WalkthroughBody").Text.Contains("chat-only") && Named<ButtonBase>("Skip walkthrough").Count == 1);
+            await ClickAsync("Walkthrough next");
+            Check("the walkthrough explains approvals in plain words", El<TextBlock>("WalkthroughBody").Text.Contains("10 minutes with no answer"));
+            await ClickAsync("Skip walkthrough");
+            Check("Skip closes the walkthrough without claiming tools were enabled", El<Grid>("WalkthroughOverlay").Visibility == Visibility.Collapsed);
             Check("a fresh service: the chief alone, first in the inbox", Named<Button>("bot ", startsWith: true).Select(AutomationProperties.GetName).SequenceEqual(new[] { "bot TolkienAI" }));
             Check("…and the app says there are no built-in bots", OnScreen("ships with none built in"));
             await ShotAsync("01-inbox-chief-only");

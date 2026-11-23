@@ -108,6 +108,7 @@ public partial class MainWindow : Window
         InitAutoUpdateToggle();
         _ = CheckForUpdatesOnLaunchAsync();
         if (!paired) return;
+        if (!_skipWalkthroughCheckForTest) await MaybeShowWalkthroughAsync();
         ApplyPrivate();
         await RefreshChiefAsync();
         try { await _crew!.LoadChiefHistoryAsync(); } catch (ApiException) { /* an empty chat is fine */ }
@@ -151,6 +152,7 @@ public partial class MainWindow : Window
     {
         LocalPrefs.InMemoryOnly = true;                // never the owner's own preferences file
         DisableUpdateCheckForTest = true;              // never phones GitHub for a real check
+        _skipWalkthroughCheckForTest = true;           // the rig predates service job #53; the UI test opens the tour deliberately
         _prefs = new LocalPrefs();
         _client = client;
         _pairing = pairing;

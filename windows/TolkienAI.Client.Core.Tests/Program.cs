@@ -18,6 +18,7 @@ await TemplatesTests.RunAsync(t);
 await ExportsTests.RunAsync(t);
 await UpdateCheckerTests.RunAsync(t);
 await PollinationsImageGeneratorTests.RunAsync(t);
+await WalkthroughTests.RunAsync(t);
 Console.WriteLine(t.Failures == 0 ? $"ALL PASS ({t.Passed} checks)" : $"{t.Failures} FAILED of {t.Passed + t.Failures}");
 return t.Failures == 0 ? 0 : 1;
 
