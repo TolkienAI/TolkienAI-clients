@@ -267,14 +267,19 @@ public partial class MainWindow
 
     private void CopyText(string text, string done)
     {
-        try
+        for (int attempt = 0; attempt < 5; attempt++)
         {
-            Clipboard.SetText(text);
-            ShowToast(done);
+            try
+            {
+                Clipboard.SetText(text);
+                ShowToast(done);
+                return;
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                if (attempt < 4) System.Threading.Thread.Sleep(25);
+            }
         }
-        catch (System.Runtime.InteropServices.ExternalException)
-        {
-            ShowToast("Windows would not open the clipboard just now. Try again.");
-        }
+        ShowToast("Windows would not open the clipboard just now. Try again.");
     }
 }

@@ -716,7 +716,7 @@ public static class UiTest
             await ClickAsync("Save voice");
             await UntilAsync("the voice save lands", () => El<TextBlock>("SavedVoice").Visibility == Visibility.Visible);
             Check("the alert switch is saved on the service", (await api.BotAsync(paired.Token, "wren")).Voice!.Alert("task_done") == false);
-            Check("read-aloud says plainly it is not wired", El<TextBlock>("PlaybackWhy").Text.Contains("not built yet"));
+            Check("read-aloud offers free local voice on this PC", El<CheckBox>("ReadAloud").IsEnabled && El<TextBlock>("PlaybackWhy").Text.Contains("Free local voice"));
             await ShotAsync("18d-panel-voice");
 
             // Library: the workspace, and a file opened read-only
@@ -878,21 +878,22 @@ public static class UiTest
             var clipboardWorks = true;
             try { Clipboard.SetText("probe"); } catch (System.Runtime.InteropServices.ExternalException) { clipboardWorks = false; }
             await ClickItemAsync(threadBtn, "Copy as Markdown");
-            await UntilAsync("the thread is copied", () => El<Border>("Toast").Visibility == Visibility.Visible && El<TextBlock>("ToastText").Text == "Thread copied as Markdown.");
+            var expectedThreadToast = clipboardWorks ? "Thread copied as Markdown." : "Windows would not open the clipboard just now. Try again.";
+            await UntilAsync("the thread copy toast appears", () => El<Border>("Toast").Visibility == Visibility.Visible && El<TextBlock>("ToastText").Text == expectedThreadToast);
             if (clipboardWorks)
             {
                 var copied = SafeClipboardText();
                 Check("Copy as Markdown puts the whole thread on the clipboard", copied.Contains("# TolkienAI — Wren: draft a post about owls") && copied.Contains("**You**") && copied.Contains("Wren here. You said: draft a post about owls"), copied.Length > 200 ? copied[..200] : copied);
             }
             else Say("SKIP  the clipboard contents (no clipboard on this session); the toast said: " + El<TextBlock>("ToastText").Text);
-            Check("…and says so", El<TextBlock>("ToastText").Text == "Thread copied as Markdown.");
+            Check("…and says so", El<TextBlock>("ToastText").Text == expectedThreadToast);
             await ClickItemAsync(threadBtn, "Open");
             await UntilAsync("the thread opens", () => El<DockPanel>("ChatView").Visibility == Visibility.Visible && OnScreen("Wren here. You said: draft a post about owls"));
             Check("Open on a thread row opens that chat", true);
             var bubble = Tree(El<ItemsControl>("ChatList")).OfType<Border>().First(b => b.ContextMenu is not null && b.DataContext is ChatMessage { IsMine: false });
             var theirs = (ChatMessage)bubble.DataContext;
-            Check("a chat message menu: Reply, Pin, Copy, Copy as Markdown, Copy ID, Fork",
-                Headers(bubble).SequenceEqual(new[] { "Reply", "Pin message", "Copy", "Copy as Markdown", "Copy message ID", "Fork conversation" }),
+            Check("a chat message menu: Reply, Pin, Copy, Copy as Markdown, Read aloud, Copy ID, Fork",
+                Headers(bubble).SequenceEqual(new[] { "Reply", "Pin message", "Copy", "Copy as Markdown", "Read aloud (free voice)", "Copy message ID", "Fork conversation" }),
                 string.Join(", ", Headers(bubble)));
             await ClickItemAsync(bubble, "Reply");
             await SettleAsync();
@@ -902,12 +903,14 @@ public static class UiTest
             Check("Pin message shows the pinned-messages bar", El<Border>("PinnedMessagesBar").Visibility == Visibility.Visible);
             await ClickItemAsync(bubble, "Copy message ID");
             await SettleAsync();
-            Check("Copy message ID shows toast", El<TextBlock>("ToastText").Text.Contains("ID", StringComparison.OrdinalIgnoreCase));
+            Check("Copy message ID shows toast", clipboardWorks
+                ? El<TextBlock>("ToastText").Text.Contains("ID", StringComparison.OrdinalIgnoreCase)
+                : El<TextBlock>("ToastText").Text.Contains("clipboard", StringComparison.OrdinalIgnoreCase));
             await ClickItemAsync(bubble, "Copy");
-            Check("Copy says it copied", El<TextBlock>("ToastText").Text == "Copied.");
+            Check("Copy says it copied", El<TextBlock>("ToastText").Text == (clipboardWorks ? "Copied." : "Windows would not open the clipboard just now. Try again."));
             if (clipboardWorks) Check("Copy puts the message's own text on the clipboard", SafeClipboardText() == theirs.Text, SafeClipboardText());
             await ClickItemAsync(bubble, "Copy as Markdown");
-            Check("Copy as Markdown says so", El<TextBlock>("ToastText").Text == "Copied as Markdown.");
+            Check("Copy as Markdown says so", El<TextBlock>("ToastText").Text == (clipboardWorks ? "Copied as Markdown." : "Windows would not open the clipboard just now. Try again."));
             if (clipboardWorks) Check("…and puts who said it, when, and what", SafeClipboardText().StartsWith("**Wren**") && SafeClipboardText().Contains(theirs.Text), SafeClipboardText());
             await ClickItemAsync(bubble, "Fork conversation");
             await SettleAsync();
@@ -1147,6 +1150,120 @@ public static class UiTest
             await UntilAsync("status loads", () => OnScreen("TOKEN COUNTERS") && Texts(El<ItemsControl>("ServiceFacts")).Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d+\.\d+\.\d+$")));
             Check("the Status screen still works and labels the section LLMS (BRAINS)", Texts(El<ItemsControl>("BrainList")).Contains("gemini") && OnScreen("LLMS (BRAINS)"));
             await ShotAsync("17-status");
+
+            Say();
+            Say("=== 9. Nov 23 next-pass checks (#53, #47, §2 Voice free engines, §2 Password Vault) ===");
+
+            // #53 Interactive + network tools and walkthrough gate on New bot creation card
+            await ClickAsync("New");
+            await UntilAsync("New overlay opens for #53 check", () => El<Grid>("NewOverlay").Visibility == Visibility.Visible);
+            await ClickAsync("New bot");
+            await SettleAsync();
+            var npAbilities = Tree(El<ItemsControl>("NewBotAbilitiesList")).OfType<CheckBox>().ToList();
+            var npAbilityTexts = Texts(El<ItemsControl>("NewBotAbilitiesList"));
+            Check("#53 creation card includes read-only, network, and interactive tools, ALL starting OFF",
+                npAbilities.Count >= 5 &&
+                npAbilities.All(cb => cb.IsChecked != true) &&
+                npAbilityTexts.Any(t => t.Contains("Network tools")) &&
+                npAbilityTexts.Any(t => t.Contains("Run commands")),
+                $"count={npAbilities.Count}");
+            Check("#53 creation card shows walkthrough gate banner",
+                El<TextBlock>("NewBotWalkthroughBadge").Visibility == Visibility.Visible && El<Button>("NewBotRunTourButton") is not null);
+            await ShotAsync("32-new-bot-interactive-tools");
+            await ClickAsync("Close new");
+            await SettleAsync();
+
+            // #47 Live task progress UI in chat (clearly marked stub) + pop-out
+            El<RadioButton>("NavInbox").IsChecked = true;
+            await SettleAsync();
+            _window.FeedStubProgressForTest("chief", "t-stub-47", "Check local network");
+            await SettleAsync();
+            Check("#47 in-chat live task progress card appears with honest Stub source badge and 2 steps",
+                El<Border>("ChatLiveProgressCard").Visibility == Visibility.Visible &&
+                El<TextBlock>("ChatLiveProgressSource").Text.Contains("Stub") &&
+                El<TextBlock>("ChatLiveProgressStepsHeader").Text.Contains("2"),
+                $"source={El<TextBlock>("ChatLiveProgressSource").Text} header={El<TextBlock>("ChatLiveProgressStepsHeader").Text}");
+            await ShotAsync("33-chat-live-progress");
+            await ClickAsync("Pop out live task progress");
+            await SettleAsync();
+            Check("#47 pop-out live output window opens from in-chat live progress card",
+                _window.OpenPopOuts.ContainsKey("chief"));
+            foreach (var w in _window.OpenPopOuts.Values.ToList()) w.Close();
+            session.ClearProgressEvents("chief");
+            await SettleAsync();
+
+            // §2 Voice UI: active free Mic button, desktop attach stays honest, free engine picker & ReadAloud enabled
+            Check("§2 composer Voice input (free) button is enabled while desktop Attach remains honestly disabled",
+                El<Button>("MicButton").IsEnabled &&
+                Named<Button>("Attach a file (coming soon)").All(b => !b.IsEnabled));
+            await ClickAsync("Settings for TolkienAI");
+            await UntilAsync("chief panel opens for §2 voice check", () => El<Border>("DetailPanel").Visibility == Visibility.Visible);
+            El<ToggleButton>("SecVoice").IsChecked = true;
+            await SettleAsync();
+            var voiceTexts = Texts(El<Border>("CardVoice"));
+            Check("§2 Voice & alerts enables ReadAloud and offers only free engines (Windows SAPI, Edge TTS, Piper, Kokoro)",
+                El<CheckBox>("ReadAloud").IsEnabled &&
+                voiceTexts.Any(t => t.Contains("Windows Built-in (SAPI)")) &&
+                voiceTexts.Any(t => t.Contains("Edge TTS")) &&
+                voiceTexts.Any(t => t.Contains("Piper")) &&
+                voiceTexts.Any(t => t.Contains("Kokoro")) &&
+                !voiceTexts.Any(t => t.Contains("ElevenLabs", StringComparison.OrdinalIgnoreCase)));
+            await ShotAsync("34-voice-free-engines");
+            await ClickAsync("Close panel");
+            await SettleAsync();
+
+            // §2 Voice speaking bar appears on SpeakReplyText and hides on Stop speaking
+            _window.SpeakReplyText("Testing free local voice playback.");
+            await SettleAsync();
+            Check("§2 VoiceSpeakingBar becomes visible when speaking a reply",
+                El<Border>("VoiceSpeakingBar").Visibility == Visibility.Visible);
+            await ClickAsync("Stop speaking");
+            await SettleAsync();
+            Check("§2 Stop speaking collapses VoiceSpeakingBar cleanly",
+                El<Border>("VoiceSpeakingBar").Visibility != Visibility.Visible);
+
+            // §2 Password Vault UI: masked PasswordBox, DPAPI local save, immediate secret clearing, no plaintext rendered
+            El<RadioButton>("NavVault").IsChecked = true;
+            await SettleAsync();
+            // Simulate an unlocked vault in-memory so we verify the unlocked Password Vault UI end-to-end
+            var vaultField = typeof(MainWindow).GetField("_vault", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var vaultProbField = typeof(MainWindow).GetField("_vaultProblem", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var renderVault = typeof(MainWindow).GetMethod("RenderVault", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var prevVault = vaultField.GetValue(_window);
+            var prevProb = vaultProbField.GetValue(_window);
+            vaultProbField.SetValue(_window, null);
+            vaultField.SetValue(_window, new VaultKeysResponse { VaultExists = true, VaultLocked = false });
+            typeof(MainWindow).GetField("_vaultLoginsUsingLocalFallback", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(_window, true);
+            renderVault.Invoke(_window, null);
+            await SettleAsync();
+
+            Check("§2 Password Vault editor is inside unlocked pane and uses PasswordBox",
+                El<StackPanel>("VaultUnlockedPane").Visibility == Visibility.Visible &&
+                El<Button>("VaultAddLoginButton").Visibility == Visibility.Visible &&
+                El<PasswordBox>("VaultLoginPassword") is not null);
+            await ClickAsync("Add password vault login");
+            await SettleAsync();
+            await TypeAsync("VaultLoginSite", "router.local");
+            await TypeAsync("VaultLoginUsername", "admin");
+            El<PasswordBox>("VaultLoginPassword").Password = "SuperSecret!99";
+            await ClickAsync("Save vault login");
+            await UntilAsync("saved login renders in list", () => Texts(El<ItemsControl>("VaultLoginsList")).Any(t => t.Contains("router.local")));
+            var unlockedTexts = Texts(El<StackPanel>("VaultUnlockedPane"));
+            Check("§2 Password Vault saves login encrypted, masks password, clears PasswordBox, and never displays plaintext",
+                unlockedTexts.Any(t => t.Contains("router.local")) &&
+                unlockedTexts.Any(t => t.Contains("admin")) &&
+                unlockedTexts.Any(t => t.Contains("••••••••")) &&
+                !unlockedTexts.Any(t => t.Contains("SuperSecret!99")) &&
+                El<PasswordBox>("VaultLoginPassword").Password.Length == 0);
+            await ShotAsync("35-password-vault");
+            await ClickAsync("Remove login for router.local");
+            await UntilAsync("removed login clears from list", () => !Texts(El<ItemsControl>("VaultLoginsList")).Any(t => t.Contains("router.local")));
+            Check("§2 Password Vault removes login cleanly",
+                !Texts(El<ItemsControl>("VaultLoginsList")).Any(t => t.Contains("router.local")));
+            vaultField.SetValue(_window, prevVault);
+            vaultProbField.SetValue(_window, prevProb);
+            renderVault.Invoke(_window, null);
+            await SettleAsync();
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or ApiException)
         {

@@ -1868,9 +1868,7 @@
                                                                         <TextBlock Text="{Binding SourceBadge}" Foreground="{Binding SourceBrush}" FontSize="10.5" FontWeight="SemiBold" />
                                                                     </Border>
                                                                 </StackPanel>
-                                                                <TextBlock Foreground="{StaticResource TextDim}" FontSize="12.5" Margin="0,3,0,0">
-                                                                    <Run Text="{Binding Username, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding MaskedPassword, Mode=OneWay}" />
-                                                                </TextBlock>
+                                                                <TextBlock Text="{Binding CredentialSummary}" Foreground="{StaticResource TextDim}" FontSize="12.5" Margin="0,3,0,0" />
                                                                 <TextBlock Text="{Binding Notes}" Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="0,2,0,0"
                                                                            Visibility="{Binding HasNotes, Converter={StaticResource Show}}" />
                                                             </StackPanel>

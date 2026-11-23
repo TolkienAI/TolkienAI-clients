@@ -862,6 +862,7 @@ public sealed class VaultLoginRow
     public string Site { get; init; } = "";
     public string Username { get; init; } = "";
     public string MaskedPassword { get; init; } = "••••••••";
+    public string CredentialSummary => $"{Username}  ·  {MaskedPassword}";
     public string Notes { get; init; } = "";
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
     public string Source { get; init; } = "vault";
