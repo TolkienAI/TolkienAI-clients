@@ -10,6 +10,8 @@ public partial class MainWindow
 {
     private readonly Dictionary<string, LiveOutputWindow> _popOuts = new(StringComparer.OrdinalIgnoreCase);
     private string _liveWorkSignature = "";
+    private string _chatProgressSignature = "";
+    private string? _chatProgressBotId;
     private bool _stoppingAll;
 
     internal IReadOnlyDictionary<string, LiveOutputWindow> OpenPopOuts => _popOuts;
@@ -46,15 +48,23 @@ public partial class MainWindow
             LiveWorkNavCount.Foreground = (Brush)FindResource(stuck > 0 ? "Bad" : "Gold");
         }
 
+        // Render in-chat live task progress card (#47) for the active chat/thread bot
+        RenderChatLiveProgress(snaps);
+
         // Refresh open pop-out windows
         foreach (var w in _popOuts.Values.ToList()) w.RenderSnapshot();
 
         // Full Live work view
         if (_view != View.LiveWork) return;
         var idleCount = snaps.Count - active;
+        var anyStream = snaps.Any(s => s.SourceMode == TaskProgressSourceMode.Stream);
+        var anyStub = snaps.Any(s => s.SourceMode == TaskProgressSourceMode.Stub);
+        var sourceNote = anyStream ? "live brain stream (#47)"
+            : anyStub ? "stub stream preview (#47 — awaiting service event stream)"
+            : "polling fallback via GET /api/v1/bots/<id> (awaiting service #47 stream)";
         LiveWorkSubtitle.Text = active == 0
-            ? $"All {snaps.Count} bot(s) idle · polled via GET /api/v1/bots/<id>"
-            : $"{active} active{(stuck > 0 ? $" ({stuck} STUCK)" : "")} · {idleCount} idle · polled via GET /api/v1/bots/<id>";
+            ? $"All {snaps.Count} bot(s) idle · {sourceNote}"
+            : $"{active} active{(stuck > 0 ? $" ({stuck} STUCK)" : "")} · {idleCount} idle · {sourceNote}";
 
         var rows = snaps.Select(s =>
         {
@@ -214,5 +224,66 @@ public partial class MainWindow
             Render();
         }
         catch (ApiException ex) { ShowError(ex); }
+    }
+
+    private void RenderChatLiveProgress(IReadOnlyList<LiveBotSnapshot> snaps)
+    {
+        if (ChatLiveProgressCard is null || _crew is null) return;
+        string? targetBotId = _view == View.Thread ? _crew.OpenBot?.Bot.Id
+            : _view == View.Chief ? _crew.Chief?.Id ?? "chief"
+            : null;
+        if (targetBotId is null)
+        {
+            ChatLiveProgressCard.Visibility = Visibility.Collapsed;
+            _chatProgressBotId = null;
+            return;
+        }
+        var snap = snaps.FirstOrDefault(s => string.Equals(s.BotId, targetBotId, StringComparison.OrdinalIgnoreCase));
+        var show = snap is not null && (snap.State != LiveBotState.Idle || snap.SourceMode == TaskProgressSourceMode.Stub) && snap.Steps.Count > 0;
+        if (!show || snap is null)
+        {
+            ChatLiveProgressCard.Visibility = Visibility.Collapsed;
+            _chatProgressBotId = null;
+            return;
+        }
+        _chatProgressBotId = snap.BotId;
+        ChatLiveProgressCard.Visibility = Visibility.Visible;
+        ChatLiveProgressTitle.Text = string.IsNullOrWhiteSpace(snap.TaskTitle)
+            ? $"{snap.BotName} — live task progress"
+            : $"{snap.BotName}: {snap.TaskTitle}";
+        ChatLiveProgressElapsed.Text = snap.ElapsedText;
+        ChatLiveProgressSource.Text = LiveWork.SourceBadge(snap.SourceMode);
+        ChatLiveProgressGlyph.Text = snap.State switch
+        {
+            LiveBotState.Stuck => "▲",
+            LiveBotState.WaitingReview => "◆",
+            LiveBotState.Queued => "○",
+            _ => "●",
+        };
+        ChatLiveProgressGlyph.Foreground = (Brush)FindResource(snap.State == LiveBotState.Stuck ? "Bad" : "Gold");
+        ChatLiveProgressStepsHeader.Text = snap.StepsHeader;
+
+        var rows = snap.Steps.Select(s => new LiveStepRow(s)).ToList();
+        var sig = $"{snap.BotId}|{snap.SourceMode}|{string.Join("|", rows.Select(r => $"{r.Index}:{r.State}:{r.Name}:{r.Detail.Length}"))}";
+        if (sig != _chatProgressSignature)
+        {
+            _chatProgressSignature = sig;
+            ChatLiveProgressSteps.ItemsSource = rows;
+        }
+    }
+
+    private void OnPopOutChatLiveProgress(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_chatProgressBotId))
+            OpenPopOutLiveOutput(_chatProgressBotId);
+    }
+
+    /// <summary>Feeds clearly-marked stub #47 stream events for headless UI verification.</summary>
+    internal void FeedStubProgressForTest(string botId, string taskId, string taskTitle)
+    {
+        if (_crew is null) return;
+        foreach (var ev in StubTaskProgressFeed.SampleEvents(botId, taskId, taskTitle))
+            _crew.ApplyProgressEvent(ev, TaskProgressSourceMode.Stub);
+        RenderLiveWork();
     }
 }

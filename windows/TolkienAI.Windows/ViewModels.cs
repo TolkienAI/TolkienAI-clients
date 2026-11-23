@@ -797,6 +797,8 @@ public sealed class LiveBotRow
         ResultOrError = snap.ResultOrError ?? "";
         IsErrorResult = snap.IsErrorResult;
         CanStop = snap.CanStop;
+        SourceMode = snap.SourceMode;
+        SourceBadge = LiveWork.SourceBadge(snap.SourceMode);
     }
 
     public string BotId { get; }
@@ -813,6 +815,8 @@ public sealed class LiveBotRow
     public string LastActivityText { get; }
     public bool HasLastActivity => LastActivityText.Length > 0;
     public string StepsHeader { get; }
+    public TaskProgressSourceMode SourceMode { get; }
+    public string SourceBadge { get; }
     public List<LiveStepRow> Steps { get; }
     public bool HasSteps => Steps.Count > 0;
     public string ResultOrError { get; }

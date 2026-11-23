@@ -42,7 +42,8 @@ public sealed record LiveBotSnapshot(
     string? ResultOrError,
     bool IsErrorResult,
     string? ApprovalId,
-    bool CanStop);
+    bool CanStop,
+    TaskProgressSourceMode SourceMode = TaskProgressSourceMode.Polling);
 
 /// <summary>Honest report of what a Stop or STOP ALL click actually halted on the service.</summary>
 public sealed record StopOutcome(
@@ -176,7 +177,9 @@ public static class LiveWork
 
     /// <summary>Builds the always-visible live snapshot for one bot from its card and its polled tasks.</summary>
     public static LiveBotSnapshot ForBot(Bot bot, IReadOnlyList<CrewTask>? tasks, DateTimeOffset now,
-        TimeSpan? stuckThreshold = null, bool chiefBusy = false)
+        TimeSpan? stuckThreshold = null, bool chiefBusy = false,
+        IReadOnlyList<LiveStep>? streamedSteps = null,
+        TaskProgressSourceMode sourceMode = TaskProgressSourceMode.Polling)
     {
         var list = tasks ?? Array.Empty<CrewTask>();
         var active = list.FirstOrDefault(t => string.Equals(t.Status, "running", StringComparison.OrdinalIgnoreCase))
@@ -245,7 +248,7 @@ public static class LiveWork
             ?? bot.UpdatedAt;
         var lastText = FormatLastActivity(lastIso, now);
 
-        var steps = StepsOf(shown);
+        var steps = streamedSteps is { Count: > 0 } ? streamedSteps.ToList() : StepsOf(shown);
         var header = StepsHeader(steps);
 
         string? resultOrError = null;
@@ -273,7 +276,8 @@ public static class LiveWork
             ResultOrError: resultOrError,
             IsErrorResult: isErr,
             ApprovalId: active?.ApprovalId,
-            CanStop: active is not null || state is LiveBotState.Working or LiveBotState.Stuck or LiveBotState.WaitingReview or LiveBotState.Queued);
+            CanStop: active is not null || state is LiveBotState.Working or LiveBotState.Stuck or LiveBotState.WaitingReview or LiveBotState.Queued,
+            SourceMode: streamedSteps is { Count: > 0 } ? sourceMode : TaskProgressSourceMode.Polling);
     }
 
     /// <summary>Compact always-visible status line for the sidebar bot list.</summary>
@@ -304,6 +308,13 @@ public static class LiveWork
             .ThenByDescending(s => s.IsChief)
             .ThenBy(s => s.BotName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    public static string SourceBadge(TaskProgressSourceMode mode) => mode switch
+    {
+        TaskProgressSourceMode.Stream => "◉ Live stream",
+        TaskProgressSourceMode.Stub => "◇ Stub preview (#47)",
+        _ => "↻ Polling fallback",
+    };
 
     public static int ActiveCount(IEnumerable<LiveBotSnapshot> snaps) => snaps.Count(s => s.State != LiveBotState.Idle);
     public static int StuckCount(IEnumerable<LiveBotSnapshot> snaps) => snaps.Count(s => s.State == LiveBotState.Stuck);

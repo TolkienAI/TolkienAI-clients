@@ -28,6 +28,13 @@ public sealed class CrewSession
     private string? _pendingPrivateKey;
     private int _seq;
     private readonly Dictionary<string, List<CrewTask>> _botTasks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TaskProgressAggregator _progressStream = new();
+
+    /// <summary>Feeds a streamed progress event (service #47 SSE or stub preview) into live snapshots.</summary>
+    public void ApplyProgressEvent(TaskProgressEvent ev, TaskProgressSourceMode mode = TaskProgressSourceMode.Stream) =>
+        _progressStream.Apply(ev, mode);
+
+    public void ClearProgressEvents(string botId) => _progressStream.Clear(botId);
 
     public CrewSession(ApiClient api, Func<string> token, string chiefSession)
     {
@@ -699,7 +706,10 @@ public sealed class CrewSession
     public List<LiveBotSnapshot> LiveSnapshots(DateTimeOffset? now = null)
     {
         var clock = now ?? DateTimeOffset.Now;
-        var snaps = Bots.Select(b => LiveWork.ForBot(b, TasksFor(b.Id), clock, chiefBusy: b.IsChief && Sending)).ToList();
+        var snaps = Bots.Select(b => {
+            var (streamed, mode, _) = _progressStream.SnapshotFor(b.Id);
+            return LiveWork.ForBot(b, TasksFor(b.Id), clock, chiefBusy: b.IsChief && Sending, streamedSteps: streamed, sourceMode: mode);
+        }).ToList();
         return LiveWork.OrderForView(snaps);
     }
 
@@ -708,7 +718,8 @@ public sealed class CrewSession
     {
         var bot = Bot(botId);
         if (bot is null) return null;
-        return LiveWork.ForBot(bot, TasksFor(bot.Id), now ?? DateTimeOffset.Now, chiefBusy: bot.IsChief && Sending);
+        var (streamed, mode, _) = _progressStream.SnapshotFor(bot.Id);
+        return LiveWork.ForBot(bot, TasksFor(bot.Id), now ?? DateTimeOffset.Now, chiefBusy: bot.IsChief && Sending, streamedSteps: streamed, sourceMode: mode);
     }
 
     /// <summary>Poll GET /api/v1/bots/&lt;id&gt; for one bot so its task status, started_at, updated_at, and progress stay fresh.</summary>

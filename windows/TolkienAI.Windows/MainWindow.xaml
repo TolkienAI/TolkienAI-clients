@@ -786,6 +786,53 @@
                         <ItemsControl x:Name="PinnedList" DockPanel.Dock="Bottom" Margin="22,0,22,2" MaxWidth="820" Focusable="False"
                                       ItemTemplate="{StaticResource ApprovalPinned}" />
 
+                        <!-- Live task progress card (#47): collapsible steps & pop-out right above the composer -->
+                        <Border x:Name="ChatLiveProgressCard" DockPanel.Dock="Bottom" Background="{StaticResource Surface}"
+                                BorderBrush="{StaticResource Gold}" BorderThickness="1" CornerRadius="5"
+                                Padding="12,8" Margin="22,0,22,8" MaxWidth="820" Visibility="Collapsed">
+                            <StackPanel>
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                CornerRadius="3" Padding="7,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ChatLiveProgressSource" Text="↻ Polling fallback" Foreground="{StaticResource TextDim}" FontSize="11" />
+                                        </Border>
+                                        <Button Style="{StaticResource Ghost}" Content="Pop out" Click="OnPopOutChatLiveProgress"
+                                                Padding="8,2" FontSize="11.5" AutomationProperties.Name="Pop out live task progress" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ChatLiveProgressGlyph" Text="●" Foreground="{StaticResource Gold}" FontWeight="Bold" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ChatLiveProgressTitle" Text="Live task progress" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ChatLiveProgressElapsed" Text="" Foreground="{StaticResource Gold}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Expander x:Name="ChatLiveProgressExpander" IsExpanded="True" Margin="0,6,0,0" Foreground="{StaticResource Text}">
+                                    <Expander.Header>
+                                        <TextBlock x:Name="ChatLiveProgressStepsHeader" Text="0 steps" FontSize="12" Foreground="{StaticResource TextDim}" />
+                                    </Expander.Header>
+                                    <ItemsControl x:Name="ChatLiveProgressSteps" Focusable="False" Margin="0,6,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:LiveStepRow}">
+                                                <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                        CornerRadius="3" Padding="8,4" Margin="0,0,0,4">
+                                                    <StackPanel>
+                                                        <DockPanel>
+                                                            <TextBlock Text="{Binding Glyph}" Foreground="{Binding GlyphBrush}" FontWeight="Bold" Width="16" VerticalAlignment="Center" />
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding At}" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                                       Margin="8,0,0,0" VerticalAlignment="Center" Visibility="{Binding HasAt, Converter={StaticResource Show}}" />
+                                                            <TextBlock Text="{Binding Name}" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                        </DockPanel>
+                                                        <TextBlock Text="{Binding Detail}" Foreground="{StaticResource TextDim}" FontFamily="Consolas"
+                                                                   FontSize="11.5" TextWrapping="Wrap" Margin="16,3,0,0" MaxHeight="56" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+
                         <!-- Typing indicator: the dots run as a wave (WaveDots.cs) -->
                         <StackPanel x:Name="ChatBusy" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="22,2,22,10" MaxWidth="820"
                                     Visibility="Collapsed">
@@ -1427,6 +1474,9 @@
                                                             <TextBlock Text="{Binding BotName}" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" />
                                                             <Border Background="{Binding StateBack}" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
                                                                 <TextBlock Text="{Binding StateLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding StateBrush}" />
+                                                            </Border>
+                                                            <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding SourceBadge}" FontSize="11" Foreground="{StaticResource TextDim}" />
                                                             </Border>
                                                             <TextBlock Text="{Binding ElapsedText}" Foreground="{Binding StateBrush}" FontSize="12.5" FontWeight="SemiBold"
                                                                        Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding HasElapsed, Converter={StaticResource Show}}" />

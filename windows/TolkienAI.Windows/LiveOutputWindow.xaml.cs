@@ -90,7 +90,8 @@ public partial class LiveOutputWindow : Window
         ElapsedLabel.Foreground = row.State == LiveBotState.Stuck
             ? (Brush)Application.Current.Resources["Bad"]
             : (Brush)Application.Current.Resources["Gold"];
-        ActivityLine.Text = row.HasLastActivity ? row.LastActivityText : "Waiting for activity";
+        var act = row.HasLastActivity ? row.LastActivityText : "Waiting for activity";
+        ActivityLine.Text = $"{act} · {row.SourceBadge}";
         TaskTitleText.Text = row.HasTaskTitle ? row.TaskTitle : "Idle — no active task.";
         StopBtn.IsEnabled = row.CanStop;
         StepsHeaderText.Text = row.StepsHeader;

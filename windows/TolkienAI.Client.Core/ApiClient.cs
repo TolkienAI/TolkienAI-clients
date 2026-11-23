@@ -144,9 +144,58 @@ public sealed partial class ApiClient : IDisposable
     /// (the chief only) lets the chief pick the bot by role match. The reply comes at once, before any brain is called.
     /// </summary>
     /// <summary>
-    /// Cancel a queued/active crew task (contract: POST /api/v1/tasks/{id}/cancel).
-    /// Against a service without HTTP task-cancel yet, throws ApiException with IsMissingEndpoint() == true.
+    /// [STUB CONTRACT — Service #47] Subscribes to live SSE progress events for one task at
+    /// GET /api/v1/tasks/{id}/events. Returns UnsupportedEndpoint cleanly on 404/405/501 so callers
+    /// fall back to GET /api/v1/bots/{id} polling without errors.
     /// </summary>
+    public async Task<TaskProgressStreamOutcome> StreamTaskProgressAsync(
+        string token, string taskId, Action<TaskProgressEvent> onEvent, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tasks/{Uri.EscapeDataString(taskId)}/events");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Accept.Clear();
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        try
+        {
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            var code = (int)response.StatusCode;
+            if (code is 404 or 405 or 501) return TaskProgressStreamOutcome.UnsupportedEndpoint;
+            if (!response.IsSuccessStatusCode) return TaskProgressStreamOutcome.Disconnected;
+            var media = response.Content.Headers.ContentType?.MediaType ?? "";
+            if (!media.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
+                return TaskProgressStreamOutcome.UnsupportedEndpoint;
+
+            using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var reader = new StreamReader(stream);
+            var block = new System.Text.StringBuilder();
+            while (!ct.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync(ct);
+                if (line is null) break;
+                if (line.Length == 0)
+                {
+                    if (block.Length > 0)
+                    {
+                        var ev = TaskProgressEventParser.ParseSseBlock(block.ToString());
+                        block.Clear();
+                        if (ev is not null) onEvent(ev);
+                    }
+                    continue;
+                }
+                block.AppendLine(line);
+            }
+            if (block.Length > 0)
+            {
+                var ev = TaskProgressEventParser.ParseSseBlock(block.ToString());
+                if (ev is not null) onEvent(ev);
+            }
+            return TaskProgressStreamOutcome.Completed;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return TaskProgressStreamOutcome.Cancelled; }
+        catch (HttpRequestException) { return TaskProgressStreamOutcome.Disconnected; }
+    }
+
+    /// <summary>Cancel a queued/active crew task (contract: POST /api/v1/tasks/{id}/cancel).</summary>
     public Task CancelTaskAsync(string token, string taskId, CancellationToken ct = default) =>
         SendAsync<JsonElement>(HttpMethod.Post, $"/api/v1/tasks/{Uri.EscapeDataString(taskId)}/cancel",
             token, new { }, DefaultTimeout, ct);
