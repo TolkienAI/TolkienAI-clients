@@ -1241,6 +1241,10 @@ public static class UiTest
                 El<StackPanel>("VaultUnlockedPane").Visibility == Visibility.Visible &&
                 El<Button>("VaultAddLoginButton").Visibility == Visibility.Visible &&
                 El<PasswordBox>("VaultLoginPassword") is not null);
+            Check("§2 Password Vault error banner with Retry & recovery actions exists and is collapsed when healthy",
+                El<Border>("VaultLoginsErrorBanner").Visibility == Visibility.Collapsed &&
+                El<Button>("VaultLoginsRetryButton") is not null &&
+                El<Button>("VaultLoginsStartFreshButton") is not null);
             await ClickAsync("Add password vault login");
             await SettleAsync();
             await TypeAsync("VaultLoginSite", "router.local");

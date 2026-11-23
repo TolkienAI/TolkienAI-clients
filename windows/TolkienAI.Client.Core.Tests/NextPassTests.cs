@@ -185,6 +185,56 @@ internal static class NextPassTests
         await api200.DeleteVaultLoginAsync("tok", "l-1");
         t.Check("§2 DeleteVaultLoginAsync sends DELETE /api/v1/settings/logins/{id}",
             lastMethod == "DELETE" && lastPath == "/api/v1/settings/logins/l-1");
+
+        // Security audit fix #1: ONLY missing-endpoint (404 "No such page or endpoint", 405, 501)
+        // may fall back to local DPAPI. 401/403/423/500/503/timeout/unreachable/404-resource-missing
+        // MUST stay on the error path so logins never split or write locally while service vault is locked.
+        t.Check("§2 VaultLoginPolicy allows local DPAPI fallback ONLY for 404 missing-endpoint, 405, and 501",
+            VaultLoginPolicy.Decide(new ApiException(404, "not_found", "No such page or endpoint.")) == VaultLoginFallbackDecision.UseLocalDpapi &&
+            VaultLoginPolicy.Decide(new ApiException(405, "method_not_allowed", "Method not allowed")) == VaultLoginFallbackDecision.UseLocalDpapi &&
+            VaultLoginPolicy.Decide(new ApiException(501, "not_implemented", "Not implemented")) == VaultLoginFallbackDecision.UseLocalDpapi);
+
+        var nonFallbackErrors = new ApiException[]
+        {
+            new(401, "unauthorized", "Pair token expired."),
+            new(403, "forbidden", "Access denied."),
+            new(423, "vault_locked", "Vault is locked."),
+            new(500, "internal_error", "Database busy."),
+            new(503, "service_unavailable", "Service starting."),
+            new(404, "not_found", "Login entry l-99 not found."),
+            new(0, "timeout", "TolkienAI did not answer in time."),
+            new(0, "unreachable", "Cannot reach TolkienAI."),
+        };
+        t.Check("§2 VaultLoginPolicy refuses local DPAPI fallback on 401/403/423/500/503/resource-404/timeout/unreachable",
+            nonFallbackErrors.All(e => !VaultLoginPolicy.CanFallbackToLocalDpapi(e) &&
+                                       VaultLoginPolicy.Decide(e) == VaultLoginFallbackDecision.ShowServiceError));
+
+        // End-to-end check: 423 vault locked and 500 from /api/v1/settings/logins never trigger fallback
+        foreach (var status in new[] { HttpStatusCode.Unauthorized, (HttpStatusCode)423, HttpStatusCode.InternalServerError })
+        {
+            using var errApi = new ApiClient("https://hermes.tail.ts.net", new StubHttpHandler(_ => new HttpResponseMessage(status)
+            {
+                Content = new StringContent("{\"error\":\"Vault is locked.\"}", Encoding.UTF8, "application/json")
+            }));
+            var fellBack = true;
+            string described = "";
+            try { await errApi.VaultLoginsAsync("tok"); }
+            catch (ApiException ex)
+            {
+                fellBack = VaultLoginPolicy.CanFallbackToLocalDpapi(ex);
+                described = VaultLoginPolicy.DescribeServiceError(ex, "load");
+            }
+            t.Check($"§2 VaultLoginsAsync HTTP {(int)status} does not fall back to DPAPI and returns actionable Retry message",
+                !fellBack &&
+                described.Contains("Retry", StringComparison.Ordinal) &&
+                described.Contains("Local storage was not changed", StringComparison.Ordinal));
+        }
+
+        // Sanitizer still strips create=true from service error copy
+        var sanitized = VaultLoginPolicy.DescribeServiceError(new ApiException(400, "bad_request", "Pass create=true to initialize"), "save");
+        t.Check("§2 VaultLoginPolicy.DescribeServiceError sanitizes technical create=true text",
+            !sanitized.Contains("create=true", StringComparison.OrdinalIgnoreCase) &&
+            sanitized.Contains("Retry", StringComparison.Ordinal));
     }
 
     private sealed class StubHttpHandler : HttpMessageHandler

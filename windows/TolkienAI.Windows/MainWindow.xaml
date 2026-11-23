@@ -1820,6 +1820,21 @@
                                                        Text="Open design question: What should consume stored passwords (bots, browser tools, or copy-only), and should every use require your explicit approval? Stored passwords are never sent to bots automatically." />
                                         </Border>
 
+                                        <Border x:Name="VaultLoginsErrorBanner" Background="{StaticResource Bg}" BorderBrush="{StaticResource Bad}"
+                                                BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,0,0,10" Visibility="Collapsed">
+                                            <StackPanel>
+                                                <TextBlock x:Name="VaultLoginsErrorText" Foreground="{StaticResource Bad}" FontSize="12" TextWrapping="Wrap" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                    <Button x:Name="VaultLoginsRetryButton" Content="Retry" Click="OnVaultRetryLogins" Padding="10,4" FontSize="12"
+                                                            AutomationProperties.Name="Retry loading vault logins" />
+                                                    <Button x:Name="VaultLoginsStatusButton" Content="Check Status" Click="OnVaultLoginsOpenSettings" Padding="10,4" FontSize="12" Margin="8,0,0,0"
+                                                            AutomationProperties.Name="Open settings to check service status" />
+                                                    <Button x:Name="VaultLoginsStartFreshButton" Content="Start fresh local vault" Click="OnVaultLoginsStartFresh" Padding="10,4" FontSize="12" Margin="8,0,0,0" Visibility="Collapsed"
+                                                            AutomationProperties.Name="Start fresh local password vault" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+
                                         <Border x:Name="VaultLoginEditor" Background="{StaticResource Bg}" BorderBrush="{StaticResource Gold}"
                                                 BorderThickness="1" CornerRadius="4" Padding="12,10" Margin="0,0,0,10" Visibility="Collapsed">
                                             <StackPanel>

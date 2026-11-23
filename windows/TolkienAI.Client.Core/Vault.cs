@@ -185,3 +185,41 @@ public static class VaultLoginValidator
         return false;
     }
 }
+
+public enum VaultLoginFallbackDecision
+{
+    UseLocalDpapi,
+    ShowServiceError,
+}
+
+/// <summary>
+/// Controls when Password Vault login calls may fall back to local DPAPI storage.
+/// Only a genuinely missing endpoint (404 "No such page or endpoint", 405, or 501) may use
+/// local DPAPI fallback. Every other service error (401, 403, 423 vault locked, 500, timeout,
+/// unreachable, or 404 for a specific login id) must stay on the error path so logins never
+/// split across stores or write locally while the service vault is locked.
+/// </summary>
+public static class VaultLoginPolicy
+{
+    public static bool CanFallbackToLocalDpapi(ApiException ex) => ex.IsMissingEndpoint();
+
+    public static VaultLoginFallbackDecision Decide(Exception ex) =>
+        ex is ApiException api && CanFallbackToLocalDpapi(api)
+            ? VaultLoginFallbackDecision.UseLocalDpapi
+            : VaultLoginFallbackDecision.ShowServiceError;
+
+    public static string DescribeServiceError(Exception ex, string operation)
+    {
+        var raw = ex is ApiException api
+            ? (string.IsNullOrWhiteSpace(api.OwnerAction) ? api.Message : $"{api.Message} {api.OwnerAction}")
+            : ex.Message;
+        var clean = VaultErrorSanitizer.Clean(raw);
+        if (string.IsNullOrWhiteSpace(clean))
+            clean = $"Could not {operation} logins from the service vault.";
+
+        var guidance = ex is ApiException a && a.HttpCode is 401 or 403 or 423
+            ? "Unlock or re-authenticate your vault, or choose Retry. Local storage was not changed so your logins stay in sync."
+            : "Choose Retry when the service is ready, or open Status to check your service connection. Local storage was not changed so your logins stay in sync.";
+        return $"{clean} {guidance}";
+    }
+}

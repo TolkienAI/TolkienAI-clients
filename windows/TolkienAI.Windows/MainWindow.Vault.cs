@@ -24,6 +24,8 @@ public partial class MainWindow
     private readonly Dictionary<string, string> _transientKeyInputs = new(StringComparer.OrdinalIgnoreCase);
     private List<VaultLoginEntry> _vaultLogins = new();
     private bool _vaultLoginsUsingLocalFallback;
+    private string? _vaultLoginsError;
+    private bool _vaultLoginsCanStartFresh;
     private string? _editingLoginId;
     private string _transientLoginPassword = "";
     private int _vaultIdleSeconds;
@@ -335,6 +337,9 @@ public partial class MainWindow
         if (_client is null || _vault is null || !_vault.Exists || _vault.VaultLocked)
         {
             _vaultLogins = new();
+            _vaultLoginsError = null;
+            _vaultLoginsCanStartFresh = false;
+            _vaultLoginsUsingLocalFallback = false;
             return;
         }
         try
@@ -342,22 +347,57 @@ public partial class MainWindow
             var resp = await _client.VaultLoginsAsync(Token);
             _vaultLogins = resp.Logins ?? new();
             _vaultLoginsUsingLocalFallback = false;
+            _vaultLoginsError = null;
+            _vaultLoginsCanStartFresh = false;
         }
-        catch (ApiException ex) when (ex.IsMissingEndpoint())
+        catch (ApiException ex) when (VaultLoginPolicy.CanFallbackToLocalDpapi(ex))
+        {
+            // Only fall back to local DPAPI when the service explicitly lacks /api/v1/settings/logins (404/405/501).
+            _vaultLoginsUsingLocalFallback = true;
+            LoadLocalDpapiLogins();
+        }
+        catch (Exception ex)
+        {
+            // Never read or write local DPAPI on 401/403/423/500/timeout/unreachable:
+            // keeps logins from splitting across stores or writing locally while the service vault is locked.
+            _vaultLogins = new();
+            _vaultLoginsUsingLocalFallback = false;
+            _vaultLoginsCanStartFresh = false;
+            _vaultLoginsError = VaultLoginPolicy.DescribeServiceError(ex, "load");
+        }
+    }
+
+    private void LoadLocalDpapiLogins()
+    {
+        try
         {
             _vaultLogins = DpapiLoginStore.ListEntries();
-            _vaultLoginsUsingLocalFallback = true;
+            _vaultLoginsError = null;
+            _vaultLoginsCanStartFresh = false;
         }
-        catch (ApiException)
+        catch (VaultLoginStoreUnreadableException uex)
         {
-            _vaultLogins = DpapiLoginStore.ListEntries();
-            _vaultLoginsUsingLocalFallback = true;
+            _vaultLogins = new();
+            _vaultLoginsError = uex.UserMessage;
+            _vaultLoginsCanStartFresh = true;
         }
     }
 
     private void RenderVaultLogins()
     {
         if (VaultLoginsList is null) return;
+        var hasError = !string.IsNullOrWhiteSpace(_vaultLoginsError);
+        if (VaultLoginsErrorBanner is not null)
+            VaultLoginsErrorBanner.Visibility = hasError ? Visibility.Visible : Visibility.Collapsed;
+        if (VaultLoginsErrorText is not null)
+            VaultLoginsErrorText.Text = hasError ? "▲ " + _vaultLoginsError : "";
+        if (VaultLoginsStartFreshButton is not null)
+            VaultLoginsStartFreshButton.Visibility = (hasError && _vaultLoginsCanStartFresh) ? Visibility.Visible : Visibility.Collapsed;
+        if (VaultLoginsStatusButton is not null)
+            VaultLoginsStatusButton.Visibility = (hasError && !_vaultLoginsCanStartFresh) ? Visibility.Visible : Visibility.Collapsed;
+        if (VaultAddLoginButton is not null)
+            VaultAddLoginButton.IsEnabled = !(hasError && _vaultLoginsCanStartFresh);
+
         var rows = _vaultLogins.Select(e => new VaultLoginRow
         {
             Id = e.Id,
@@ -369,11 +409,57 @@ public partial class MainWindow
         }).ToList();
         VaultLoginsList.ItemsSource = rows;
         if (VaultLoginsEmpty is not null)
-            VaultLoginsEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            VaultLoginsEmpty.Visibility = (!hasError && rows.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
         if (VaultLoginsStorageBadge is not null)
-            VaultLoginsStorageBadge.Text = _vaultLoginsUsingLocalFallback
-                ? "◆ Encrypted locally via Windows DPAPI (awaiting service /api/v1/settings/logins)"
-                : "✓ Synced with encrypted service Vault";
+            VaultLoginsStorageBadge.Text = hasError
+                ? (_vaultLoginsCanStartFresh
+                    ? "▲ Local login file could not be read — backup preserved"
+                    : "▲ Service login vault unavailable — local storage untouched")
+                : (_vaultLoginsUsingLocalFallback
+                    ? "◆ Encrypted locally via Windows DPAPI (awaiting service /api/v1/settings/logins)"
+                    : "✓ Synced with encrypted service Vault");
+    }
+
+    private async void OnVaultRetryLogins(object sender, RoutedEventArgs e)
+    {
+        if (_working) return;
+        _vaultIdleSeconds = 0;
+        _working = true;
+        try
+        {
+            await RefreshVaultLoginsAsync();
+            RenderVaultLogins();
+            if (_vaultLoginsError is null) ShowToast("Password vault refreshed.");
+        }
+        finally { _working = false; }
+    }
+
+    private async void OnVaultLoginsOpenSettings(object sender, RoutedEventArgs e)
+    {
+        _vaultIdleSeconds = 0;
+        if (NavStatus is not null) NavStatus.IsChecked = true;
+        Go(View.Status);
+        await RefreshStatusAsync();
+    }
+
+    private async void OnVaultLoginsStartFresh(object sender, RoutedEventArgs e)
+    {
+        if (_working) return;
+        _vaultIdleSeconds = 0;
+        _working = true;
+        try
+        {
+            var backup = DpapiLoginStore.AcknowledgeUnreadableAndStartFresh();
+            _vaultLoginsError = null;
+            _vaultLoginsCanStartFresh = false;
+            await RefreshVaultLoginsAsync();
+            RenderVaultLogins();
+            var note = string.IsNullOrWhiteSpace(backup)
+                ? "Started a fresh local login vault."
+                : $"Started a fresh local login vault. Backup kept at {System.IO.Path.GetFileName(backup)}.";
+            ShowToast(note);
+        }
+        finally { _working = false; }
     }
 
     private void OnVaultAddLogin(object sender, RoutedEventArgs e)
@@ -425,7 +511,7 @@ public partial class MainWindow
 
     private async void OnVaultSaveLogin(object sender, RoutedEventArgs e)
     {
-        if (_working || _vault is null || !_vault.Exists || _vault.VaultLocked) return;
+        if (_working || _client is null || _vault is null || !_vault.Exists || _vault.VaultLocked) return;
         _vaultIdleSeconds = 0;
         var site = (VaultLoginSite?.Text ?? "").Trim();
         var user = (VaultLoginUsername?.Text ?? "").Trim();
@@ -442,28 +528,55 @@ public partial class MainWindow
         if (VaultLoginError is not null) { VaultLoginError.Text = ""; VaultLoginError.Visibility = Visibility.Collapsed; }
 
         _working = true;
+        var savedOk = false;
         try
         {
             var savedRemotely = false;
-            if (_client is not null && !_vaultLoginsUsingLocalFallback)
+            if (!_vaultLoginsUsingLocalFallback)
             {
                 try
                 {
                     await _client.SaveVaultLoginAsync(Token, site, user, pass, notes, _editingLoginId);
                     savedRemotely = true;
                 }
-                catch (ApiException ex) when (ex.IsMissingEndpoint())
+                catch (ApiException ex) when (VaultLoginPolicy.CanFallbackToLocalDpapi(ex))
                 {
                     _vaultLoginsUsingLocalFallback = true;
+                }
+                catch (Exception ex)
+                {
+                    // Do NOT write locally on 401/403/423/500/timeout/unreachable.
+                    var msg = VaultLoginPolicy.DescribeServiceError(ex, "save");
+                    _vaultLoginsError = msg;
+                    _vaultLoginsCanStartFresh = false;
+                    if (VaultLoginError is not null)
+                    {
+                        VaultLoginError.Text = msg;
+                        VaultLoginError.Visibility = Visibility.Visible;
+                    }
+                    RenderVaultLogins();
+                    return;
                 }
             }
             if (!savedRemotely)
                 DpapiLoginStore.Save(site, user, pass, notes, _editingLoginId);
 
+            savedOk = true;
             await RefreshVaultLoginsAsync();
             RenderVaultLogins();
             if (VaultLoginEditor is not null) VaultLoginEditor.Visibility = Visibility.Collapsed;
             ShowToast(savedRemotely ? $"Saved login for {site} to your vault." : $"Saved login for {site} encrypted on this PC (DPAPI).");
+        }
+        catch (VaultLoginStoreUnreadableException uex)
+        {
+            _vaultLoginsError = uex.UserMessage;
+            _vaultLoginsCanStartFresh = true;
+            if (VaultLoginError is not null)
+            {
+                VaultLoginError.Text = uex.UserMessage;
+                VaultLoginError.Visibility = Visibility.Visible;
+            }
+            RenderVaultLogins();
         }
         catch (Exception ex)
         {
@@ -476,7 +589,7 @@ public partial class MainWindow
         finally
         {
             _transientLoginPassword = "";
-            _editingLoginId = null;
+            if (savedOk) _editingLoginId = null;
             if (VaultLoginPassword is not null) VaultLoginPassword.Password = "";
             _working = false;
         }
@@ -491,15 +604,31 @@ public partial class MainWindow
 
     private async void OnVaultRemoveLogin(object sender, RoutedEventArgs e)
     {
-        if (_working || ((FrameworkElement)sender).Tag is not VaultLoginRow row) return;
+        if (_working || _client is null || _vault is null || !_vault.Exists || _vault.VaultLocked) return;
+        if (((FrameworkElement)sender).Tag is not VaultLoginRow row) return;
         _vaultIdleSeconds = 0;
         _working = true;
         try
         {
-            if (_client is not null && !row.IsLocalFallback)
+            if (!row.IsLocalFallback)
             {
-                try { await _client.DeleteVaultLoginAsync(Token, row.Id); }
-                catch (ApiException ex) when (ex.IsMissingEndpoint()) { DpapiLoginStore.Delete(row.Id); }
+                try
+                {
+                    await _client.DeleteVaultLoginAsync(Token, row.Id);
+                }
+                catch (ApiException ex) when (VaultLoginPolicy.CanFallbackToLocalDpapi(ex))
+                {
+                    _vaultLoginsUsingLocalFallback = true;
+                    DpapiLoginStore.Delete(row.Id);
+                }
+                catch (Exception ex)
+                {
+                    // Never touch local DPAPI on 401/403/423/500/timeout/unreachable/404-record-missing.
+                    _vaultLoginsError = VaultLoginPolicy.DescribeServiceError(ex, "remove");
+                    _vaultLoginsCanStartFresh = false;
+                    RenderVaultLogins();
+                    return;
+                }
             }
             else
             {
@@ -508,6 +637,12 @@ public partial class MainWindow
             await RefreshVaultLoginsAsync();
             RenderVaultLogins();
             ShowToast($"Removed login for {row.Site}.");
+        }
+        catch (VaultLoginStoreUnreadableException uex)
+        {
+            _vaultLoginsError = uex.UserMessage;
+            _vaultLoginsCanStartFresh = true;
+            RenderVaultLogins();
         }
         catch (Exception ex) { ShowError(new InvalidOperationException(VaultErrorSanitizer.Clean(Describe(ex)))); }
         finally { _working = false; }
