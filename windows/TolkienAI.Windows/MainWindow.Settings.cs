@@ -248,8 +248,8 @@ public partial class MainWindow
         StyleImage.ToolTip = detail.HasSettings ? null : "Pictures need the updated service (see the note at the top).";
         RemovePicture.IsEnabled = image is not null;
         PictureNote.Text = !detail.HasSettings ? "Pictures need the updated service (see the note at the top)."
-            : image is not null ? $"Uploaded: {Words.Bytes(image.Bytes)}, {Words.Ago(image.UpdatedAt)}. Kept in the bot's own folder on the server."
-            : "PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the server.";
+            : image is not null ? $"Uploaded: {Words.Bytes(image.Bytes)}, {Words.Ago(image.UpdatedAt)}. Kept in the bot's own folder on the machine running the service."
+            : "PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the machine running the service.";
         if (image is not null && Pictures.Picture(bot.Id, image.UpdatedAt) is null) _ = FetchPictureAsync(bot.Id, image.UpdatedAt);
     }
 
@@ -435,7 +435,7 @@ public partial class MainWindow
     private async void OnRemovePicture(object sender, RoutedEventArgs e)
     {
         if (PanelBot is not { } bot || _client is null) return;
-        if (!await AskAsync($"Remove {bot.Name}'s picture?", "It is deleted from the bot's folder on the server; on this PC the bot goes back to its template (or its letter).", "Remove", "Keep it")) return;
+        if (!await AskAsync($"Remove {bot.Name}'s picture?", "It is deleted from the bot's folder on the machine running the service; on this PC the bot goes back to its template (or its letter).", "Remove", "Keep it")) return;
         if (await SaveStepAsync(() => _client.DeleteAvatarAsync(Token, bot.Id), null, FillIdentity, RenderIdentity)) Redraw();
     }
 

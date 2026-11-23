@@ -588,7 +588,7 @@
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                                 <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="10,6,10,6"
-                                                           Text="Bots use their own LLM (brain) — Model, in each bot's settings. The service's default is set on the server." />
+                                                           Text="Bots use their own LLM (brain) — Model, in each bot's settings. The service's default is set on the machine running the service." />
                                             </StackPanel>
                                         </Border>
                                     </Popup>
@@ -1583,7 +1583,7 @@
                                                 <Button x:Name="RemovePicture" Content="Remove picture" Click="OnRemovePicture" Padding="11,7" Margin="0,0,8,6" />
                                             </WrapPanel>
                                             <TextBlock x:Name="PictureNote" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap"
-                                                       Text="PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the server." />
+                                                       Text="PNG, JPEG, GIF or WebP. This PC shrinks it to 256 px before it is sent; it is kept in the bot's own folder on the machine running the service." />
                                         </StackPanel>
                                         <Border Background="{StaticResource Bg}" CornerRadius="10" Padding="12,10" Margin="0,8,0,0">
                                             <StackPanel>
