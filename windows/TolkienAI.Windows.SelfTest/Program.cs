@@ -106,6 +106,15 @@ using (var api = new ApiClient("https://example.ts.net:8443", recorder))
 
 Check("DpapiLoginStore encrypts/decrypts round-trip with no plaintext leak", DpapiLoginStore.SelfTestRoundTrip());
 Check("DpapiLoginStore distinguishes missing vs unreadable/corrupt file and quarantines without overwriting", DpapiLoginStore.SelfTestUnreadablePreserved());
+// Bundled Fable motion videos: copied beside the exe, local file URIs only, exact approved byte sizes.
+Check("Bundled splash video exists beside exe as local file URI (227,757 bytes)",
+    MotionVideoAssets.TryGetSplashUri(out var splashVideoUri) && splashVideoUri is not null
+    && splashVideoUri.IsFile && !splashVideoUri.IsUnc
+    && new System.IO.FileInfo(splashVideoUri.LocalPath).Length == 227_757);
+Check("Bundled onboarding video exists beside exe as local file URI (424,723 bytes)",
+    MotionVideoAssets.TryGetOnboardingUri(out var onboardingVideoUri) && onboardingVideoUri is not null
+    && onboardingVideoUri.IsFile && !onboardingVideoUri.IsUnc
+    && new System.IO.FileInfo(onboardingVideoUri.LocalPath).Length == 424_723);
 
 Console.WriteLine(failures == 0 ? "ALL PASS" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

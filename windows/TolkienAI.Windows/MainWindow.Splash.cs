@@ -10,32 +10,138 @@ namespace TolkienAI.Windows;
 public partial class MainWindow
 {
     // ----- the opening -----
-    // The faceted mark draws itself while the app loads behind it: the ring's eleven facets gather clockwise into place,
-    // the T's bar runs across and its stem drops, the spark turns into place, the name rises under it. About a second.
-    // Nothing waits for it: the shell is built and live underneath the whole time. It goes when the app is ready (held to
-    // SplashFloor, so it never just flickers), after SplashCap at the latest, and at once on any click or key.
+    // Plays the bundled Fable splash video (Assets/video/tolkienai-splash.mp4, 4.0 s, silent H.264 on #15171a)
+    // while the shell loads live underneath. If the video is missing, fails to decode, or reduced motion is on,
+    // falls back silently to the faceted static/vector splash mark (no-hard-no: never shows an error).
+    // Dismisses immediately on any click or keypress, when the video ends, or at SplashCap at the latest.
 
-    /// <summary>Ready sooner than this, the opening still shows this long, so it never just flickers.</summary>
+    /// <summary>Ready sooner than this (in fallback mode), the opening still shows this long, so it never flickers.</summary>
     internal static readonly TimeSpan SplashFloor = TimeSpan.FromMilliseconds(700);
-    /// <summary>However slow the start, the opening never stays longer than this.</summary>
-    internal static readonly TimeSpan SplashCap = TimeSpan.FromSeconds(4);
+    /// <summary>However slow the start or video, the opening never stays longer than this.</summary>
+    internal static readonly TimeSpan SplashCap = TimeSpan.FromMilliseconds(4500);
     private static readonly TimeSpan SplashFade = TimeSpan.FromMilliseconds(220);
+    private static readonly TimeSpan SplashVideoOpenTimeout = TimeSpan.FromMilliseconds(950);
 
     private DispatcherTimer? _splashTimer;
+    private DispatcherTimer? _splashVideoWatchdog;
     private DateTime _splashSince;
+    private bool _splashVideoActive;
+    private bool _splashVideoOpened;
+    private bool _splashReadyCalled;
+
+    /// <summary>Headless test seam: lets SplashReady dismiss on SplashFloor rather than waiting for full 4 s video playback.</summary>
+    internal bool FastSplashForTest { get; set; }
 
     /// <summary>Is the opening on screen (fading out counts)?</summary>
     internal bool SplashUp => SplashLayer.Visibility == Visibility.Visible;
 
-    /// <summary>Starts the motion and the time limit, once per showing.</summary>
+    /// <summary>True when the bundled splash video player is currently mounted and active.</summary>
+    internal bool SplashVideoActive => _splashVideoActive && SplashVideo.Visibility == Visibility.Visible;
+
+    /// <summary>True when the static/vector fallback splash art is currently visible.</summary>
+    internal bool SplashUsingFallback => SplashStaticArt.Visibility == Visibility.Visible;
+
+    /// <summary>Starts the splash video (or silent fallback) and the time limit, once per showing.</summary>
     private void BeginSplash()
     {
         if (_splashTimer is not null || !SplashUp) return;
         _splashSince = DateTime.UtcNow;
+        _splashReadyCalled = false;
         _splashTimer = new DispatcherTimer { Interval = SplashCap };
         _splashTimer.Tick += (_, _) => LeaveSplash();
         _splashTimer.Start();
-        if (SystemParameters.ClientAreaAnimation) Choreograph(); // Windows set to show no animations: the mark stands still
+
+        if (SystemParameters.ClientAreaAnimation && MotionVideoAssets.TryGetSplashUri(out var uri) && uri is not null)
+        {
+            TryStartSplashVideo(uri);
+        }
+        else
+        {
+            ShowStaticSplashArt(animate: SystemParameters.ClientAreaAnimation);
+        }
+    }
+
+    private void TryStartSplashVideo(Uri uri)
+    {
+        StopSplashVideo();
+        try
+        {
+            _splashVideoActive = true;
+            _splashVideoOpened = false;
+            SplashStaticArt.Visibility = Visibility.Collapsed;
+            SplashVideo.Visibility = Visibility.Visible;
+            SplashVideo.Source = uri;
+            SplashVideo.Position = TimeSpan.Zero;
+            SplashVideo.Play();
+
+            _splashVideoWatchdog = new DispatcherTimer { Interval = SplashVideoOpenTimeout };
+            _splashVideoWatchdog.Tick += (_, _) =>
+            {
+                _splashVideoWatchdog?.Stop();
+                _splashVideoWatchdog = null;
+                if (_splashVideoActive && !_splashVideoOpened) FallbackSplashToStatic();
+            };
+            _splashVideoWatchdog.Start();
+        }
+        catch (Exception)
+        {
+            // No-hard-no: any playback/codec/COM exception falls back silently to the static splash art.
+            FallbackSplashToStatic();
+        }
+    }
+
+    private void OnSplashVideoOpened(object sender, RoutedEventArgs e)
+    {
+        _splashVideoWatchdog?.Stop();
+        _splashVideoWatchdog = null;
+        if (!SplashUp || !_splashVideoActive) return;
+        _splashVideoOpened = true;
+    }
+
+    private void OnSplashVideoEnded(object sender, RoutedEventArgs e)
+    {
+        _splashVideoWatchdog?.Stop();
+        _splashVideoWatchdog = null;
+        if (!SplashUp) return;
+        LeaveSplash();
+    }
+
+    private void OnSplashVideoFailed(object? sender, ExceptionRoutedEventArgs e)
+    {
+        // No-hard-no: fall back silently to static splash art; never show an error.
+        FallbackSplashToStatic();
+    }
+
+    private void FallbackSplashToStatic()
+    {
+        StopSplashVideo();
+        ShowStaticSplashArt(animate: SystemParameters.ClientAreaAnimation);
+        if (_splashReadyCalled && SplashUp) ScheduleSplashFloorDismiss();
+    }
+
+    private void ShowStaticSplashArt(bool animate)
+    {
+        SplashStaticArt.Visibility = Visibility.Visible;
+        if (animate) Choreograph(); // Windows set to show no animations: the mark stands still
+    }
+
+    private void StopSplashVideo()
+    {
+        _splashVideoWatchdog?.Stop();
+        _splashVideoWatchdog = null;
+        _splashVideoActive = false;
+        _splashVideoOpened = false;
+        try
+        {
+            SplashVideo.Stop();
+            SplashVideo.Close();
+            SplashVideo.Source = null;
+        }
+        catch (Exception)
+        {
+            // Swallow media teardown errors so hiding the splash never crashes.
+        }
+        SplashVideo.Visibility = Visibility.Collapsed;
     }
 
     private void Choreograph()
@@ -81,16 +187,26 @@ public partial class MainWindow
     private static DoubleAnimation Tween(double from, double to, TimeSpan at, int ms, IEasingFunction? ease = null) =>
         new(from, to, Ms(ms)) { BeginTime = at, EasingFunction = ease ?? new CubicEase { EasingMode = EasingMode.EaseOut } };
 
-    /// <summary>The app is drawn and usable: the opening can go (once it has shown for SplashFloor).</summary>
+    /// <summary>The app is drawn and usable: the opening can go (once SplashFloor elapsed, or when the splash video finishes).</summary>
     private void SplashReady()
     {
         if (!SplashUp) return;
         BeginSplash();
+        _splashReadyCalled = true;
+        if (_splashVideoActive && _splashVideoOpened && !FastSplashForTest) return;
+        ScheduleSplashFloorDismiss();
+    }
+
+    private void ScheduleSplashFloorDismiss()
+    {
         var left = SplashFloor - (DateTime.UtcNow - _splashSince);
         if (left <= TimeSpan.Zero) { LeaveSplash(); return; }
-        _splashTimer!.Stop();
-        _splashTimer.Interval = left;
-        _splashTimer.Start();
+        _splashTimer?.Stop();
+        if (_splashTimer is not null)
+        {
+            _splashTimer.Interval = left;
+            _splashTimer.Start();
+        }
     }
 
     /// <summary>Fades the opening out. The app underneath takes clicks and keys from this moment.</summary>
@@ -106,10 +222,11 @@ public partial class MainWindow
         done.Start();
     }
 
-    /// <summary>Gone, at once.</summary>
+    /// <summary>Gone, at once — stops and releases the splash video so nothing runs while hidden.</summary>
     private void HideSplash()
     {
         _splashTimer?.Stop();
+        StopSplashVideo();
         SplashLayer.Visibility = Visibility.Collapsed;
         SplashLayer.BeginAnimation(OpacityProperty, null);
         SplashLayer.Opacity = 1;
@@ -136,6 +253,7 @@ public partial class MainWindow
     {
         _splashTimer?.Stop();
         _splashTimer = null;
+        StopSplashVideo();
         SplashLayer.BeginAnimation(OpacityProperty, null);
         SplashLayer.Opacity = 1;
         SplashLayer.IsHitTestVisible = true;
@@ -144,14 +262,23 @@ public partial class MainWindow
     }
 
     /// <summary>For the self-test: what the start-up calls once the team is drawn.</summary>
-    internal void SplashReadyForTest() => SplashReady();
+    internal void SplashReadyForTest()
+    {
+        FastSplashForTest = true;
+        SplashReady();
+    }
+
+    /// <summary>For the self-test: trigger the silent video-failure fallback path.</summary>
+    internal void SimulateSplashVideoFailureForTest() => FallbackSplashToStatic();
 
     /// <summary>
-    /// For the self-test's picture: the opening as it stands once the motion is over (a window that is never shown
-    /// may never run its animation clock, so the picture would otherwise catch the first frame).
+    /// For the self-test's fallback picture: the static opening as it stands once the motion is over (a window that is
+    /// never shown may never run its animation clock, so the picture would otherwise catch the first frame).
     /// </summary>
     internal void SplashLastFrameForTest()
     {
+        StopSplashVideo();
+        SplashStaticArt.Visibility = Visibility.Visible;
         foreach (var facet in SplashMark.Children.OfType<Canvas>().Where(c => "facet".Equals(c.Tag)))
         {
             facet.BeginAnimation(OpacityProperty, null);

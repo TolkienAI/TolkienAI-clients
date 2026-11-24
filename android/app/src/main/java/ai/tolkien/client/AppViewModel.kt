@@ -109,6 +109,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var privateMode by mutableStateOf(prefs.privateMode); private set
     /** The brain this phone asks for in the chief's chat; "" = the service's default. */
     var chatBrain by mutableStateOf(prefs.chatBrain); private set
+    /** Whether the first-run onboarding video flow has been seen or skipped on this phone. */
+    var onboardingSeen by mutableStateOf(prefs.onboardingSeen); private set
+    /** True when the user explicitly tapped "Watch intro" / "Replay welcome video". */
+    var replayingOnboarding by mutableStateOf(false); private set
 
     /** The brains as the service lists them for the chief (model.choices): configured ones, and the ones not set up, with why. */
     var chiefChoices by mutableStateOf<List<ai.tolkien.client.api.BrainChoice>>(emptyList()); private set
@@ -152,6 +156,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearError() { error = null }
     fun clearStatusError() { statusError = null }
     fun clearFlash() { flash = null }
+    fun completeOnboarding() {
+        prefs.onboardingSeen = true
+        onboardingSeen = true
+        replayingOnboarding = false
+    }
+
+    fun replayOnboarding() {
+        replayingOnboarding = true
+    }
 
     fun pair(url: String, code: String) = run(setBusy = true, isPairing = true) {
         val c = try { newClient(url) } catch (e: IllegalArgumentException) {

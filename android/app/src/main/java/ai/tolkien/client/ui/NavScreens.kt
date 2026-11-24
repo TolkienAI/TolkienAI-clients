@@ -530,6 +530,13 @@ fun AppSettingsScreen(vm: AppViewModel, onUnpair: () -> Unit) {
                 }
             }
         }
+        OutlinedButton(
+            onClick = { vm.replayOnboarding() },
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "Watch welcome video" },
+        ) {
+            Text("Watch welcome video")
+        }
     }
 }
 

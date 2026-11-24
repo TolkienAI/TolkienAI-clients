@@ -3196,26 +3196,41 @@
             </Border>
         </Grid>
 
-        <!-- ===== First run: the service records completion and turns tools on only at the last step. ===== -->
+        <!-- ===== First run: plays the bundled onboarding video on step 1 (skippable, silent fallback), then walks through tools & approvals. ===== -->
         <Grid x:Name="WalkthroughOverlay" Visibility="Collapsed" Background="#E015171A">
             <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="6"
-                    Width="590" MaxHeight="590" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="26,24">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,14">
-                        <TextBlock Text="GETTING STARTED" Style="{StaticResource Label}" />
-                        <TextBlock x:Name="WalkthroughStep" DockPanel.Dock="Right" Style="{StaticResource Dim}" />
-                    </DockPanel>
-                    <TextBlock x:Name="WalkthroughTitle" FontFamily="{StaticResource Serif}" FontSize="24" TextWrapping="Wrap" />
-                    <TextBlock x:Name="WalkthroughBody" Style="{StaticResource Dim}" FontSize="14" LineHeight="22" TextWrapping="Wrap" Margin="0,12,0,0" />
-                    <TextBlock x:Name="WalkthroughNote" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,12,0,0" />
-                    <DockPanel Margin="0,24,0,0">
-                        <Button x:Name="WalkthroughBack" Content="Back" Click="OnWalkthroughBack" />
-                        <Button x:Name="WalkthroughSkip" DockPanel.Dock="Right" Content="Skip for now" Click="OnWalkthroughSkip" Margin="10,0,0,0"
-                                AutomationProperties.Name="Skip walkthrough" />
-                        <Button x:Name="WalkthroughNext" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Next" Click="OnWalkthroughNext"
-                                AutomationProperties.Name="Walkthrough next" />
-                    </DockPanel>
-                </StackPanel>
+                    Width="660" MaxHeight="720" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="26,24">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,14">
+                            <TextBlock Text="GETTING STARTED" Style="{StaticResource Label}" />
+                            <TextBlock x:Name="WalkthroughStep" DockPanel.Dock="Right" Style="{StaticResource Dim}" />
+                        </DockPanel>
+                        <Border x:Name="WalkthroughVideoStage" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}"
+                                BorderThickness="1" CornerRadius="4" Height="310" Margin="0,0,0,16" Visibility="Collapsed" ClipToBounds="True">
+                            <Grid Background="{StaticResource Bg}">
+                                <MediaElement x:Name="OnboardingVideo" LoadedBehavior="Manual" UnloadedBehavior="Stop"
+                                              Stretch="Uniform" IsMuted="True" ScrubbingEnabled="True" Visibility="Collapsed"
+                                              MediaOpened="OnOnboardingVideoOpened" MediaEnded="OnOnboardingVideoEnded"
+                                              MediaFailed="OnOnboardingVideoFailed"
+                                              AutomationProperties.Name="TolkienAI onboarding video" />
+                                <Button x:Name="WalkthroughSkipVideo" Content="Skip video" Click="OnWalkthroughSkipVideo"
+                                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,12" Padding="12,5"
+                                        AutomationProperties.Name="Skip onboarding video" />
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="WalkthroughTitle" FontFamily="{StaticResource Serif}" FontSize="24" TextWrapping="Wrap" />
+                        <TextBlock x:Name="WalkthroughBody" Style="{StaticResource Dim}" FontSize="14" LineHeight="22" TextWrapping="Wrap" Margin="0,12,0,0" />
+                        <TextBlock x:Name="WalkthroughNote" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,12,0,0" />
+                        <DockPanel Margin="0,24,0,0">
+                            <Button x:Name="WalkthroughBack" Content="Back" Click="OnWalkthroughBack" />
+                            <Button x:Name="WalkthroughSkip" DockPanel.Dock="Right" Content="Skip for now" Click="OnWalkthroughSkip" Margin="10,0,0,0"
+                                    AutomationProperties.Name="Skip walkthrough" />
+                            <Button x:Name="WalkthroughNext" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Next" Click="OnWalkthroughNext"
+                                    AutomationProperties.Name="Walkthrough next" />
+                        </DockPanel>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
         </Grid>
 
@@ -3229,7 +3244,12 @@
         <!-- ===== The opening: the faceted ring gathers clockwise, the T draws itself, the spark turns into place (about a second).
              The shell is live underneath the whole time; this goes when it is ready (4 s at most), and at once on any click or key. ===== -->
         <Grid x:Name="SplashLayer" Background="{StaticResource Bg}" AutomationProperties.Name="TolkienAI is starting">
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,40">
+            <MediaElement x:Name="SplashVideo" LoadedBehavior="Manual" UnloadedBehavior="Stop"
+                          Stretch="Uniform" IsMuted="True" ScrubbingEnabled="True" IsHitTestVisible="False"
+                          Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          MediaOpened="OnSplashVideoOpened" MediaEnded="OnSplashVideoEnded" MediaFailed="OnSplashVideoFailed"
+                          AutomationProperties.Name="TolkienAI splash video" />
+            <StackPanel x:Name="SplashStaticArt" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,40">
                 <Viewbox Width="148" Height="148" HorizontalAlignment="Center">
                     <Canvas x:Name="SplashMark" Width="200" Height="200">
                         <Canvas Tag="facet"><Path Fill="{StaticResource Sage}" Data="M117.301,14.653 L160.697,37.555 L152.275,46.219 L114.9,26.495 Z" /><Path Fill="#20FFFFFF" Data="M117.301,14.653 L160.697,37.555 L152.275,46.219 L114.9,26.495 Z" /><Path Fill="{StaticResource Sage}" Data="M114.9,26.495 L152.275,46.219 L143.853,54.884 L112.5,38.337 Z" /><Path Fill="#29000000" Data="M114.9,26.495 L152.275,46.219 L143.853,54.884 L112.5,38.337 Z" /></Canvas>
@@ -3257,8 +3277,8 @@
                     <Border.RenderTransform><ScaleTransform /></Border.RenderTransform>
                 </Border>
             </StackPanel>
-            <TextBlock Text="Click or press any key to skip" Foreground="{StaticResource TextFaint}" FontSize="12"
-                       HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26" />
+            <TextBlock x:Name="SplashSkipHint" Text="Click or press any key to skip" Foreground="{StaticResource TextFaint}" FontSize="12"
+                       HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26" Panel.ZIndex="2" IsHitTestVisible="False" />
         </Grid>
     </Grid>
 </Window>

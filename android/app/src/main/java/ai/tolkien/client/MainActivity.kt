@@ -20,7 +20,9 @@ import ai.tolkien.client.ui.Ico
 import ai.tolkien.client.ui.Illustration
 import ai.tolkien.client.ui.LibraryScreen
 import ai.tolkien.client.ui.NewSheetHost
+import ai.tolkien.client.ui.OnboardingMotionOverlay
 import ai.tolkien.client.ui.PairingScreen
+import ai.tolkien.client.ui.SplashMotionOverlay
 import ai.tolkien.client.ui.Pill
 import ai.tolkien.client.ui.ReviewSheet
 import ai.tolkien.client.ui.RoutinesScreen
@@ -68,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,16 +92,29 @@ class MainActivity : ComponentActivity() {
         setContent {
             TolkienTheme {
               Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                vm.error?.let { message ->
-                    AlertDialog(
-                        onDismissRequest = vm::clearError,
-                        confirmButton = { TextButton(onClick = vm::clearError) { Text("OK") } },
-                        text = { Text(message) },
-                    )
+                var splashDone by rememberSaveable { mutableStateOf(false) }
+                Box(Modifier.fillMaxSize()) {
+                    vm.error?.let { message ->
+                        AlertDialog(
+                            onDismissRequest = vm::clearError,
+                            confirmButton = { TextButton(onClick = vm::clearError) { Text("OK") } },
+                            text = { Text(message) },
+                        )
+                    }
+                    if (!vm.paired) PairingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(
+                        ai.tolkien.client.ui.LocalAvatarImages provides ai.tolkien.client.ui.AvatarImages(vm.avatarImages, vm::requestAvatar),
+                    ) { AppShell(vm) }
+
+                    // First-run onboarding video (or on-demand replay) once launch splash finishes.
+                    if (splashDone && (!vm.onboardingSeen || vm.replayingOnboarding)) {
+                        OnboardingMotionOverlay(onDone = vm::completeOnboarding)
+                    }
+
+                    // Launch splash video plays on cold start while the app renders ready underneath.
+                    if (!splashDone) {
+                        SplashMotionOverlay(onDismiss = { splashDone = true })
+                    }
                 }
-                if (!vm.paired) PairingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(
-                    ai.tolkien.client.ui.LocalAvatarImages provides ai.tolkien.client.ui.AvatarImages(vm.avatarImages, vm::requestAvatar),
-                ) { AppShell(vm) }
               }
             }
         }
