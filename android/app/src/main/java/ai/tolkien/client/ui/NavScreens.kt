@@ -425,6 +425,9 @@ fun TeamsScreen(vm: AppViewModel) {
                 Button({ vm.showNew(NewSheet.NewTask()) }, shape = RoundedCornerShape(50), modifier = Modifier.semantics { contentDescription = "New task" }) {
                     Icon(Ico.Plus, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("New task")
                 }
+                OutlinedButton({ vm.go(Screen.WorkBoard) }, shape = RoundedCornerShape(50)) {
+                    Icon(Ico.Check, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Work Board")
+                }
                 OutlinedButton({ vm.go(Screen.TeamMap) }, shape = RoundedCornerShape(50)) {
                     Icon(Ico.Team, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Team map")
                 }

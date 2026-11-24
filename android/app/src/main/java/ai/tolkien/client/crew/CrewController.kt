@@ -33,6 +33,8 @@ data class CrewState(
     val chiefLocal: List<LocalLine> = emptyList(),
     /** Each bot's threads as last read, for the Chat tab's inbox (see [Inbox.recent]). */
     val threadsByBot: Map<String, List<ai.tolkien.client.api.BotThread>> = emptyMap(),
+    /** Each bot's tasks as last read, for the Work Board. */
+    val tasksByBot: Map<String, List<ai.tolkien.client.api.CrewTask>> = emptyMap(),
     val footers: Map<String, String> = emptyMap(),
     /** A turn with the chief is in flight (it can wait on an approval for up to ten minutes). */
     val sending: Boolean = false,
@@ -140,7 +142,7 @@ class CrewController(
             val sig = Inbox.signature(b)
             if (threadSigs[b.id] == sig && b.id in byBot) continue
             try {
-                byBot[b.id] = learn(api.bot(token(), b.id)).threads
+                val detail = learn(api.bot(token(), b.id)); byBot[b.id] = detail.threads
                 threadSigs[b.id] = sig
                 changed = true
             } catch (e: ApiException) {
@@ -148,6 +150,22 @@ class CrewController(
             }
         }
         if (changed) set(state.copy(threadsByBot = byBot))
+    }
+
+    /** Refreshes tasks across every bot (GET /api/v1/bots/{id}) for the Work Board. */
+    suspend fun refreshAllTasks() {
+        val byBotTasks = state.tasksByBot.toMutableMap()
+        val byBotThreads = state.threadsByBot.toMutableMap()
+        var changed = false
+        for (b in state.bots.filter { !it.isChief }) {
+            try {
+                val detail = learn(api.bot(token(), b.id))
+                byBotTasks[b.id] = detail.tasks
+                byBotThreads[b.id] = detail.threads
+                changed = true
+            } catch (_: ApiException) { /* best-effort per bot */ }
+        }
+        if (changed) set(state.copy(tasksByBot = byBotTasks, threadsByBot = byBotThreads))
     }
 
     suspend fun refreshApprovals() = set(state.copy(approvals = api.approvals(token(), includeClosed = true)))

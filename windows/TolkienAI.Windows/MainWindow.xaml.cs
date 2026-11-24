@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     //   MainWindow.Team.cs      the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
     //   MainWindow.Panel.cs     the bot detail panel on the right, the "more" menu and find
     //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
-    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork, Vault, PairDevice }
+    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork, WorkBoard, Vault, PairDevice }
 
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -351,9 +351,10 @@ public partial class MainWindow : Window
         StatusView.Visibility = view == View.Status ? Visibility.Visible : Visibility.Collapsed;
         TemplatesView.Visibility = view == View.Templates ? Visibility.Visible : Visibility.Collapsed;
         LiveWorkView.Visibility = view == View.LiveWork ? Visibility.Visible : Visibility.Collapsed;
+        if (WorkBoardView is not null) WorkBoardView.Visibility = view == View.WorkBoard ? Visibility.Visible : Visibility.Collapsed;
         VaultView.Visibility = view == View.Vault ? Visibility.Visible : Visibility.Collapsed;
         if (PairDeviceView is not null) PairDeviceView.Visibility = view == View.PairDevice ? Visibility.Visible : Visibility.Collapsed;
-        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork or View.Vault or View.PairDevice))
+        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork or View.WorkBoard or View.Vault or View.PairDevice))
         {
             // A bot's thread is open: no tool is. The chief's own inbox is NavInbox itself.
             NavInbox.IsChecked = view == View.Chief;
@@ -363,6 +364,7 @@ public partial class MainWindow : Window
             NavStatus.IsChecked = false;
             NavTemplates.IsChecked = false;
             NavLiveWork.IsChecked = false;
+            if (NavWorkBoard is not null) NavWorkBoard.IsChecked = false;
             NavVault.IsChecked = false;
             if (NavPairDevice is not null) NavPairDevice.IsChecked = false;
         }
@@ -394,6 +396,7 @@ public partial class MainWindow : Window
         else if (NavStatus.IsChecked == true) { Go(View.Status); await RefreshStatusAsync(); }
         else if (NavTemplates.IsChecked == true) { Go(View.Templates); await RefreshTemplatesAsync(); }
         else if (NavLiveWork.IsChecked == true) { Go(View.LiveWork); if (_crew is not null) await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: true); RenderLiveWork(); }
+        else if (NavWorkBoard is not null && NavWorkBoard.IsChecked == true) { Go(View.WorkBoard); await RefreshWorkBoardAsync(); }
         else if (NavVault.IsChecked == true) { Go(View.Vault); await RefreshVaultAsync(); }
         else if (NavPairDevice is not null && NavPairDevice.IsChecked == true) { Go(View.PairDevice); await RefreshPairDevicesListAsync(); }
     }
@@ -414,7 +417,7 @@ public partial class MainWindow : Window
         {
             await _crew.RefreshTeamAsync();
             if (_view is View.Threads or View.Thread || DetailPanel.Visibility == Visibility.Visible) await _crew.RefreshOpenBotAsync();
-            await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: _view == View.LiveWork);
+            await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: _view is View.LiveWork or View.WorkBoard);
             CheckAlerts();
             EnsurePictures();
         }
@@ -471,6 +474,7 @@ public partial class MainWindow : Window
         RenderSidebar();
         RenderReview();
         RenderLiveWork();
+        RenderWorkBoard();
         switch (_view)
         {
             case View.Chief or View.Thread or View.Private: RenderChat(); break;
@@ -478,6 +482,7 @@ public partial class MainWindow : Window
             case View.Team: RenderTeamMap(); break;
             case View.History: RenderHistory(); break;
             case View.LiveWork: RenderLiveWork(); break;
+            case View.WorkBoard: RenderWorkBoard(); break;
         }
         if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: false);
     }
@@ -622,11 +627,13 @@ public partial class MainWindow : Window
             if (hints.Count == 0 && !draft.Any(char.IsWhiteSpace))
                 hints.Add(new HintRow("/", _crew.Commands.Count == 0 ? "no commands yet — make one under Custom commands in a bot's panel" : "no command starts like that"));
             MentionHints.ItemsSource = hints;
+            RefreshFileRefHints("");
             return;
         }
         MentionHints.ItemsSource = _view == View.Chief
             ? Mentions.Hints(draft, _crew.Bots).Select(h => new HintRow(h.Tag, h.Label)).ToList()
             : null;
+        RefreshFileRefHints(draft);
     }
 
     private void OnHintClick(object sender, RoutedEventArgs e)

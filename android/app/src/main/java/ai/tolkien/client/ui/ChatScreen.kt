@@ -110,6 +110,8 @@ fun ChatPane(
     speakingLabel: String = "",
     onReadAloud: ((ChatItem.Message) -> Unit)? = null,
     onStopSpeaking: () -> Unit = {},
+    fileRefCandidates: (String) -> List<ai.tolkien.client.crew.FileRefCandidate> = { emptyList() },
+    onSelectWorkspaceFile: (suspend (String, List<ChatAttachment>) -> Pair<ChatAttachment?, String?>)? = null,
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
@@ -325,6 +327,45 @@ fun ChatPane(
                 hints.forEach { h ->
                     AssistChip(onClick = { draft = TextFieldValue(h.tag + " ", TextRange(h.tag.length + 1)) },
                         label = { Text("${h.tag}  \u00b7  ${h.label}", maxLines = 1) })
+                }
+            }
+        }
+        val activeAt = ai.tolkien.client.crew.FileReferenceGuard.extractActiveAtQuery(draft.text)
+        val stagedAsUserRefs = stagedAttachments.map {
+            ai.tolkien.client.crew.FileRefCandidate(it.name, it.name, ai.tolkien.client.crew.FileRefSource.UserLocal, it.sizeBytes, it)
+        }
+        val fileHints = if (activeAt != null) {
+            (fileRefCandidates(activeAt.second) + stagedAsUserRefs)
+                .distinctBy { "${it.source}:${it.relativePath.lowercase()}" }
+                .take(ai.tolkien.client.crew.FileReferenceGuard.MAX_SUGGESTIONS)
+        } else emptyList()
+        if (fileHints.isNotEmpty()) {
+            val refScope = androidx.compose.runtime.rememberCoroutineScope()
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                fileHints.forEach { candidate ->
+                    AssistChip(
+                        onClick = {
+                            if (candidate.source == ai.tolkien.client.crew.FileRefSource.WorkspaceLibrary && onSelectWorkspaceFile != null) {
+                                refScope.launch {
+                                    val (att, err) = onSelectWorkspaceFile(candidate.relativePath, stagedAttachments)
+                                    if (att != null) {
+                                        stagedAttachments = stagedAttachments + att
+                                        val next = ai.tolkien.client.crew.FileReferenceGuard.applyFileReferenceToDraft(draft.text, candidate)
+                                        draft = TextFieldValue(next, TextRange(next.length))
+                                    } else if (err != null) {
+                                        onFeedback(err)
+                                    }
+                                }
+                            } else {
+                                val next = ai.tolkien.client.crew.FileReferenceGuard.applyFileReferenceToDraft(draft.text, candidate)
+                                draft = TextFieldValue(next, TextRange(next.length))
+                            }
+                        },
+                        label = { Text("${candidate.mentionToken}  ·  ${candidate.suggestionLabel}", maxLines = 1) },
+                    )
                 }
             }
         }

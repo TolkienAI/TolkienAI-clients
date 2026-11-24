@@ -92,6 +92,7 @@ public sealed class CrewSession
     public Bot? Bot(string id) => Bots.FirstOrDefault(b => b.Id == id);
     public List<TeamCard> TeamCards => Team.Cards(Bots);
     public List<Department> Departments => TolkienAI.Client.Departments.Of(Bots);
+    public WorkBoardSnapshot BuildWorkBoard(string? filterBotId = null) => WorkBoardBuilder.Build(Bots, _botTasks, Review, filterBotId);
 
     /// <summary>Approvals History: past decisions only, newest first.</summary>
     public List<Approval> History => Approvals.Where(a => !a.IsPending)

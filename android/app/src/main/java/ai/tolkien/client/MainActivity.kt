@@ -197,6 +197,7 @@ private fun AppShell(vm: AppViewModel) {
                     Screen.Bot -> BotPage(vm)
                     Screen.Thread -> ThreadChat(vm)
                     Screen.TeamMap -> TeamMapScreen(vm)
+                    Screen.WorkBoard -> ai.tolkien.client.ui.WorkBoardScreen(vm)
                     Screen.History -> ApprovalsHistoryScreen(vm)
                     Screen.Status -> StatusScreen(vm)
                     Screen.Settings -> SettingsScreen(vm)
@@ -257,6 +258,7 @@ private fun Header(vm: AppViewModel, onStopAll: () -> Unit) {
                         if (eff != null) "$titleText · LLM (brain): $eff" else titleText
                     }
                     Screen.TeamMap -> "Team map" to ""
+                    Screen.WorkBoard -> "Work Board" to "tasks and review lanes"
                     Screen.History -> "Approvals History" to ""
                     Screen.Status -> "Status" to ""
                     Screen.Settings -> (bot?.name ?: "Settings") to (vm.section?.title ?: "settings")
@@ -324,6 +326,13 @@ private fun ChiefChat(vm: AppViewModel) {
         speakingLabel = vm.speakingLabel,
         onReadAloud = { msg -> vm.speakMessage(msg.text, botId = "chief", speakerName = "TolkienAI") },
         onStopSpeaking = { vm.stopSpeaking() },
+        fileRefCandidates = { q ->
+            if (vm.privateMode) emptyList() else {
+                vm.ensureWorkspaceFilesLoaded()
+                ai.tolkien.client.crew.FileReferenceGuard.match(q, vm.workspaceLibraryFiles, emptyList())
+            }
+        },
+        onSelectWorkspaceFile = { rel, existing -> vm.loadWorkspaceFileAttachment(rel, existing) },
         empty = {
             EmptyState(Illustration.Chat, "Ask TolkienAI anything",
                 "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.")
@@ -357,6 +366,13 @@ private fun ThreadChat(vm: AppViewModel) {
         speakingLabel = vm.speakingLabel,
         onReadAloud = { msg -> vm.speakMessage(msg.text, botId = bot.id, speakerName = bot.name) },
         onStopSpeaking = { vm.stopSpeaking() },
+        fileRefCandidates = { q ->
+            if (vm.privateMode) emptyList() else {
+                vm.ensureWorkspaceFilesLoaded()
+                ai.tolkien.client.crew.FileReferenceGuard.match(q, vm.workspaceLibraryFiles, emptyList())
+            }
+        },
+        onSelectWorkspaceFile = { rel, existing -> vm.loadWorkspaceFileAttachment(rel, existing) },
         empty = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(32.dp)) {

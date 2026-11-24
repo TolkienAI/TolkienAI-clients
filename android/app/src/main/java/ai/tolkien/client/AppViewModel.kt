@@ -184,6 +184,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var recentRelayCalls by mutableStateOf<List<RelayLocalCallRecord>>(emptyList()); private set
     var connectors by mutableStateOf<List<ConnectorInfo>>(emptyList()); private set
     var activeConnectorSignIn by mutableStateOf<Pair<String, ConnectorAuthStart>?>(null); private set
+    var workspaceLibraryFiles by mutableStateOf<List<ai.tolkien.client.api.LibraryFile>>(emptyList()); private set
+    private var workspaceLibraryLoaded = false
 
     /** The brains as the service lists them for the chief (model.choices): configured ones, and the ones not set up, with why. */
     var chiefChoices by mutableStateOf<List<ai.tolkien.client.api.BrainChoice>>(emptyList()); private set
@@ -815,6 +817,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openChief() { nav = nav.show(Tab.Chat, Dest(Screen.Chief)) }
 
     /** Tap a bot: its threads and tasks, on the current tab. (The chief opens its chat instead.) */
+    fun ensureWorkspaceFilesLoaded() {
+        if (workspaceLibraryLoaded || client == null) return
+        workspaceLibraryLoaded = true
+        viewModelScope.launch {
+            runCatching { client?.library(token())?.files.orEmpty() }
+                .onSuccess { files ->
+                    workspaceLibraryFiles = files.filter { ai.tolkien.client.crew.FileReferenceGuard.isSafeWorkspaceRelativePath(it.path) }
+                }
+        }
+    }
+
+    suspend fun loadWorkspaceFileAttachment(
+        relativePath: String,
+        existing: List<ai.tolkien.client.api.ChatAttachment>,
+    ): Pair<ai.tolkien.client.api.ChatAttachment?, String?> {
+        if (!ai.tolkien.client.crew.FileReferenceGuard.isSafeWorkspaceRelativePath(relativePath)) {
+            return null to "That workspace file path is not valid."
+        }
+        val c = client ?: return null to "Not paired yet."
+        return try {
+            val content = c.libraryFile(token(), relativePath)
+            ai.tolkien.client.crew.FileReferenceGuard.buildWorkspaceAttachment(relativePath, content, existing)
+        } catch (e: ApiException) {
+            null to "Could not read workspace file $relativePath: ${e.message}"
+        }
+    }
+
+    fun refreshWorkBoard() = run {
+        ctl().refreshTeam(forceApprovals = true)
+        ctl().refreshAllTasks()
+    }
+
+    fun openBotAndThread(botId: String, threadId: String?) {
+        if (crew.bot(botId)?.isChief == true) return openChief()
+        if (threadId.isNullOrBlank()) return openBot(botId)
+        openThread(threadId, botId)
+    }
+
     fun openBot(id: String) {
         if (crew.bot(id)?.isChief == true) return openChief()
         run { ctl().openBot(id); nav = nav.push(Dest(Screen.Bot, id)) }
