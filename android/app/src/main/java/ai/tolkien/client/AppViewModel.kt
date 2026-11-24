@@ -1016,7 +1016,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val prior = settings.settings.valueOrNull?.takeIf { it.bot.id == botId }
         act(done) {
             learn(sctl().save(update))
-            undoSave = prior?.let { botId to SettingsUndo.inverseOf(update, it) }
+            undoSave = prior?.let { SettingsUndo.inverseOf(update, it) }?.let { botId to it }
             runCatching { ctl().refreshTeam() }
         }
     }

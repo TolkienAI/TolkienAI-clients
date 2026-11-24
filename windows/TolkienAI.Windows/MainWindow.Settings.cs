@@ -1175,16 +1175,22 @@ public partial class MainWindow
     {
         if (PanelBot is not { } bot || _client is null) return;
         var next = PendingAccess();
-        var prior = PanelDetail?.Access ?? new AccessSection();
+        // What access actually held before this save -- never a fabricated AccessSection(), which reads as
+        // Devices = null (every paired device allowed). Offering an "undo" built from that could re-open
+        // access wider than it really was. If we never read the real prior section, there is nothing safe
+        // to revert to, so undo is refused rather than guessed.
+        var priorKnown = PanelDetail?.Access;
         var saved = await SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
         {
             Doors = next.Doors, Devices = next.Devices, SetDevices = true,
         }), SavedAccess, FillAccess, UpdateAccessSave);
-        if (saved)
+        if (saved && priorKnown is { } prior)
             OfferUndo(bot.Id, "the access change", () => SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
             {
                 Doors = prior.Doors, Devices = prior.Devices, SetDevices = true,
             }), SavedAccess, FillAccess, UpdateAccessSave));
+        else if (saved)
+            ClearUndo();
     }
 
     // ================================================================== Model
