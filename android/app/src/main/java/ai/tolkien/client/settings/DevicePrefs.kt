@@ -11,9 +11,10 @@ import android.os.Build
 
 /**
  * Settings that belong to this phone, not to the service: private mode, the brain picked for the
- * chief's chat, each bot's read-aloud voice and alert switches, and the local phone-relay ON/OFF
- * switches (ALL OFF by default). None of it is secret; it lives in the app's private preferences
- * beside (not inside) the Keystore-sealed pairing and relay credentials, and is wiped on unpair.
+ * chief's chat, first-run onboarding completion, each bot's read-aloud voice and alert switches,
+ * and the local phone-relay ON/OFF switches (ALL OFF by default). None of it is secret; it lives
+ * in the app's private preferences beside (not inside) the Keystore-sealed pairing and relay
+ * credentials, and is wiped on unpair.
  */
 class DevicePrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("device", Context.MODE_PRIVATE)
@@ -42,6 +43,11 @@ class DevicePrefs(context: Context) {
     var callLogSyncEnabled: Boolean
         get() = prefs.getBoolean("relay_call_log_sync_enabled", false)
         set(v) { prefs.edit().putBoolean("relay_call_log_sync_enabled", v).apply() }
+
+    /** Whether the first-run onboarding video flow has been seen or skipped on this phone. */
+    var onboardingSeen: Boolean
+        get() = prefs.getBoolean("onboarding_seen", false)
+        set(v) { prefs.edit().putBoolean("onboarding_seen", v).apply() }
 
     fun readAloud(botId: String): Boolean = prefs.getBoolean("read_aloud.$botId", false)
     fun setReadAloud(botId: String, on: Boolean) = prefs.edit().putBoolean("read_aloud.$botId", on).apply()

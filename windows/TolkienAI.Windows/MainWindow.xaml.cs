@@ -815,6 +815,8 @@ public partial class MainWindow : Window
         _poll.Stop();
         _clock.Stop();
         StopSpeaking();
+        StopSplashVideo();
+        StopOnboardingVideo();
         ClearTransientVaultSecrets();
         ClearActivePairingCode();
         CloseAllPopOuts();

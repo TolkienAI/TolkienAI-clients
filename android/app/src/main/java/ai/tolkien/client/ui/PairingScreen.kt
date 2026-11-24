@@ -158,6 +158,9 @@ fun PairingScreen(vm: AppViewModel) {
             Spacer(Modifier.height(16.dp))
             Text("Tailnet only. The token is sealed in this phone's Keystore and never leaves it.",
                 color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+            TextButton(onClick = { vm.replayOnboarding() }) {
+                Text("Watch intro video")
+            }
         }
     }
 }

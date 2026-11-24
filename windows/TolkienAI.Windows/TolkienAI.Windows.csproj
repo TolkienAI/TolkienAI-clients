@@ -22,4 +22,15 @@
     <!-- Avatar templates: one face per state, 192 px PNGs, drawn for TolkienAI (Assets/avatars/README.md). -->
     <Resource Include="Assets\avatars\**\*.png" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Fable motion videos: local H.264 MP4 assets copied beside TolkienAI.exe in build and publish output. -->
+    <Content Include="Assets\video\tolkienai-splash.mp4">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="Assets\video\tolkienai-onboarding.mp4">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
 </Project>

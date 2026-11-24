@@ -20,6 +20,11 @@ android {
         // set -PplayDistribution=true for a Play Store build where full SMS is honestly blocked with alternatives.
         buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", isPlayDistribution.toString())
     }
+    androidResources {
+        // Keep bundled Fable MP4 videos uncompressed in both Debug and Release APKs
+        // so MediaPlayer can stream directly from res/raw via AssetFileDescriptor.
+        noCompress += "mp4"
+    }
     buildTypes {
         debug {
             // Debug builds may talk to loopback (adb reverse -> the server). Release never.

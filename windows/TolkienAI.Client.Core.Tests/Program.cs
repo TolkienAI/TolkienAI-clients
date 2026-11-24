@@ -25,6 +25,7 @@ await WalkthroughTests.RunAsync(t);
 await FixPassTests.RunAsync(t);
 await NextPassTests.RunAsync(t);
 await ConnectorsTests.RunAsync(t);
+MotionVideosTests.Run(t);
 Console.WriteLine(t.Failures == 0 ? $"ALL PASS ({t.Passed} checks)" : $"{t.Failures} FAILED of {t.Passed + t.Failures}");
 return t.Failures == 0 ? 0 : 1;
 
