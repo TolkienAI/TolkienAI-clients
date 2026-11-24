@@ -250,6 +250,15 @@ class CrewController(
     private fun now() = System.currentTimeMillis() / 1000.0
 
     /**
+     * Attaches a just-recorded voice note to the chief chat, right where it was recorded. Local
+     * only — it is never sent to the service, so it carries no turn id and drops out of the chat
+     * once the app restarts, same as any other local-only line (see [ChatItem.VoiceNote]).
+     */
+    fun addVoiceNote(filePath: String, durationSeconds: Int) {
+        addLocal(ChatItem.VoiceNote(key("v"), filePath, durationSeconds, now()))
+    }
+
+    /**
      * A message typed in the chief's chat. A leading @tag sends it to one bot (the chief hands it
      * over), to every bot of a department, or to @everyone; anything else is a turn with the chief.
      * Throws [NeedsConfirmation] when the brain is one the owner must confirm first: nothing was sent.

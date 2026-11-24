@@ -6,6 +6,7 @@ import ai.tolkien.client.crew.ChatWidgetParser
 import ai.tolkien.client.crew.MentionHint
 import ai.tolkien.client.crew.Times
 import ai.tolkien.client.crew.Transcript
+import ai.tolkien.client.crew.VoiceNotes
 import ai.tolkien.client.voice.AndroidVoiceInputController
 import ai.tolkien.client.voice.VoiceInputMerger
 import android.Manifest
@@ -120,6 +121,8 @@ fun ChatPane(
     fileRefCandidates: (String) -> List<ai.tolkien.client.crew.FileRefCandidate> = { emptyList() },
     onSelectWorkspaceFile: (suspend (String, List<ChatAttachment>) -> Pair<ChatAttachment?, String?>)? = null,
     onSubmitCredential: (suspend (ai.tolkien.client.crew.ChatWidget, String) -> Result<Pair<String, String>>)? = null,
+    /** Chief-only: the service has no audio endpoint, so bot threads don't offer this (null here hides the control). */
+    onRecordVoiceNote: ((String, Int) -> Unit)? = null,
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
@@ -170,6 +173,41 @@ fun ChatPane(
             voiceController.start()
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    var recording by remember { mutableStateOf(false) }
+    var recordedSeconds by remember { mutableStateOf(0) }
+    val voiceNoteRecorder = remember { ai.tolkien.client.voice.VoiceNoteRecorder(context) }
+    DisposableEffect(Unit) { onDispose { voiceNoteRecorder.cancel() } }
+    LaunchedEffect(recording) {
+        while (recording) {
+            kotlinx.coroutines.delay(1000)
+            recordedSeconds += 1
+        }
+    }
+    fun stopVoiceNote() {
+        recording = false
+        val result = voiceNoteRecorder.stop()
+        recordedSeconds = 0
+        if (result != null) onRecordVoiceNote?.invoke(result.first, result.second)
+    }
+    fun startVoiceNote() {
+        recordedSeconds = 0
+        recording = voiceNoteRecorder.start(onCapReached = { stopVoiceNote() })
+        if (!recording) onFeedback("Could not start recording — try again.")
+    }
+    val voiceNotePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceNote()
+        else onFeedback("Microphone access is needed for voice notes — allow it in Settings to record one.")
+    }
+    fun onVoiceNoteTapped() {
+        if (recording) {
+            stopVoiceNote()
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startVoiceNote()
+        } else {
+            voiceNotePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -312,6 +350,7 @@ fun ChatPane(
                             is ChatItem.Note -> Text(item.text, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                                 textAlign = TextAlign.Center)
+                            is ChatItem.VoiceNote -> VoiceNoteBubble(item)
                         }
                     }
                     if (thinking) item(key = "thinking") {
@@ -461,6 +500,10 @@ fun ChatPane(
             isListening = voiceListening,
             partialSpeech = voicePartial,
             onMic = { onMicTapped() },
+            showVoiceNote = onRecordVoiceNote != null,
+            isRecordingVoiceNote = recording,
+            recordedSeconds = recordedSeconds,
+            onVoiceNote = { onVoiceNoteTapped() },
             onSend = {
                 val staged = attachments
                 val outgoing = if (draft.text.isBlank()) "" else ChatActionFormatter.decorateOutgoing(
@@ -634,6 +677,10 @@ private fun Composer(
     isListening: Boolean = false,
     partialSpeech: String = "",
     onMic: () -> Unit = {},
+    showVoiceNote: Boolean = false,
+    isRecordingVoiceNote: Boolean = false,
+    recordedSeconds: Int = 0,
+    onVoiceNote: () -> Unit = {},
     onSend: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -660,6 +707,16 @@ private fun Composer(
                 ) {
                     Icon(Ico.Mic, null, tint = if (isListening) cs.error else cs.onSurfaceVariant)
                 }
+                if (showVoiceNote) {
+                    IconButton(
+                        onClick = { notYet = ""; onVoiceNote() },
+                        modifier = Modifier.size(44.dp).semantics {
+                            contentDescription = if (isRecordingVoiceNote) "Stop recording voice note" else "Record voice note"
+                        },
+                    ) {
+                        Icon(Ico.Waveform, null, tint = if (isRecordingVoiceNote) cs.error else cs.onSurfaceVariant)
+                    }
+                }
                 IconButton(
                     onClick = onSend, enabled = (text.text.isNotBlank() || hasAttachments) && canSend, modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(
@@ -667,10 +724,63 @@ private fun Composer(
                         disabledContainerColor = cs.surfaceContainerHighest, disabledContentColor = cs.onSurfaceVariant),
                 ) { Icon(Ico.Send, "Send") }
             }
-            val shown = if (isListening) (partialSpeech.ifBlank { "Listening…" }) else notYet.ifBlank { hint }
+            val shown = when {
+                isRecordingVoiceNote -> "Recording voice note… ${VoiceNotes.formatDuration(recordedSeconds)} — tap to stop"
+                isListening -> partialSpeech.ifBlank { "Listening…" }
+                else -> notYet.ifBlank { hint }
+            }
             Text(shown, Modifier.padding(start = 10.dp, top = 5.dp),
-                color = if (isListening) cs.error else if (notYet.isBlank()) cs.onSurfaceVariant else cs.tertiary,
+                color = if (isListening || isRecordingVoiceNote) cs.error else if (notYet.isBlank()) cs.onSurfaceVariant else cs.tertiary,
                 style = MaterialTheme.typography.labelSmall, maxLines = 2)
+        }
+    }
+}
+
+/** A recorded voice memo bubble: play/pause, duration, and a plain note that it stays on this device only. */
+@Composable
+private fun VoiceNoteBubble(item: ChatItem.VoiceNote) {
+    val cs = MaterialTheme.colorScheme
+    var playing by remember(item.key) { mutableStateOf(false) }
+    val player = remember(item.key) { android.media.MediaPlayer() }
+    DisposableEffect(item.key) {
+        onDispose { runCatching { player.release() } }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Surface(
+            color = cs.primaryContainer,
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp),
+            modifier = Modifier.widthIn(max = 260.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconButton(
+                        onClick = {
+                            if (playing) {
+                                runCatching { player.pause() }
+                                playing = false
+                            } else {
+                                runCatching {
+                                    if (!player.isPlaying) {
+                                        player.reset()
+                                        player.setDataSource(item.filePath)
+                                        player.setOnCompletionListener { playing = false }
+                                        player.prepare()
+                                    }
+                                    player.start()
+                                    playing = true
+                                }.onFailure { playing = false }
+                            }
+                        },
+                        modifier = Modifier.size(32.dp).semantics { contentDescription = if (playing) "Pause voice note" else "Play voice note" },
+                    ) {
+                        Icon(if (playing) Ico.Pause else Ico.Play, null, tint = cs.onPrimaryContainer)
+                    }
+                    Text(VoiceNotes.formatDuration(item.durationSeconds),
+                        color = cs.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
+                }
+                Text("Voice note · local only, not sent to the chief", color = cs.onPrimaryContainer.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
+            }
         }
     }
 }

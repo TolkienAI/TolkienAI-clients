@@ -334,6 +334,7 @@ private fun ChiefChat(vm: AppViewModel) {
         },
         onSelectWorkspaceFile = { rel, existing -> vm.loadWorkspaceFileAttachment(rel, existing) },
         onSubmitCredential = { widget, secret -> vm.submitCredentialRequest(widget, secret) },
+        onRecordVoiceNote = { path, seconds -> vm.addVoiceNote(path, seconds) },
         empty = {
             EmptyState(Illustration.Chat, "Ask TolkienAI anything",
                 "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.")

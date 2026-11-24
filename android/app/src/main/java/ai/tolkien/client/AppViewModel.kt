@@ -1276,6 +1276,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }) { ctl().sendToChief(wire, confirmWarning, brain, attachments = attachments, reasoningLevel = effectiveLevel, fastMode = effectiveFast) }
     }
 
+    /** Attaches a just-recorded voice note to the chief chat. Local only — see [ai.tolkien.client.crew.ChatItem.VoiceNote]. */
+    fun addVoiceNote(filePath: String, durationSeconds: Int) {
+        controller?.addVoiceNote(filePath, durationSeconds)
+    }
+
     /** A message in a bot's chat: a task for that bot, continuing the open thread or starting one. */
     fun sendBot(text: String, confirmWarning: Boolean = false, attachments: List<ChatAttachment> = emptyList()) {
         if ((text.isBlank() && attachments.isEmpty()) || working) return

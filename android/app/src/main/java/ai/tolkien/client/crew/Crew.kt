@@ -175,6 +175,13 @@ sealed class ChatItem {
 
     /** A small local line that is not a message ("not sent", "sent to 3 bots"). */
     data class Note(override val key: String, val text: String) : ChatItem()
+
+    /**
+     * A recorded voice memo, local only: never sent to the service (no audio endpoint exists),
+     * so it has no turn id and never appears in server history — it lives only for this chat
+     * session, same as [Note]. [filePath] is a file in the app's own cache.
+     */
+    data class VoiceNote(override val key: String, val filePath: String, val durationSeconds: Int, val epoch: Double) : ChatItem()
 }
 
 /**
