@@ -7,6 +7,9 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Only for the per-bot alerts the owner switches on (Voice & alerts); asked for at that moment. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only for dictation or voice notes; requested strictly when the user taps the microphone or record control. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Phone relay permissions (Security Requirement 5): minimum set, ALL requested at moment of use
          with a clear rationale, and OFF by default. Telephony hardware is optional so tablets/Wi-Fi devices still install. -->
@@ -17,6 +20,12 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- Optional & requested separately ONLY if the owner turns on device call history sync. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <!-- Cleartext is permitted at the platform level ONLY because the app's own
          BaseUrlGuard refuses any http:// address outside the tailnet range

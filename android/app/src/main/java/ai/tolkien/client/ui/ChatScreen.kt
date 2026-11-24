@@ -6,6 +6,13 @@ import ai.tolkien.client.crew.ChatWidgetParser
 import ai.tolkien.client.crew.MentionHint
 import ai.tolkien.client.crew.Times
 import ai.tolkien.client.crew.Transcript
+import ai.tolkien.client.voice.AndroidVoiceInputController
+import ai.tolkien.client.voice.VoiceInputMerger
+import android.Manifest
+import android.content.pm.PackageManager
+import android.speech.SpeechRecognizer
+import androidx.compose.runtime.DisposableEffect
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -130,6 +137,41 @@ fun ChatPane(
     var forkContext by remember { mutableStateOf<Pair<String, String>?>(null) }
     var attachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var attachSheetOpen by remember { mutableStateOf(false) }
+
+    var voiceListening by remember { mutableStateOf(false) }
+    var voicePartial by remember { mutableStateOf("") }
+    val voiceController = remember {
+        AndroidVoiceInputController(
+            context = context,
+            onPartial = { voicePartial = it },
+            onFinal = { heard ->
+                val merged = VoiceInputMerger.append(draft.text, heard)
+                draft = TextFieldValue(merged, TextRange(merged.length))
+                voicePartial = ""
+            },
+            onState = { listening, error ->
+                voiceListening = listening
+                if (!listening) voicePartial = ""
+                if (error != null) onFeedback(error)
+            },
+        )
+    }
+    DisposableEffect(Unit) { onDispose { voiceController.destroy() } }
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) voiceController.start()
+        else onFeedback("Microphone access is needed for voice input — allow it in Settings to dictate.")
+    }
+    fun onMicTapped() {
+        if (voiceListening) {
+            voiceController.stop()
+        } else if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            onFeedback("Voice input isn't available on this device — type your message instead.")
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            voiceController.start()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     fun stageUri(uri: android.net.Uri?, fallbackMime: String) {
         if (uri == null) return
@@ -416,6 +458,9 @@ fun ChatPane(
             placeholder = placeholder,
             hint = hint,
             onAttach = { attachSheetOpen = true },
+            isListening = voiceListening,
+            partialSpeech = voicePartial,
+            onMic = { onMicTapped() },
             onSend = {
                 val staged = attachments
                 val outgoing = if (draft.text.isBlank()) "" else ChatActionFormatter.decorateOutgoing(
@@ -586,6 +631,9 @@ private fun Composer(
     placeholder: String,
     hint: String,
     onAttach: () -> Unit,
+    isListening: Boolean = false,
+    partialSpeech: String = "",
+    onMic: () -> Unit = {},
     onSend: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -604,9 +652,13 @@ private fun Composer(
                     placeholder = { Text(placeholder, maxLines = 1) }, maxLines = 5, shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
                 )
-                IconButton({ notYet = "Voice input on Android is coming soon — use your keyboard microphone to dictate." },
-                    Modifier.size(44.dp).semantics { contentDescription = "Voice input (coming soon)" }) {
-                    Icon(Ico.Mic, null, tint = cs.onSurfaceVariant)
+                IconButton(
+                    onClick = { notYet = ""; onMic() },
+                    modifier = Modifier.size(44.dp).semantics {
+                        contentDescription = if (isListening) "Stop voice input" else "Voice input"
+                    },
+                ) {
+                    Icon(Ico.Mic, null, tint = if (isListening) cs.error else cs.onSurfaceVariant)
                 }
                 IconButton(
                     onClick = onSend, enabled = (text.text.isNotBlank() || hasAttachments) && canSend, modifier = Modifier.size(48.dp),
@@ -615,7 +667,9 @@ private fun Composer(
                         disabledContainerColor = cs.surfaceContainerHighest, disabledContentColor = cs.onSurfaceVariant),
                 ) { Icon(Ico.Send, "Send") }
             }
-            Text(notYet.ifBlank { hint }, Modifier.padding(start = 10.dp, top = 5.dp), color = if (notYet.isBlank()) cs.onSurfaceVariant else cs.tertiary,
+            val shown = if (isListening) (partialSpeech.ifBlank { "Listening…" }) else notYet.ifBlank { hint }
+            Text(shown, Modifier.padding(start = 10.dp, top = 5.dp),
+                color = if (isListening) cs.error else if (notYet.isBlank()) cs.onSurfaceVariant else cs.tertiary,
                 style = MaterialTheme.typography.labelSmall, maxLines = 2)
         }
     }
