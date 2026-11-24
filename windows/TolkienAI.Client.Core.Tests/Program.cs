@@ -35,6 +35,7 @@ await PauseBotTests.RunAsync(t);
 ChatWidgetsTests.Run(t);
 WorkBoardTests.Run(t);
 BrowserActivityParserTests.Run(t);
+VoiceNotesTests.Run(t);
 FileReferencesTests.Run(t);
 
 CredentialCardTests.Run(t);

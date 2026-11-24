@@ -146,6 +146,25 @@ public sealed class ChatNote
     public string Text { get; init; } = "";
 }
 
+/// <summary>A recorded voice note bubble: local-only, played back on this device, never sent as a turn.</summary>
+public sealed class VoiceNoteRow : Observable
+{
+    private bool _isPlaying;
+
+    public string Id { get; init; } = "";
+    public string FilePath { get; init; } = "";
+    public string DurationText { get; init; } = "";
+    public string Time { get; init; } = "";
+    public bool HasTime => Time.Length > 0;
+    public bool IsPlaying
+    {
+        get => _isPlaying;
+        set { if (_isPlaying == value) return; _isPlaying = value; Changed(); Changed(nameof(PlayIcon)); Changed(nameof(PlayTooltip)); }
+    }
+    public Geometry PlayIcon => (Geometry)Application.Current.Resources[IsPlaying ? "IcoPause" : "IcoPlay"];
+    public string PlayTooltip => IsPlaying ? "Pause voice note" : "Play voice note";
+}
+
 /// <summary>
 /// One approval request. The same object is shown inline in the thread where it was asked
 /// and, while pending, pinned above the composer.

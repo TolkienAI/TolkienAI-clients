@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private TaskCompletionSource<bool>? _dialog;
     private List<object> _rows = new();          // what the chat pane shows right now
     private List<ApprovalCard> _pinned = new();
+    private string _playingVoiceNoteKey = "";    // chat item Key of the voice note currently playing, if any
     private string _chatSignature = "";
     private string _pinnedSignature = "";
     private LocalPrefs _prefs = LocalPrefs.Load();
@@ -43,6 +44,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         InitPanel();
+        _voiceRecordingTimer.Tick += OnVoiceRecordingTick;
         // Contract: poll every 5 s while the app is open (bots, what is waiting for review, the open bot).
         _poll.Tick += async (_, _) => await PollAsync();
         _clock.Tick += (_, _) =>
@@ -592,6 +594,14 @@ public partial class MainWindow : Window
             ChatItemKind.Ask => Card(i.Approval!),
             ChatItemKind.Note => new ChatNote { Text = i.Text },
             ChatItemKind.Working => new WorkingRow { Avatar = avatar, Status = Transcript.StatusWord(i.Status), Note = i.Text },
+            ChatItemKind.VoiceNote => new VoiceNoteRow
+            {
+                Id = i.Key,
+                FilePath = i.VoiceNotePath,
+                DurationText = VoiceNotes.FormatDuration(i.VoiceNoteDurationSeconds),
+                Time = Times.Short(i.At),
+                IsPlaying = i.Key == _playingVoiceNoteKey,
+            },
             _ => BuildChatMessageRow(i, chief, chiefAvatar, avatar),
         })).ToList();
         ChatList.ItemsSource = _rows;
@@ -892,6 +902,7 @@ public partial class MainWindow : Window
         _poll.Stop();
         _clock.Stop();
         StopSpeaking();
+        StopVoiceNoteRecordingAndPlayback();
         StopSplashVideo();
         ClearTransientVaultSecrets();
         ClearActivePairingCode();

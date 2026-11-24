@@ -185,7 +185,7 @@ public static class Times
     }
 }
 
-public enum ChatItemKind { Message, Working, Ask, Note }
+public enum ChatItemKind { Message, Working, Ask, Note, VoiceNote }
 
 /// <summary>One thing in a chat pane, top to bottom.</summary>
 public sealed record ChatItem(ChatItemKind Kind, string Key)
@@ -204,6 +204,10 @@ public sealed record ChatItem(ChatItemKind Kind, string Key)
     public string Status { get; init; } = "";
     /// <summary>Ask: the approval request, pending or decided.</summary>
     public Approval? Approval { get; init; }
+    /// <summary>VoiceNote: where the recording was saved on this device. Never uploaded.</summary>
+    public string VoiceNotePath { get; init; } = "";
+    /// <summary>VoiceNote: how long the recording runs, in seconds.</summary>
+    public int VoiceNoteDurationSeconds { get; init; }
 }
 
 /// <summary>

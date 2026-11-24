@@ -319,6 +319,15 @@ public sealed class CrewSession
 
     private void Note(string text) => AddLocal(new ChatItem(ChatItemKind.Note, Key("n")) { Text = text });
 
+    /// <summary>
+    /// Drops a recorded voice note into the chief's chat as its own bubble. Local-only: there is no audio
+    /// endpoint on the service, so this never becomes a turn and <paramref name="filePath"/> is never sent
+    /// anywhere. Like other local-only lines it has no TurnId, so it stays in <see cref="ChiefItems"/> for
+    /// the rest of this run but is not saved to disk and is gone after the app restarts.
+    /// </summary>
+    public void AddVoiceNote(string filePath, int durationSeconds) =>
+        AddLocal(new ChatItem(ChatItemKind.VoiceNote, Key("vn")) { FromOwner = true, At = Now(), VoiceNotePath = filePath, VoiceNoteDurationSeconds = durationSeconds });
+
     private void NotePrivate(string text)
     {
         _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Note, Key("pv")) { Text = text }, 0));

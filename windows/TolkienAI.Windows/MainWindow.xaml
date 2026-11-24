@@ -1007,6 +1007,11 @@
                                             AutomationProperties.Name="Voice input (free)">
                                         <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoMic}" /></Viewbox>
                                     </Button>
+                                    <Button x:Name="RecordVoiceNoteButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnRecordVoiceNote" VerticalAlignment="Bottom" Padding="7,5"
+                                            Margin="0,0,4,0" ToolTip="Record voice note (local only, not sent to the chief)"
+                                            AutomationProperties.Name="Record voice note">
+                                        <Viewbox Width="16" Height="16"><Path x:Name="RecordVoiceNoteIcon" Style="{StaticResource Icon}" Data="{StaticResource IcoDot}" /></Viewbox>
+                                    </Button>
                                     <TextBox x:Name="Draft" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="140" MinHeight="36"
                                              VerticalScrollBarVisibility="Auto" PreviewKeyDown="OnDraftKey" VerticalContentAlignment="Center"
                                              Background="Transparent" BorderThickness="0" Padding="6,8" TextChanged="OnDraftChanged"
@@ -1031,6 +1036,21 @@
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="▸" Foreground="{StaticResource Gold}" FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Center" />
                                     <TextBlock x:Name="VoiceSpeakingLabel" Text="Speaking reply · Windows Built-in (SAPI)" FontSize="12.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Recording a voice note: local only, capped at VoiceNotes.MaxDurationSeconds -->
+                        <Border x:Name="VoiceRecordingBar" DockPanel.Dock="Bottom" Background="{StaticResource Surface}"
+                                BorderBrush="{StaticResource Gold}" BorderThickness="1" CornerRadius="4"
+                                Padding="12,6" Margin="22,0,22,6" MaxWidth="820" Visibility="Collapsed">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Stop recording" Click="OnRecordVoiceNote" Padding="10,3" FontSize="12"
+                                        AutomationProperties.Name="Stop recording" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="●" Foreground="{StaticResource Gold}" FontWeight="Bold" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="VoiceRecordingLabel" Text="Recording voice note (local only, not sent to the chief)" FontSize="12.5" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="VoiceRecordingElapsed" Text="0:00" Foreground="{StaticResource Gold}" FontSize="12.5" Margin="10,0,0,0" VerticalAlignment="Center" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -1434,6 +1454,28 @@
                                         </DataTemplate>
                                         <DataTemplate DataType="{x:Type local:ApprovalCard}">
                                             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ApprovalInline}" Focusable="False" />
+                                        </DataTemplate>
+                                        <DataTemplate DataType="{x:Type local:VoiceNoteRow}">
+                                            <StackPanel HorizontalAlignment="Right" MaxWidth="560" Margin="0,6">
+                                                <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="5"
+                                                        Padding="14,10" HorizontalAlignment="Right">
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Button Click="OnPlayVoiceNote" Style="{StaticResource Ghost}" Padding="6" VerticalAlignment="Center"
+                                                                    ToolTip="{Binding PlayTooltip}" AutomationProperties.Name="{Binding PlayTooltip}">
+                                                                <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{Binding PlayIcon}" /></Viewbox>
+                                                            </Button>
+                                                            <TextBlock Text="Voice note" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                                            <TextBlock Text="{Binding DurationText}" Foreground="{StaticResource TextDim}" FontSize="12.5"
+                                                                       VerticalAlignment="Center" Margin="8,0,0,0" />
+                                                        </StackPanel>
+                                                        <TextBlock Text="Local only — not sent to the chief" Foreground="{StaticResource TextFaint}" FontSize="11"
+                                                                   Margin="0,4,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <TextBlock Text="{Binding Time}" Foreground="{StaticResource TextFaint}" FontSize="11" HorizontalAlignment="Right"
+                                                           Margin="0,3,4,0" Visibility="{Binding HasTime, Converter={StaticResource Show}}" />
+                                            </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.Resources>
                                 </ItemsControl>
