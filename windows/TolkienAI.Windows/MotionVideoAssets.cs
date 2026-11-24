@@ -13,6 +13,9 @@ internal static class MotionVideoAssets
 
     internal static string EffectiveBaseDirectory => BaseDirectoryOverrideForTest ?? AppContext.BaseDirectory;
 
+    internal static bool TryGetLaunchUri(bool firstRun, out Uri? uri) =>
+        MotionVideos.TryResolveLocalFileUri(EffectiveBaseDirectory, MotionVideos.LaunchFileName(firstRun), out uri);
+
     internal static bool TryGetSplashUri(out Uri? uri) =>
         MotionVideos.TryResolveLocalFileUri(EffectiveBaseDirectory, MotionVideos.SplashFileName, out uri);
 

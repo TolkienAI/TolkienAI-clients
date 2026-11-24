@@ -12,6 +12,14 @@ public static class MotionVideos
     public const string RelativeVideoFolder = "Assets/video";
 
     /// <summary>
+    /// Picks the single launch video for this start: on first run, the 11.8 s onboarding video
+    /// serves as both the launch graphic and the onboarding; on returning launches, the short
+    /// 4.0 s splash video plays. Never queues two videos back-to-back.
+    /// </summary>
+    public static string LaunchFileName(bool firstRun) =>
+        firstRun ? OnboardingFileName : SplashFileName;
+
+    /// <summary>
     /// Resolves a bundled video file under <paramref name="baseDirectory"/>/Assets/video/ and returns a local file URI.
     /// Returns false (never throws) when the directory is empty, the filename is invalid, or the file is missing/empty.
     /// </summary>

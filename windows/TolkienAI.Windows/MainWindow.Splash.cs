@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -10,17 +11,26 @@ namespace TolkienAI.Windows;
 public partial class MainWindow
 {
     // ----- the opening -----
-    // Plays the bundled Fable splash video (Assets/video/tolkienai-splash.mp4, 4.0 s, silent H.264 on #15171a)
-    // while the shell loads live underneath. If the video is missing, fails to decode, or reduced motion is on,
-    // falls back silently to the faceted static/vector splash mark (no-hard-no: never shows an error).
-    // Dismisses immediately on any click or keypress, when the video ends, or at SplashCap at the latest.
+    // Single launch video per start — never two videos in a row:
+    // - First run (!OnboardingLaunchVideoSeen): plays the bundled 11.8 s onboarding video
+    //   (Assets/video/tolkienai-onboarding.mp4, silent H.264 on #15171a) as both the launch graphic and onboarding.
+    // - Returning launches (OnboardingLaunchVideoSeen): plays the short 4.0 s logo splash video
+    //   (Assets/video/tolkienai-splash.mp4, silent H.264 on #15171a).
+    // The shell loads live underneath. If the video is missing, fails to decode, times out (950 ms watchdog),
+    // or reduced motion is on, falls back silently to the faceted static/vector splash mark (no-hard-no).
+    // Dismisses immediately on any click or keypress, when the video ends, or at the launch cap at the latest.
 
     /// <summary>Ready sooner than this (in fallback mode), the opening still shows this long, so it never flickers.</summary>
     internal static readonly TimeSpan SplashFloor = TimeSpan.FromMilliseconds(700);
-    /// <summary>However slow the start or video, the opening never stays longer than this.</summary>
-    internal static readonly TimeSpan SplashCap = TimeSpan.FromMilliseconds(4500);
+    /// <summary>Safety ceiling for returning 4.0 s splash launches and static fallback.</summary>
+    internal static readonly TimeSpan ReturningSplashCap = TimeSpan.FromMilliseconds(4500);
+    /// <summary>Safety ceiling for the first-run 11.8 s onboarding launch video.</summary>
+    internal static readonly TimeSpan FirstRunSplashCap = TimeSpan.FromMilliseconds(13000);
+    /// <summary>Alias kept for existing callers/tests expecting the returning launch cap.</summary>
+    internal static readonly TimeSpan SplashCap = ReturningSplashCap;
     private static readonly TimeSpan SplashFade = TimeSpan.FromMilliseconds(220);
-    private static readonly TimeSpan SplashVideoOpenTimeout = TimeSpan.FromMilliseconds(950);
+    /// <summary>Open watchdog: if MediaOpened does not fire within 950 ms, swap silently to the static splash mark.</summary>
+    internal static readonly TimeSpan SplashVideoOpenTimeout = TimeSpan.FromMilliseconds(950);
 
     private DispatcherTimer? _splashTimer;
     private DispatcherTimer? _splashVideoWatchdog;
@@ -28,35 +38,55 @@ public partial class MainWindow
     private bool _splashVideoActive;
     private bool _splashVideoOpened;
     private bool _splashReadyCalled;
+    private bool _splashIsFirstRun;
+    private bool _splashFirstRunPendingRecord;
 
-    /// <summary>Headless test seam: lets SplashReady dismiss on SplashFloor rather than waiting for full 4 s video playback.</summary>
+    /// <summary>Headless test seam: lets SplashReady dismiss on SplashFloor rather than waiting for full video playback.</summary>
     internal bool FastSplashForTest { get; set; }
 
     /// <summary>Is the opening on screen (fading out counts)?</summary>
     internal bool SplashUp => SplashLayer.Visibility == Visibility.Visible;
 
-    /// <summary>True when the bundled splash video player is currently mounted and active.</summary>
+    /// <summary>True when the bundled launch video player is currently mounted and active.</summary>
     internal bool SplashVideoActive => _splashVideoActive && SplashVideo.Visibility == Visibility.Visible;
 
     /// <summary>True when the static/vector fallback splash art is currently visible.</summary>
     internal bool SplashUsingFallback => SplashStaticArt.Visibility == Visibility.Visible;
 
-    /// <summary>Starts the splash video (or silent fallback) and the time limit, once per showing.</summary>
-    private void BeginSplash()
+    /// <summary>True when the current/last opening ran in first-run onboarding mode (11.8 s computer video).</summary>
+    internal bool SplashIsFirstRun => _splashIsFirstRun;
+
+    /// <summary>Starts the launch video (first-run onboarding or returning splash, or silent fallback) once per showing.</summary>
+    private void BeginSplash(bool? forceFirstRun = null)
     {
         if (_splashTimer is not null || !SplashUp) return;
         _splashSince = DateTime.UtcNow;
         _splashReadyCalled = false;
-        _splashTimer = new DispatcherTimer { Interval = SplashCap };
+        _splashIsFirstRun = forceFirstRun ?? !_prefs.OnboardingLaunchVideoSeen;
+        _splashFirstRunPendingRecord = _splashIsFirstRun && forceFirstRun is null;
+
+        var cap = _splashIsFirstRun ? FirstRunSplashCap : ReturningSplashCap;
+        _splashTimer = new DispatcherTimer { Interval = cap };
         _splashTimer.Tick += (_, _) => LeaveSplash();
         _splashTimer.Start();
 
-        if (SystemParameters.ClientAreaAnimation && MotionVideoAssets.TryGetSplashUri(out var uri) && uri is not null)
+        SplashSkipHint.Text = _splashIsFirstRun
+            ? "Welcome to TolkienAI · Click or press any key to skip"
+            : "Click or press any key to skip";
+        AutomationProperties.SetName(
+            SplashVideo,
+            _splashIsFirstRun ? "TolkienAI welcome video" : "TolkienAI splash video");
+
+        if (SystemParameters.ClientAreaAnimation
+            && MotionVideoAssets.TryGetLaunchUri(_splashIsFirstRun, out var uri)
+            && uri is not null)
         {
             TryStartSplashVideo(uri);
         }
         else
         {
+            if (_splashTimer.Interval > ReturningSplashCap)
+                _splashTimer.Interval = ReturningSplashCap;
             ShowStaticSplashArt(animate: SystemParameters.ClientAreaAnimation);
         }
     }
@@ -75,12 +105,7 @@ public partial class MainWindow
             SplashVideo.Play();
 
             _splashVideoWatchdog = new DispatcherTimer { Interval = SplashVideoOpenTimeout };
-            _splashVideoWatchdog.Tick += (_, _) =>
-            {
-                _splashVideoWatchdog?.Stop();
-                _splashVideoWatchdog = null;
-                if (_splashVideoActive && !_splashVideoOpened) FallbackSplashToStatic();
-            };
+            _splashVideoWatchdog.Tick += (_, _) => OnSplashVideoWatchdogTick();
             _splashVideoWatchdog.Start();
         }
         catch (Exception)
@@ -116,7 +141,21 @@ public partial class MainWindow
     {
         StopSplashVideo();
         ShowStaticSplashArt(animate: SystemParameters.ClientAreaAnimation);
-        if (_splashReadyCalled && SplashUp) ScheduleSplashFloorDismiss();
+        if (_splashReadyCalled && SplashUp)
+        {
+            ScheduleSplashFloorDismiss();
+        }
+        else if (_splashTimer is not null && _splashTimer.Interval > ReturningSplashCap)
+        {
+            var remaining = ReturningSplashCap - (DateTime.UtcNow - _splashSince);
+            if (remaining <= TimeSpan.Zero) LeaveSplash();
+            else
+            {
+                _splashTimer.Stop();
+                _splashTimer.Interval = remaining;
+                _splashTimer.Start();
+            }
+        }
     }
 
     private void ShowStaticSplashArt(bool animate)
@@ -142,6 +181,17 @@ public partial class MainWindow
             // Swallow media teardown errors so hiding the splash never crashes.
         }
         SplashVideo.Visibility = Visibility.Collapsed;
+    }
+
+    private void MarkFirstRunLaunchSeen()
+    {
+        if (!_splashFirstRunPendingRecord) return;
+        _splashFirstRunPendingRecord = false;
+        if (!_prefs.OnboardingLaunchVideoSeen)
+        {
+            _prefs.OnboardingLaunchVideoSeen = true;
+            _prefs.Save();
+        }
     }
 
     private void Choreograph()
@@ -187,13 +237,14 @@ public partial class MainWindow
     private static DoubleAnimation Tween(double from, double to, TimeSpan at, int ms, IEasingFunction? ease = null) =>
         new(from, to, Ms(ms)) { BeginTime = at, EasingFunction = ease ?? new CubicEase { EasingMode = EasingMode.EaseOut } };
 
-    /// <summary>The app is drawn and usable: the opening can go (once SplashFloor elapsed, or when the splash video finishes).</summary>
+    /// <summary>The app is drawn and usable: the opening can go (once SplashFloor elapsed, or when the launch video finishes).</summary>
     private void SplashReady()
     {
         if (!SplashUp) return;
         BeginSplash();
         _splashReadyCalled = true;
-        if (_splashVideoActive && _splashVideoOpened && !FastSplashForTest) return;
+        // Let an active launch video finish (or hit the 950 ms open watchdog -> static fallback) unless FastSplashForTest is set.
+        if (_splashVideoActive && !FastSplashForTest) return;
         ScheduleSplashFloorDismiss();
     }
 
@@ -214,6 +265,7 @@ public partial class MainWindow
     {
         _splashTimer?.Stop();
         if (!SplashUp || !SplashLayer.IsHitTestVisible) return;
+        MarkFirstRunLaunchSeen();
         SplashLayer.IsHitTestVisible = false;
         if (!SystemParameters.ClientAreaAnimation) { HideSplash(); return; }
         SplashLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, SplashFade) { EasingFunction = new QuadraticEase() });
@@ -226,10 +278,27 @@ public partial class MainWindow
     private void HideSplash()
     {
         _splashTimer?.Stop();
+        MarkFirstRunLaunchSeen();
         StopSplashVideo();
         SplashLayer.Visibility = Visibility.Collapsed;
         SplashLayer.BeginAnimation(OpacityProperty, null);
         SplashLayer.Opacity = 1;
+    }
+
+    /// <summary>Settings replay button: plays the 11.8 s welcome video on demand inside the launch overlay (never opens the walkthrough).</summary>
+    private void OnReplayWelcomeVideo(object sender, RoutedEventArgs e)
+    {
+        _splashTimer?.Stop();
+        _splashTimer = null;
+        StopSplashVideo();
+        FastSplashForTest = false;
+        SplashLayer.BeginAnimation(OpacityProperty, null);
+        SplashLayer.Opacity = 1;
+        SplashLayer.IsHitTestVisible = true;
+        SplashLayer.Visibility = Visibility.Visible;
+        BeginSplash(forceFirstRun: true);
+        _splashReadyCalled = true;
+        if (!_splashVideoActive) ScheduleSplashFloorDismiss();
     }
 
     // A click or any key ends the opening at once. While it is fully up that click or key does nothing else (so a stray
@@ -248,17 +317,18 @@ public partial class MainWindow
         HideSplash();
     }
 
-    /// <summary>For the self-test: put the opening back up, as at launch.</summary>
-    internal void ShowSplashForTest()
+    /// <summary>For the self-test: put the opening back up, as at launch. Omit firstRun to follow LocalPrefs.OnboardingLaunchVideoSeen.</summary>
+    internal void ShowSplashForTest(bool? firstRun = null)
     {
         _splashTimer?.Stop();
         _splashTimer = null;
         StopSplashVideo();
+        FastSplashForTest = false;
         SplashLayer.BeginAnimation(OpacityProperty, null);
         SplashLayer.Opacity = 1;
         SplashLayer.IsHitTestVisible = true;
         SplashLayer.Visibility = Visibility.Visible;
-        BeginSplash();
+        BeginSplash(forceFirstRun: firstRun);
     }
 
     /// <summary>For the self-test: what the start-up calls once the team is drawn.</summary>
@@ -268,8 +338,22 @@ public partial class MainWindow
         SplashReady();
     }
 
+    private void OnSplashVideoWatchdogTick()
+    {
+        _splashVideoWatchdog?.Stop();
+        _splashVideoWatchdog = null;
+        if (_splashVideoActive && !_splashVideoOpened) FallbackSplashToStatic();
+    }
+
     /// <summary>For the self-test: trigger the silent video-failure fallback path.</summary>
     internal void SimulateSplashVideoFailureForTest() => FallbackSplashToStatic();
+
+    /// <summary>For the self-test: simulate the 950 ms open watchdog expiring before MediaOpened arrives.</summary>
+    internal void SimulateSplashWatchdogTimeoutForTest()
+    {
+        _splashVideoOpened = false;
+        OnSplashVideoWatchdogTick();
+    }
 
     /// <summary>
     /// For the self-test's fallback picture: the static opening as it stands once the motion is over (a window that is

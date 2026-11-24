@@ -287,38 +287,96 @@ public static class UiTest
         try
         {
             Say();
-            Say("=== 0. Track LOOK: splash (Fable motion video + silent fallback), TolkienAI palette, wave dots, Simple/Advanced ===");
+            Say("=== 0. Track LOOK: unified launch video (first-run onboarding vs returning splash + 950 ms watchdog + silent fallback), palette, wave dots, Simple/Advanced ===");
+            var prefsField = typeof(MainWindow).GetField("_prefs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var launchPrefs = (LocalPrefs)prefsField.GetValue(_window)!;
+            launchPrefs.OnboardingLaunchVideoSeen = false;
             _window.ShowSplashForTest();
             await SettleAsync();
             var splashMedia = El<MediaElement>("SplashVideo");
-            Check("the opening splash mounts the bundled local splash video while the shell is live underneath",
-                _window.SplashUp && El<Grid>("MainPanel").Visibility == Visibility.Visible
+            var splashHint = El<TextBlock>("SplashSkipHint");
+            Check("first-run launch mounts the 11.8 s onboarding video as both launch graphic and onboarding while the shell is live underneath",
+                _window.SplashUp && _window.SplashIsFirstRun && El<Grid>("MainPanel").Visibility == Visibility.Visible
+                && _window.SplashVideoActive && splashMedia.Visibility == Visibility.Visible
+                && splashMedia.Source is { IsFile: true, IsUnc: false }
+                && splashMedia.Source.LocalPath.EndsWith("tolkienai-onboarding.mp4", StringComparison.OrdinalIgnoreCase)
+                && splashMedia.IsMuted && splashMedia.LoadedBehavior == MediaState.Manual
+                && AutomationProperties.GetName(splashMedia) == "TolkienAI welcome video"
+                && splashHint.Text.Contains("Welcome to TolkienAI")
+                && MainWindow.FirstRunSplashCap == TimeSpan.FromMilliseconds(13000)
+                && MainWindow.SplashVideoOpenTimeout == TimeSpan.FromMilliseconds(950)
+                && !_window.SplashUsingFallback);
+            await ShotAsync("00a-launch-first-run");
+
+            // Click skips first-run launch immediately, stops media, and records OnboardingLaunchVideoSeen
+            _window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent });
+            await SettleAsync();
+            Check("a click dismisses the first-run launch immediately, clears media, and marks onboarding launch seen",
+                !_window.SplashUp && !_window.SplashVideoActive && splashMedia.Source is null && launchPrefs.OnboardingLaunchVideoSeen);
+
+            // Returning launch: OnboardingLaunchVideoSeen is now true, so the 4.0 s splash video plays instead of repeating the 11.8 s onboarding video
+            _window.ShowSplashForTest();
+            await SettleAsync();
+            Check("returning launch mounts the short 4.0 s splash video (not onboarding) with normal skip cue",
+                _window.SplashUp && !_window.SplashIsFirstRun && El<Grid>("MainPanel").Visibility == Visibility.Visible
                 && _window.SplashVideoActive && splashMedia.Visibility == Visibility.Visible
                 && splashMedia.Source is { IsFile: true, IsUnc: false }
                 && splashMedia.Source.LocalPath.EndsWith("tolkienai-splash.mp4", StringComparison.OrdinalIgnoreCase)
                 && splashMedia.IsMuted && splashMedia.LoadedBehavior == MediaState.Manual
+                && AutomationProperties.GetName(splashMedia) == "TolkienAI splash video"
+                && splashHint.Text == "Click or press any key to skip"
                 && !_window.SplashUsingFallback);
-            await ShotAsync("00-splash-video");
+            await ShotAsync("00b-launch-returning");
 
-            // Silent fallback (no-hard-no): simulated playback failure swaps to static splash art with zero error
-            _window.SimulateSplashVideoFailureForTest();
+            // 950 ms open watchdog silent fallback (no-hard-no)
+            _window.SimulateSplashWatchdogTimeoutForTest();
             _window.SplashLastFrameForTest();
             await SettleAsync();
-            Check("a splash video playback failure falls back silently to static splash art with no error",
+            Check("950 ms open watchdog falls back silently to static splash art with no error",
                 _window.SplashUp && !_window.SplashVideoActive && _window.SplashUsingFallback
                 && splashMedia.Visibility == Visibility.Collapsed && splashMedia.Source is null
                 && El<Border>("ErrorBar").Visibility != Visibility.Visible
                 && El<Grid>("DialogOverlay").Visibility != Visibility.Visible);
-            await ShotAsync("00-splash");
+            await ShotAsync("00c-launch-fallback");
+
+            // Missing-asset silent fallback on first run (no error, no crash)
+            var emptyBase = Path.Combine(Path.GetTempPath(), "tolkienai-empty-assets-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(emptyBase);
+            try
+            {
+                MotionVideoAssets.BaseDirectoryOverrideForTest = emptyBase;
+                _window.ShowSplashForTest(firstRun: true);
+                await SettleAsync();
+                Check("missing launch video asset falls back silently to static splash art with no error",
+                    _window.SplashUp && !_window.SplashVideoActive && _window.SplashUsingFallback
+                    && splashMedia.Source is null
+                    && El<Border>("ErrorBar").Visibility != Visibility.Visible
+                    && El<Grid>("DialogOverlay").Visibility != Visibility.Visible);
+            }
+            finally
+            {
+                MotionVideoAssets.BaseDirectoryOverrideForTest = null;
+                try { Directory.Delete(emptyBase, recursive: true); } catch { }
+            }
 
             _window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent });
             await SettleAsync();
-            Check("a click dismisses the splash immediately and clears media source", !_window.SplashUp && splashMedia.Source is null);
-            _window.ShowSplashForTest();
+            Check("a click dismisses the fallback splash immediately", !_window.SplashUp && splashMedia.Source is null);
+
+            // Simulated MediaFailed on first-run launch also falls back silently with zero error
+            _window.ShowSplashForTest(firstRun: true);
             await SettleAsync();
+            _window.SimulateSplashVideoFailureForTest();
+            await SettleAsync();
+            Check("first-run launch video failure falls back silently to static splash art with no error",
+                _window.SplashUp && !_window.SplashVideoActive && _window.SplashUsingFallback
+                && splashMedia.Visibility == Visibility.Collapsed && splashMedia.Source is null
+                && El<Border>("ErrorBar").Visibility != Visibility.Visible
+                && El<Grid>("DialogOverlay").Visibility != Visibility.Visible);
             _window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new FakeSource(_window), 0, Key.Space) { RoutedEvent = UIElement.PreviewKeyDownEvent });
             await SettleAsync();
             Check("any keypress dismisses the splash immediately and stops splash video", !_window.SplashUp && !_window.SplashVideoActive && splashMedia.Source is null);
+
             _window.ShowSplashForTest();
             _window.SplashReadyForTest();
             await UntilAsync("the splash dismisses on its own once the app is ready", () => !_window.SplashUp, timeoutMs: 3500);
@@ -371,7 +429,6 @@ public static class UiTest
                 && El<RadioButton>("NavHistory").Visibility == Visibility.Visible
                 && El<TextBlock>("ModeViewBadge").Text.Contains("Advanced"),
                 $"adv={_window.Advanced} sections={advSections.Count}");
-            var prefsField = typeof(MainWindow).GetField("_prefs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             Check("Advanced choice is written to local preferences", ((LocalPrefs)prefsField.GetValue(_window)!).UiMode == UiModes.Advanced);
             await ClickAsync(El<Button>("PanelModeSwitch"));
             Check("switching back to Simple works instantly and persists",
@@ -384,41 +441,21 @@ public static class UiTest
             Check("the shell is up and the pairing screen is gone", El<Grid>("MainPanel").Visibility == Visibility.Visible && El<Grid>("PairPanel").Visibility != Visibility.Visible);
             await _window.ShowWalkthroughForTestAsync();
             await SettleAsync();
-            var onboardingMedia = El<MediaElement>("OnboardingVideo");
-            Check("the fresh-install walkthrough mounts the bundled local onboarding video with a visible Skip",
-                El<Grid>("WalkthroughOverlay").Visibility == Visibility.Visible
-                && _window.OnboardingVideoVisible
-                && onboardingMedia.Source is { IsFile: true, IsUnc: false }
-                && onboardingMedia.Source.LocalPath.EndsWith("tolkienai-onboarding.mp4", StringComparison.OrdinalIgnoreCase)
-                && onboardingMedia.IsMuted && onboardingMedia.LoadedBehavior == MediaState.Manual
-                && Named<ButtonBase>("Skip onboarding video").Count == 1
+            var walkthroughOverlay = El<Grid>("WalkthroughOverlay");
+            Check("the permissions walkthrough has no separate video stage (never two videos in a row)",
+                walkthroughOverlay.Visibility == Visibility.Visible
+                && !Tree(walkthroughOverlay).OfType<MediaElement>().Any()
+                && _window.FindName("WalkthroughVideoStage") is null
+                && _window.FindName("OnboardingVideo") is null
+                && El<TextBlock>("WalkthroughTitle").Text == "Welcome to TolkienAI"
                 && El<TextBlock>("WalkthroughBody").Text.Contains("chat-only")
                 && Named<ButtonBase>("Skip walkthrough").Count == 1);
-            await ShotAsync("00b-onboarding-video");
-
-            // Visible Skip video stops playback and leaves the welcome card usable
-            await ClickAsync("Skip onboarding video");
-            Check("Skip video stops onboarding playback and leaves the welcome card intact",
-                El<Grid>("WalkthroughOverlay").Visibility == Visibility.Visible
-                && !_window.OnboardingVideoVisible && onboardingMedia.Source is null
-                && El<TextBlock>("WalkthroughTitle").Text == "Welcome to TolkienAI");
-
-            // Silent fallback (no-hard-no): simulated onboarding video failure hides player with zero error
-            await _window.ShowWalkthroughForTestAsync();
-            await SettleAsync();
-            _window.SimulateOnboardingVideoFailureForTest();
-            await SettleAsync();
-            Check("an onboarding video failure falls back silently to the static welcome screen with no error",
-                El<Grid>("WalkthroughOverlay").Visibility == Visibility.Visible
-                && !_window.OnboardingVideoVisible && onboardingMedia.Source is null
-                && El<TextBlock>("WalkthroughNote").Text.Length == 0
-                && El<Border>("ErrorBar").Visibility != Visibility.Visible);
-            await ShotAsync("00c-onboarding-fallback");
+            await ShotAsync("00d-walkthrough-no-video");
 
             await ClickAsync("Walkthrough next");
             Check("the walkthrough explains approvals in plain words", El<TextBlock>("WalkthroughBody").Text.Contains("No answer for 10 minutes"));
             await ClickAsync("Skip walkthrough");
-            Check("Skip closes the walkthrough without claiming tools were enabled", El<Grid>("WalkthroughOverlay").Visibility == Visibility.Collapsed && onboardingMedia.Source is null);
+            Check("Skip closes the walkthrough without claiming tools were enabled", walkthroughOverlay.Visibility == Visibility.Collapsed);
             Check("a fresh service: the chief alone, first in the inbox", Named<Button>("bot ", startsWith: true).Select(AutomationProperties.GetName).SequenceEqual(new[] { "bot TolkienAI" }));
             Check("…and the app says there are no built-in bots", OnScreen("ships with none built in"));
             await ShotAsync("01-inbox-chief-only");

@@ -6,7 +6,7 @@ public static class MotionVideosTests
 {
     public static void Run(T t)
     {
-        Console.WriteLine("--- motion videos: local-only asset resolution and silent fallback ---");
+        Console.WriteLine("--- motion videos: local-only asset resolution, first-run vs returning selection, silent fallback ---");
         var temp = Path.Combine(Path.GetTempPath(), "tolkienai-motion-test-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -18,6 +18,12 @@ public static class MotionVideosTests
             File.WriteAllBytes(onboardingPath, new byte[] { 0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70 });
             var emptyPath = Path.Combine(videoDir, "empty.mp4");
             File.WriteAllBytes(emptyPath, Array.Empty<byte>());
+
+            t.Check("first run selects the 11.8 s onboarding video as the launch video",
+                MotionVideos.LaunchFileName(firstRun: true) == MotionVideos.OnboardingFileName);
+
+            t.Check("returning launch selects the 4.0 s splash video as the launch video",
+                MotionVideos.LaunchFileName(firstRun: false) == MotionVideos.SplashFileName);
 
             t.Check("resolves bundled splash mp4 as a local file URI",
                 MotionVideos.TryResolveLocalFileUri(temp, MotionVideos.SplashFileName, out var splashUri)

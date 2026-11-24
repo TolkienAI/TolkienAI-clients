@@ -34,6 +34,8 @@ public sealed class LocalPrefs
     [JsonPropertyName("skipped_update_version")] public string? SkippedUpdateVersion { get; set; }
     /// <summary>Stops a skipped first-run tutorial appearing again automatically. The owner can always open it again from app settings.</summary>
     [JsonPropertyName("walkthrough_dismissed")] public bool WalkthroughDismissed { get; set; }
+    /// <summary>True once this PC has shown the first-run 11.8 s onboarding launch video (later launches play the short 4 s splash).</summary>
+    [JsonPropertyName("onboarding_launch_video_seen")] public bool OnboardingLaunchVideoSeen { get; set; }
     /// <summary>Local emoji reactions on chat messages (message key -> list of emojis). No secrets.</summary>
     [JsonPropertyName("message_reactions")] public Dictionary<string, List<string>> MessageReactions { get; set; } = new();
     /// <summary>Pinned message keys per conversation scope ("chief" or thread id). No secrets.</summary>

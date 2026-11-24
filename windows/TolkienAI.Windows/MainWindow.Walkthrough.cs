@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Threading;
 using TolkienAI.Client;
 
 namespace TolkienAI.Windows;
@@ -26,24 +25,13 @@ public partial class MainWindow
         ),
     };
 
-    private static readonly TimeSpan OnboardingVideoOpenTimeout = TimeSpan.FromMilliseconds(1200);
-
     private int _walkthroughStep;
     private bool _walkthroughServiceAvailable;
     private bool _skipWalkthroughCheckForTest;
     private WalkthroughState? _walkthroughState;
-    private DispatcherTimer? _onboardingVideoWatchdog;
-    private bool _onboardingVideoActive;
-    private bool _onboardingVideoOpened;
-    private bool _onboardingVideoEnded;
-    private bool _onboardingVideoSkipped;
 
     /// <summary>True once the service confirmed walkthrough completion with tools enabled.</summary>
     internal bool WalkthroughToolsUnlocked => _walkthroughState is { Completed: true, ToolsEnabled: true };
-
-    /// <summary>True when the onboarding motion video player is currently mounted and visible.</summary>
-    internal bool OnboardingVideoVisible =>
-        WalkthroughVideoStage.Visibility == Visibility.Visible && OnboardingVideo.Visibility == Visibility.Visible;
 
     /// <summary>Fresh paired installs get the tour before interacting with the app. A deliberate Skip is kept locally; completion itself stays service-side.</summary>
     private async Task MaybeShowWalkthroughAsync()
@@ -80,13 +68,9 @@ public partial class MainWindow
         return Task.CompletedTask;
     }
 
-    /// <summary>For the self-test: trigger the silent onboarding-video fallback path.</summary>
-    internal void SimulateOnboardingVideoFailureForTest() => FallbackOnboardingVideo();
-
     private void BeginWalkthrough()
     {
         _walkthroughStep = 0;
-        _onboardingVideoSkipped = false;
         WalkthroughOverlay.Visibility = Visibility.Visible;
         RenderWalkthrough();
     }
@@ -103,112 +87,6 @@ public partial class MainWindow
         WalkthroughNote.Text = last && !_walkthroughServiceAvailable
             ? "This service does not have walkthrough controls yet, so Finish cannot turn tools on. You can still skip now and run the tour again after the service is updated."
             : "";
-
-        if (_walkthroughStep == 0 && !_onboardingVideoSkipped)
-        {
-            if (!_onboardingVideoActive && !_onboardingVideoEnded) StartOnboardingVideo();
-        }
-        else
-        {
-            StopOnboardingVideo();
-        }
-    }
-
-    private void StartOnboardingVideo()
-    {
-        StopOnboardingVideo();
-        if (!SystemParameters.ClientAreaAnimation || !MotionVideoAssets.TryGetOnboardingUri(out var uri) || uri is null)
-            return;
-
-        try
-        {
-            _onboardingVideoActive = true;
-            _onboardingVideoOpened = false;
-            _onboardingVideoEnded = false;
-            WalkthroughVideoStage.Visibility = Visibility.Visible;
-            OnboardingVideo.Visibility = Visibility.Visible;
-            WalkthroughSkipVideo.Content = "Skip video";
-            WalkthroughSkipVideo.Visibility = Visibility.Visible;
-            OnboardingVideo.Source = uri;
-            OnboardingVideo.Position = TimeSpan.Zero;
-            OnboardingVideo.Play();
-
-            _onboardingVideoWatchdog = new DispatcherTimer { Interval = OnboardingVideoOpenTimeout };
-            _onboardingVideoWatchdog.Tick += (_, _) =>
-            {
-                _onboardingVideoWatchdog?.Stop();
-                _onboardingVideoWatchdog = null;
-                if (_onboardingVideoActive && !_onboardingVideoOpened) FallbackOnboardingVideo();
-            };
-            _onboardingVideoWatchdog.Start();
-        }
-        catch (Exception)
-        {
-            // No-hard-no: any playback failure silently hides the video stage and leaves the onboarding steps intact.
-            FallbackOnboardingVideo();
-        }
-    }
-
-    private void OnOnboardingVideoOpened(object sender, RoutedEventArgs e)
-    {
-        _onboardingVideoWatchdog?.Stop();
-        _onboardingVideoWatchdog = null;
-        if (!_onboardingVideoActive) return;
-        _onboardingVideoOpened = true;
-    }
-
-    private void OnOnboardingVideoEnded(object sender, RoutedEventArgs e)
-    {
-        _onboardingVideoWatchdog?.Stop();
-        _onboardingVideoWatchdog = null;
-        if (!_onboardingVideoActive) return;
-        _onboardingVideoEnded = true;
-        WalkthroughSkipVideo.Content = "Replay video";
-    }
-
-    private void OnOnboardingVideoFailed(object? sender, ExceptionRoutedEventArgs e)
-    {
-        // No-hard-no: fall back silently to the existing static onboarding card.
-        FallbackOnboardingVideo();
-    }
-
-    private void OnWalkthroughSkipVideo(object sender, RoutedEventArgs e)
-    {
-        if (_onboardingVideoEnded)
-        {
-            _onboardingVideoSkipped = false;
-            StartOnboardingVideo();
-            return;
-        }
-        _onboardingVideoSkipped = true;
-        StopOnboardingVideo();
-    }
-
-    private void FallbackOnboardingVideo()
-    {
-        _onboardingVideoSkipped = true;
-        StopOnboardingVideo();
-    }
-
-    private void StopOnboardingVideo()
-    {
-        _onboardingVideoWatchdog?.Stop();
-        _onboardingVideoWatchdog = null;
-        _onboardingVideoActive = false;
-        _onboardingVideoOpened = false;
-        _onboardingVideoEnded = false;
-        try
-        {
-            OnboardingVideo.Stop();
-            OnboardingVideo.Close();
-            OnboardingVideo.Source = null;
-        }
-        catch (Exception)
-        {
-            // Swallow teardown errors so hiding or skipping the video never crashes.
-        }
-        OnboardingVideo.Visibility = Visibility.Collapsed;
-        WalkthroughVideoStage.Visibility = Visibility.Collapsed;
     }
 
     private void OnWalkthroughBack(object sender, RoutedEventArgs e)
@@ -240,7 +118,6 @@ public partial class MainWindow
             _walkthroughState = state;
             _prefs.WalkthroughDismissed = true;
             _prefs.Save();
-            StopOnboardingVideo();
             WalkthroughOverlay.Visibility = Visibility.Collapsed;
             RenderCreationWalkthroughGates();
             ShowToast("Walkthrough complete. Interactive defaults are ready on creation cards; requests still ask for approval.");
@@ -257,7 +134,6 @@ public partial class MainWindow
     private void OnWalkthroughSkip(object sender, RoutedEventArgs e)
     {
         // Skip means exactly that: no service call, no local claim that tools are on.
-        StopOnboardingVideo();
         _prefs.WalkthroughDismissed = true;
         _prefs.Save();
         WalkthroughOverlay.Visibility = Visibility.Collapsed;
