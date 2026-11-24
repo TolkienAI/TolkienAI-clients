@@ -903,7 +903,21 @@ private fun VoiceSection(vm: AppViewModel) {
                 }
                 Icon(Ico.ChevronRight, null, tint = cs.onSurfaceVariant)
             }
-            Honest("Speaking", v?.playbackWhy?.ifBlank { null } ?: "Reading aloud is not built yet: the app does not speak. The switch and voice are saved, ready for when it is.", Ico.Mic)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { vm.testVoice(id, name, voiceOverride = voice) },
+                    enabled = !vm.working,
+                ) { Text("Test voice") }
+                if (vm.isSpeaking) {
+                    OutlinedButton(onClick = { vm.stopSpeaking() }) { Text("Stop") }
+                }
+            }
+            Faint(when {
+                !vm.voiceError.isNullOrBlank() -> vm.voiceError!!
+                vm.isSpeaking -> "Speaking now on this phone…"
+                readAloud -> "New replies from $name will be read aloud on this phone. Long-press any message to read it on demand."
+                else -> "Switch Read aloud on to hear new replies automatically, or long-press any message in chat and tap Read aloud."
+            })
         }
         SettingCard("Alerts", subtitle = "A notification on this phone when $name…") {
             listOf(AlertKind.NeedsYes to "needs your yes on something", AlertKind.Finished to "finishes a task", AlertKind.Failed to "has a task fail").forEach { (k, label) ->

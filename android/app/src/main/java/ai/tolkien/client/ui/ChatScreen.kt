@@ -106,6 +106,10 @@ fun ChatPane(
     defaultBrain: String = "",
     onSwitchBrain: (String) -> Unit = {},
     onOpenModelSettings: () -> Unit = {},
+    isSpeaking: Boolean = false,
+    speakingLabel: String = "",
+    onReadAloud: ((ChatItem.Message) -> Unit)? = null,
+    onStopSpeaking: () -> Unit = {},
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
@@ -198,9 +202,10 @@ fun ChatPane(
                 val ctx = ChatActionFormatter.buildForkContext(items, target.key, speaker.name)
                 if (ctx.isNotBlank()) {
                     forkContext = "Forked from $who's message" to ctx
-                    onFeedback("Conversation forked ? send a message to continue")
+                    onFeedback("Conversation forked — send a message to continue")
                 }
             },
+            onReadAloud = onReadAloud?.let { fn -> { fn(target) } },
             onDismiss = { activeMenuMessage = null },
         )
     }
@@ -283,6 +288,32 @@ fun ChatPane(
                 commands.forEach { c ->
                     AssistChip(onClick = { draft = TextFieldValue("/" + c.name + " ", TextRange(c.name.length + 2)) },
                         label = { Text("/${c.name}  \u00b7  ${c.description}", maxLines = 1) })
+                }
+            }
+        }
+        if (isSpeaking) {
+            Surface(
+                color = cs.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Ico.Mic, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = if (speakingLabel.isNotBlank()) "Reading $speakingLabel aloud…" else "Reading aloud…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onStopSpeaking) {
+                        Text("Stop", color = cs.onPrimaryContainer, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }

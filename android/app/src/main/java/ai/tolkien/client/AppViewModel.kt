@@ -68,6 +68,8 @@ import ai.tolkien.client.settings.Notifier
 import ai.tolkien.client.settings.SettingsController
 import ai.tolkien.client.settings.SettingsState
 import ai.tolkien.client.settings.SlashCommands
+import ai.tolkien.client.voice.AndroidVoiceSpeaker
+import ai.tolkien.client.voice.VoiceAutoSpeakTracker
 import ai.tolkien.client.templates.TemplatesController
 import ai.tolkien.client.templates.TemplatesState
 import android.app.Application
@@ -113,6 +115,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val relayStore = KeystoreRelayCredentialStore(app)
     private val connectorSecretStore = KeystoreConnectorSecretStore(app)
     private val notifier = Notifier(app)
+    private val autoSpeakTracker = VoiceAutoSpeakTracker()
+    var isSpeaking by mutableStateOf(false); private set
+    var speakingLabel by mutableStateOf(""); private set
+    var voiceError by mutableStateOf<String?>(null); private set
+    private val voiceSpeaker = AndroidVoiceSpeaker(app) { speaking, label, err ->
+        viewModelScope.launch {
+            isSpeaking = speaking
+            speakingLabel = label
+            voiceError = err
+            if (!err.isNullOrBlank()) flash = err
+        }
+    }
     private val watcher = AlertWatcher()
     private var client: ApiClient? = store.baseUrl?.let { runCatching { newClient(it) }.getOrNull() }
     private var relayApi: RelayApiClient? = null
@@ -1251,6 +1265,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * [onNeedsConfirmation] turns the abliterated-brain warning into a dialog; without it the warning is an error.
      * An IllegalArgumentException is a form the app refused before sending; its message says why.
      */
+    // ---- voice replies / read-aloud ----
+
+    fun readAloudEnabled(botId: String): Boolean {
+        val loaded = settings.settings.valueOrNull
+        if (loaded != null && loaded.bot.id == botId && loaded.voice != null) return loaded.voice.readAloud
+        return prefs.readAloud(botId)
+    }
+
+    fun preferredVoice(botId: String): String {
+        val loaded = settings.settings.valueOrNull
+        if (loaded != null && loaded.bot.id == botId && loaded.voice != null) return loaded.voice.voice
+        return prefs.voice(botId)
+    }
+
+    fun speakMessage(text: String, botId: String = "chief", speakerName: String = "TolkienAI") {
+        voiceError = null
+        voiceSpeaker.speak(text, preferredVoice(botId), speakerName)
+    }
+
+    fun testVoice(botId: String, speakerName: String, voiceOverride: String? = null) {
+        voiceError = null
+        val voice = voiceOverride ?: preferredVoice(botId)
+        val sample = "Hi, this is $speakerName. Replies will sound like this when read aloud is on."
+        voiceSpeaker.speak(sample, voice, speakerName)
+    }
+
+    fun stopSpeaking() {
+        voiceSpeaker.stop()
+    }
+
+    fun checkAutoSpeak(conversationKey: String, botId: String, speakerName: String, items: List<ChatItem>) {
+        val next = autoSpeakTracker.nextToSpeak(conversationKey, items, readAloudEnabled(botId))
+        if (next != null) {
+            speakMessage(next.text, botId = botId, speakerName = speakerName)
+        }
+    }
+
+    override fun onCleared() {
+        voiceSpeaker.shutdown()
+        super.onCleared()
+    }
+
     private fun run(
         setBusy: Boolean = false, quiet: Boolean = false, isPairing: Boolean = false,
         onDone: () -> Unit = {}, onError: (ApiException) -> Boolean = { false },

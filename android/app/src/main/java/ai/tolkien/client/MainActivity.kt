@@ -300,6 +300,9 @@ private fun Header(vm: AppViewModel, onStopAll: () -> Unit) {
 @Composable
 private fun ChiefChat(vm: AppViewModel) {
     val chief = vm.crew.chief
+    LaunchedEffect(vm.chiefItems) {
+        vm.checkAutoSpeak("chief", "chief", "TolkienAI", vm.chiefItems)
+    }
     ChatPane(
         items = vm.chiefItems, pinned = vm.pinned(chief = true),
         speaker = Speaker("TolkienAI", chief?.avatar?.color ?: "#b45309", chief?.avatar?.glyph ?: "T", isChief = true, avatar = chief?.avatar),
@@ -317,6 +320,10 @@ private fun ChiefChat(vm: AppViewModel) {
         commandHints = { SlashCommands.hints(it, vm.settings.commands.valueOrNull ?: emptyList()) },
         strip = { ChiefStrip(vm) },
         onFeedback = { vm.showMessage(it) },
+        isSpeaking = vm.isSpeaking,
+        speakingLabel = vm.speakingLabel,
+        onReadAloud = { msg -> vm.speakMessage(msg.text, botId = "chief", speakerName = "TolkienAI") },
+        onStopSpeaking = { vm.stopSpeaking() },
         empty = {
             EmptyState(Illustration.Chat, "Ask TolkienAI anything",
                 "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.")
@@ -327,6 +334,10 @@ private fun ChiefChat(vm: AppViewModel) {
 @Composable
 private fun ThreadChat(vm: AppViewModel) {
     val bot = vm.crew.openBot?.bot ?: return
+    LaunchedEffect(bot.id, vm.crew.openThreadId, vm.threadItems) {
+        val convKey = "bot:${bot.id}:${vm.crew.openThreadId ?: "open"}"
+        vm.checkAutoSpeak(convKey, bot.id, bot.name, vm.threadItems)
+    }
     ChatPane(
         items = vm.threadItems, pinned = vm.pinned(chief = false),
         speaker = Speaker(bot.name, bot.avatar.color, bot.avatar.glyph, isChief = false, avatar = bot.avatar),
@@ -342,6 +353,10 @@ private fun ThreadChat(vm: AppViewModel) {
         commandHints = { SlashCommands.hints(it, vm.settings.commands.valueOrNull ?: emptyList()) },
         strip = { ThreadStrip(vm, bot) },
         onFeedback = { vm.showMessage(it) },
+        isSpeaking = vm.isSpeaking,
+        speakingLabel = vm.speakingLabel,
+        onReadAloud = { msg -> vm.speakMessage(msg.text, botId = bot.id, speakerName = bot.name) },
+        onStopSpeaking = { vm.stopSpeaking() },
         empty = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(32.dp)) {

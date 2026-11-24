@@ -131,6 +131,7 @@ fun MessageLongPressSheet(
     onCopyText: () -> Unit,
     onCopyId: () -> Unit,
     onFork: () -> Unit,
+    onReadAloud: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -156,13 +157,16 @@ fun MessageLongPressSheet(
             }
             Spacer(Modifier.height(4.dp))
             HorizontalDivider(color = cs.outlineVariant)
-            val actions = listOf(
-                SheetAction("Reply", "Quote this message in your next reply", onClick = onReply),
-                SheetAction(if (isPinned) "Unpin message" else "Pin message", "Keep important messages at the top of this chat", onClick = onTogglePin),
-                SheetAction("Copy text", onClick = onCopyText),
-                SheetAction("Copy message ID", message.key, onClick = onCopyId),
-                SheetAction("Fork conversation", "Carry context up to this message into a fresh start", onClick = onFork),
-            )
+            val actions = buildList {
+                if (onReadAloud != null && message.text.isNotBlank()) {
+                    add(SheetAction("Read aloud", "Speak this message with Android text-to-speech", onClick = onReadAloud))
+                }
+                add(SheetAction("Reply", "Quote this message in your next reply", onClick = onReply))
+                add(SheetAction(if (isPinned) "Unpin message" else "Pin message", "Keep important messages at the top of this chat", onClick = onTogglePin))
+                add(SheetAction("Copy text", onClick = onCopyText))
+                add(SheetAction("Copy message ID", message.key, onClick = onCopyId))
+                add(SheetAction("Fork conversation", "Carry context up to this message into a fresh start", onClick = onFork))
+            }
             actions.forEach { a ->
                 Surface(
                     color = cs.surfaceContainer,
