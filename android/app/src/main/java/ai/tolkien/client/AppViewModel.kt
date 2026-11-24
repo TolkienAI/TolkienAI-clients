@@ -31,7 +31,16 @@ import ai.tolkien.client.relay.AndroidPhoneHelpers
 import ai.tolkien.client.relay.AndroidRelayLog
 import ai.tolkien.client.relay.AndroidSmsDispatcher
 import ai.tolkien.client.relay.CallsRelayPolicyState
+import ai.tolkien.client.relay.ConnectorAuthResult
+import ai.tolkien.client.relay.ConnectorAuthStart
 import ai.tolkien.client.relay.ConnectorInfo
+import ai.tolkien.client.relay.ConnectorSecret
+import ai.tolkien.client.relay.ConnectorSignInGuard
+import ai.tolkien.client.relay.KeystoreConnectorSecretStore
+import ai.tolkien.client.relay.completeConnectorSignIn
+import ai.tolkien.client.relay.disconnectConnector
+import ai.tolkien.client.relay.pollConnectorSignIn
+import ai.tolkien.client.relay.startConnectorSignIn
 import ai.tolkien.client.relay.ConnectorsCatalog
 import ai.tolkien.client.relay.DistributionChannel
 import ai.tolkien.client.relay.KeystoreRelayCredentialStore
@@ -99,6 +108,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = TokenStore(app)
     val prefs = DevicePrefs(app)
     private val relayStore = KeystoreRelayCredentialStore(app)
+    private val connectorSecretStore = KeystoreConnectorSecretStore(app)
     private val notifier = Notifier(app)
     private val watcher = AlertWatcher()
     private var client: ApiClient? = store.baseUrl?.let { runCatching { newClient(it) }.getOrNull() }
@@ -154,6 +164,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var relayPairingCode by mutableStateOf<RelayPairingCode?>(null); private set
     var recentRelayCalls by mutableStateOf<List<RelayLocalCallRecord>>(emptyList()); private set
     var connectors by mutableStateOf<List<ConnectorInfo>>(emptyList()); private set
+    var activeConnectorSignIn by mutableStateOf<Pair<String, ConnectorAuthStart>?>(null); private set
 
     /** The brains as the service lists them for the chief (model.choices): configured ones, and the ones not set up, with why. */
     var chiefChoices by mutableStateOf<List<ai.tolkien.client.api.BrainChoice>>(emptyList()); private set
@@ -241,6 +252,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pollJob?.cancel()
         store.clear()
         relayStore.clear()
+        connectorSecretStore.clearAll()
+        activeConnectorSignIn = null
         prefs.clear()
         client = null
         relayApi = null
@@ -547,6 +560,99 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             flash = "READ_CALL_LOG denied. Only relay-placed calls will be logged."
         }
         rebuildConnectors()
+    }
+
+    // ---- In-app sign-in to connect an app (Checklist ?1) ----
+
+    fun startConnectorSignIn(connectorId: String, connectorName: String, onOpenUrl: (String) -> Unit) {
+        val c = client; if (c == null) { error = "Pair this phone with your TolkienAI service first."; return }
+        if (working) return
+        working = true
+        run(onDone = { working = false }, onError = { e ->
+            if (e.isMissingEndpoint) {
+                activeConnectorSignIn = null
+                flash = "Your service does not expose in-app sign-in for $connectorName yet. Update the service or follow the setup steps below ? never paste keys in chat."
+                true
+            } else false
+        }) {
+            val start = c.startConnectorSignIn(token(), connectorId)
+            activeConnectorSignIn = connectorName to start
+            val url = start.launchUrl
+            if (url.isNotBlank()) {
+                if (ConnectorSignInGuard.isSafeAuthUrl(url, allowLoopback = BuildConfig.ALLOW_LOOPBACK)) {
+                    onOpenUrl(url)
+                    flash = "Opened $connectorName sign-in in your browser. Return here and tap Check connection."
+                } else {
+                    error = "Refused to open an unsafe sign-in URL (only HTTPS or tailnet addresses are allowed)."
+                }
+            } else if (start.isDeviceCode) {
+                flash = "Enter code ${start.userCode} at ${start.verificationUri}, then tap Check connection."
+            }
+        }
+    }
+
+    fun pollConnectorSignIn() {
+        val (name, active) = activeConnectorSignIn ?: return
+        val c = client ?: return
+        if (working) return
+        working = true
+        run(onDone = { working = false }) {
+            val res = c.pollConnectorSignIn(token(), active.connectorId, active.state)
+            handleConnectorAuthResult(name, res)
+        }
+    }
+
+    fun completeConnectorSignIn(code: String) {
+        val (name, active) = activeConnectorSignIn ?: return
+        val clean = code.trim()
+        if (clean.isEmpty()) { error = "Enter the one-time callback code first."; return }
+        val c = client ?: return
+        if (working) return
+        working = true
+        run(onDone = { working = false }) {
+            val res = c.completeConnectorSignIn(token(), active.connectorId, active.state, clean)
+            handleConnectorAuthResult(name, res)
+        }
+    }
+
+    private suspend fun handleConnectorAuthResult(name: String, res: ConnectorAuthResult) {
+        if (res.isConnected) {
+            res.clientToken?.takeIf { it.isNotBlank() }?.let { tok ->
+                connectorSecretStore.save(ConnectorSecret(res.connectorId, res.account, tok))
+            }
+            activeConnectorSignIn = null
+            val acct = res.account.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+            flash = "$name connected$acct. Tools remain OFF per bot until enabled under Permissions, and writes remain approval-gated."
+            runCatching {
+                val json = client?.connectorsStatus(token())
+                if (json != null) { connectorsJson = json; connectorsEndpointAvailable = true; rebuildConnectors() }
+            }
+        } else if (res.isPending) {
+            flash = res.message.ifBlank { "Still waiting for $name sign-in to finish in your browser." }
+        } else {
+            activeConnectorSignIn = null
+            error = res.message.ifBlank { "$name sign-in was not completed (${res.status})." }
+        }
+    }
+
+    fun cancelConnectorSignIn() {
+        activeConnectorSignIn = null
+        flash = "Sign-in cancelled."
+    }
+
+    fun disconnectConnector(connectorId: String, connectorName: String) {
+        val c = client ?: return
+        if (working) return
+        working = true
+        run(onDone = { working = false }) {
+            c.disconnectConnector(token(), connectorId)
+            connectorSecretStore.clear(connectorId)
+            flash = "$connectorName disconnected and Keystore credentials cleared."
+            runCatching {
+                val json = c.connectorsStatus(token())
+                if (json != null) { connectorsJson = json; connectorsEndpointAvailable = true; rebuildConnectors() }
+            }
+        }
     }
 
     fun pollPhoneRelayNow() {

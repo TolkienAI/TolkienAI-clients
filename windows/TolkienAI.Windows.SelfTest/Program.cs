@@ -116,6 +116,16 @@ Check("Bundled onboarding video exists beside exe as local file URI (424,723 byt
     && onboardingVideoUri.IsFile && !onboardingVideoUri.IsUnc
     && new System.IO.FileInfo(onboardingVideoUri.LocalPath).Length == 424_723);
 
+var cstore = new ConnectorCredentialStore("TolkienAI/selftest-connector/");
+cstore.Clear("gmail");
+Check("ConnectorCredentialStore empty returns null", cstore.Load("gmail") is null);
+cstore.Save(new ConnectorSecret("gmail", "alice@example.com", "dummy-connector-secret-123"));
+var cload = cstore.Load("gmail");
+Check("ConnectorCredentialStore round-trips via Windows Credential Manager", cload?.Secret == "dummy-connector-secret-123" && cload?.Account == "alice@example.com");
+Check("ConnectorSecret.ToString redacts secret", !(cload?.ToString() ?? "").Contains("dummy-connector-secret-123"));
+cstore.Clear("gmail");
+Check("ConnectorCredentialStore Clear removes credential", cstore.Load("gmail") is null);
+
 Console.WriteLine(failures == 0 ? "ALL PASS" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;
 

@@ -43,4 +43,64 @@ public sealed partial class ApiClient
     /// </summary>
     public Task<JsonElement> RevokePhoneRelayAsync(string token, CancellationToken ct = default) =>
         SendAsync<JsonElement>(HttpMethod.Delete, "/api/v1/connectors/relay/pair", token, null, DefaultTimeout, ct);
+
+    /// <summary>Starts in-app sign-in (OAuth browser or device code) for a connector. No keys pasted in chat.</summary>
+    public async Task<ConnectorAuthStart> StartConnectorSignInAsync(string token, string connectorId, CancellationToken ct = default)
+    {
+        var json = await SendAsync<JsonElement>(
+            HttpMethod.Post,
+            $"/api/v1/connectors/{Uri.EscapeDataString(connectorId)}/auth/start",
+            token,
+            new { platform = "windows" },
+            DefaultTimeout,
+            ct);
+        return ConnectorAuthStart.FromJson(connectorId, json);
+    }
+
+    /// <summary>Polls an in-progress connector sign-in flow.</summary>
+    public async Task<ConnectorAuthResult> PollConnectorSignInAsync(string token, string connectorId, string state, CancellationToken ct = default)
+    {
+        var q = string.IsNullOrWhiteSpace(state) ? "" : "?state=" + Uri.EscapeDataString(state);
+        var json = await SendAsync<JsonElement>(
+            HttpMethod.Get,
+            $"/api/v1/connectors/{Uri.EscapeDataString(connectorId)}/auth/poll{q}",
+            token,
+            null,
+            DefaultTimeout,
+            ct);
+        return ConnectorAuthResult.FromJson(connectorId, json);
+    }
+
+    /// <summary>Completes an in-app sign-in flow when the provider returned a one-time authorization code.</summary>
+    public async Task<ConnectorAuthResult> CompleteConnectorSignInAsync(string token, string connectorId, string state, string code, CancellationToken ct = default)
+    {
+        var json = await SendAsync<JsonElement>(
+            HttpMethod.Post,
+            $"/api/v1/connectors/{Uri.EscapeDataString(connectorId)}/auth/complete",
+            token,
+            new { state, code = code.Trim() },
+            DefaultTimeout,
+            ct);
+        return ConnectorAuthResult.FromJson(connectorId, json);
+    }
+
+    /// <summary>Disconnects a connector on the service (DELETE /api/v1/connectors/{id}/auth).</summary>
+    public async Task<bool> DisconnectConnectorAsync(string token, string connectorId, CancellationToken ct = default)
+    {
+        try
+        {
+            await SendAsync<JsonElement>(
+                HttpMethod.Delete,
+                $"/api/v1/connectors/{Uri.EscapeDataString(connectorId)}/auth",
+                token,
+                null,
+                DefaultTimeout,
+                ct);
+            return true;
+        }
+        catch (ApiException e) when (e.HttpCode is 404 or 405 or 501)
+        {
+            return false;
+        }
+    }
 }

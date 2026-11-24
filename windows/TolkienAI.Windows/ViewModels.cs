@@ -933,6 +933,7 @@ public sealed class ConnectorRow
         Name = summary.Name;
         Category = summary.Category;
         Status = summary.Status;
+        IsPhoneRelay = summary.IsPhoneRelay;
         StatusLine = summary.StatusLine;
         ReadSummary = summary.ReadSummary;
         WriteSummary = summary.WriteSummary;
@@ -961,6 +962,11 @@ public sealed class ConnectorRow
     public string Name { get; }
     public string Category { get; }
     public ConnectorStatus Status { get; }
+    public bool IsPhoneRelay { get; }
+    public bool CanSignIn => !IsPhoneRelay && Status != ConnectorStatus.Connected;
+    public bool CanDisconnect => !IsPhoneRelay && Status == ConnectorStatus.Connected;
+    public string SignInAutomationName => $"Sign in to connect {Name}";
+    public string DisconnectAutomationName => $"Disconnect {Name}";
     public string StatusLine { get; }
     public string ReadSummary { get; }
     public string WriteSummary { get; }

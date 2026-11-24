@@ -7,7 +7,13 @@ import ai.tolkien.client.relay.ConnectorAlternative
 import ai.tolkien.client.relay.ConnectorInfo
 import ai.tolkien.client.relay.ConnectorState
 import ai.tolkien.client.relay.DistributionChannel
+import ai.tolkien.client.BuildConfig
+import ai.tolkien.client.relay.ConnectorSignInGuard
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -66,6 +72,8 @@ fun ConnectorsScreen(vm: AppViewModel) {
     var showCallLogRationale by remember { mutableStateOf(false) }
     var showSideloadGuide by remember { mutableStateOf(false) }
     var confirmRevokeRelay by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember { mutableStateOf<ConnectorInfo?>(null) }
+    var callbackCode by remember { mutableStateOf("") }
 
     val smsPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -217,6 +225,29 @@ fun ConnectorsScreen(vm: AppViewModel) {
                 TextButton(onClick = { confirmRevokeRelay = false }) { Text("Cancel") }
             },
         )
+    }
+
+    confirmDisconnect?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = null },
+            title = { Text("Disconnect ${target.name}?") },
+            text = { Text("This disconnects ${target.name} on the service and wipes any locally sealed credentials in Android Keystore.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDisconnect = null; vm.disconnectConnector(target.id, target.name) }) {
+                    Text("Disconnect", color = cs.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = null }) { Text("Cancel") } },
+        )
+    }
+
+    fun openSafeUrl(url: String) {
+        if (!ConnectorSignInGuard.isSafeAuthUrl(url, allowLoopback = BuildConfig.ALLOW_LOOPBACK)) {
+            vm.showFlash("Refused to open an unsafe sign-in URL.")
+            return
+        }
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { vm.showFlash("Could not open browser for sign-in.") }
     }
 
     val connectors = vm.connectors
@@ -454,12 +485,60 @@ fun ConnectorsScreen(vm: AppViewModel) {
             }
         }
 
+        vm.activeConnectorSignIn?.let { (name, active) ->
+            SettingCard(
+                title = "Sign in to $name",
+                subtitle = "No keys pasted in chat ? tokens sealed in Android Keystore or service vault",
+                trailing = { TextButton(onClick = { callbackCode = ""; vm.cancelConnectorSignIn() }) { Text("Cancel") } },
+            ) {
+                Faint(active.note.ifBlank {
+                    "Finish signing in using your browser. Tools stay OFF per bot until you enable them, and writes stay approval-gated."
+                })
+                if (active.isDeviceCode) {
+                    Surface(
+                        color = cs.surfaceContainerLowest,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, cs.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("ONE-TIME DEVICE CODE", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                            Text(active.userCode, fontFamily = Mono, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (active.launchUrl.isNotBlank()) {
+                        Button(onClick = { openSafeUrl(active.launchUrl) }) { Text("Open sign-in page") }
+                    }
+                    OutlinedButton(onClick = { vm.pollConnectorSignIn() }, enabled = !vm.working) { Text("Check connection") }
+                }
+                OutlinedTextField(
+                    value = callbackCode,
+                    onValueChange = { callbackCode = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    label = { Text("One-time callback code (if prompted)") },
+                    placeholder = { Text("Paste here, never in chat") },
+                )
+                Button(
+                    onClick = { val c = callbackCode; callbackCode = ""; vm.completeConnectorSignIn(c) },
+                    enabled = callbackCode.isNotBlank() && !vm.working,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Complete sign-in") }
+            }
+        }
+
         // All 6 connectors
         Caps("All connectors (6 core services)")
         connectors.forEach { c ->
             ConnectorCard(
                 connector = c,
                 bots = vm.crew.bots,
+                working = vm.working,
+                onSignIn = { vm.startConnectorSignIn(c.id, c.name, ::openSafeUrl) },
+                onDisconnect = { confirmDisconnect = c },
                 onOpenBotPermissions = { botId -> vm.openSettings(botId, Section.Permissions) },
                 onAlternative = ::handleAlternative,
             )
@@ -474,6 +553,9 @@ fun ConnectorsScreen(vm: AppViewModel) {
 private fun ConnectorCard(
     connector: ConnectorInfo,
     bots: List<ai.tolkien.client.api.Bot>,
+    working: Boolean,
+    onSignIn: () -> Unit,
+    onDisconnect: () -> Unit,
     onOpenBotPermissions: (String) -> Unit,
     onAlternative: (ConnectorAlternative) -> Unit,
 ) {
@@ -498,6 +580,24 @@ private fun ConnectorCard(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Read: ${connector.readSummary}", style = MaterialTheme.typography.bodySmall)
             Text("Write (approval-gated): ${connector.writeSummary}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+
+        if (!connector.isPhoneRelay) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (connector.state != ConnectorState.Connected) {
+                    Button(
+                        onClick = onSignIn,
+                        enabled = !working,
+                        modifier = Modifier.semantics { contentDescription = "Sign in to connect ${connector.name}" },
+                    ) { Text("Sign in to connect") }
+                } else {
+                    OutlinedButton(
+                        onClick = onDisconnect,
+                        enabled = !working,
+                        modifier = Modifier.semantics { contentDescription = "Disconnect ${connector.name}" },
+                    ) { Text("Disconnect") }
+                }
+            }
         }
 
         // Blocked state: never a hard no — always present concrete choices

@@ -3336,6 +3336,43 @@
                                 </StackPanel>
                             </Border>
 
+                            <Border x:Name="ConnectorSignInBanner" Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="1"
+                                    CornerRadius="4" Padding="14,12" Margin="0,0,0,12" Visibility="Collapsed"
+                                    AutomationProperties.Name="In-app connector sign-in">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Cancel" Click="OnConnectorCancelSignIn"
+                                                Padding="8,3" FontSize="12" AutomationProperties.Name="Cancel connector sign-in" />
+                                        <TextBlock x:Name="ConnectorSignInTitle" Text="Finish signing in" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="ConnectorSignInDetail" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8"
+                                               Text="Complete sign-in in your browser. No keys are ever pasted in chat; credentials are stored in Windows Credential Manager or your service vault." />
+                                    <Border x:Name="ConnectorDeviceCodeBox" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                            CornerRadius="4" Padding="10,8" Margin="0,0,0,8" Visibility="Collapsed">
+                                        <StackPanel>
+                                            <TextBlock Text="ONE-TIME DEVICE CODE" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource TextFaint}" />
+                                            <TextBlock x:Name="ConnectorDeviceCodeText" FontFamily="{StaticResource Mono}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <Button x:Name="ConnectorOpenBrowserButton" Content="Open sign-in page" Style="{StaticResource Primary}"
+                                                Click="OnConnectorOpenSignInUrl" Padding="12,5" Margin="0,0,8,4"
+                                                AutomationProperties.Name="Open connector sign-in page in browser" />
+                                        <Button x:Name="ConnectorCheckSignInButton" Content="I finished signing in ? check status"
+                                                Click="OnConnectorPollSignIn" Padding="12,5" Margin="0,0,8,4"
+                                                AutomationProperties.Name="Check connector sign-in status" />
+                                    </WrapPanel>
+                                    <TextBlock Text="If your provider gave you a one-time callback code, enter it below (masked ? never paste codes in chat):"
+                                               Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <PasswordBox x:Name="ConnectorAuthCodeBox" Width="220" Padding="6,4"
+                                                     AutomationProperties.Name="One-time connector sign-in code" />
+                                        <Button x:Name="ConnectorSubmitCodeButton" Content="Complete sign-in" Click="OnConnectorCompleteSignIn"
+                                                Padding="12,5" Margin="8,0,0,0" AutomationProperties.Name="Complete connector sign-in" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
                             <ItemsControl x:Name="SettingsConnectorsList" Focusable="False" AutomationProperties.Name="Connectors list">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:ConnectorRow}">
@@ -3353,6 +3390,16 @@
                                                 </DockPanel>
 
                                                 <TextBlock Text="{Binding StatusLine}" Foreground="{StaticResource TextDim}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,6" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                    <Button Content="Sign in to connect" Style="{StaticResource Primary}" Click="OnConnectorSignIn"
+                                                            Padding="12,5" Margin="0,0,8,0"
+                                                            Visibility="{Binding CanSignIn, Converter={StaticResource Show}}"
+                                                            AutomationProperties.Name="{Binding SignInAutomationName}" />
+                                                    <Button Content="Disconnect" Style="{StaticResource Ghost}" Click="OnConnectorDisconnect"
+                                                            Padding="10,5"
+                                                            Visibility="{Binding CanDisconnect, Converter={StaticResource Show}}"
+                                                            AutomationProperties.Name="{Binding DisconnectAutomationName}" />
+                                                </StackPanel>
                                                 <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Text}">
                                                     <Run Text="Read: " FontWeight="SemiBold" /><Run Text="{Binding ReadSummary, Mode=OneWay}" />
                                                 </TextBlock>

@@ -249,7 +249,8 @@ public partial class MainWindow : Window
         // Best effort: forget locally even if the server cannot be told.
         try { if (_client is not null && _pairing is not null) await _client.UnpairAsync(_pairing.Token); }
         catch (ApiException) { }
-        try { _store.Clear(); } catch (Exception ex) { ShowError(ex); }
+        try { _store.Clear();
+        _connectorSecrets.ClearAll(); } catch (Exception ex) { ShowError(ex); }
         _client?.Dispose();
         _client = null;
         _pairing = null;
