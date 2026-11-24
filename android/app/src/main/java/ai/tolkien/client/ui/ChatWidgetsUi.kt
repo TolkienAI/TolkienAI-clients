@@ -4,6 +4,10 @@ import ai.tolkien.client.crew.ChatWidget
 import ai.tolkien.client.crew.ChatWidgetKind
 import ai.tolkien.client.crew.ChatWidgetParser
 import ai.tolkien.client.crew.FormFormatResult
+import ai.tolkien.client.relay.ConnectorSignInGuard
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +69,7 @@ fun ChatWidgetCard(
     var validationError by remember(stateKey) { mutableStateOf("") }
     var busy by remember(stateKey) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Surface(
         color = cs.surfaceContainer,
@@ -317,6 +322,83 @@ fun ChatWidgetCard(
                             },
                         ) {
                             Text(widget.cancelLabel.ifBlank { "Decline" })
+                        }
+                    }
+                }
+
+                ChatWidgetKind.SignInHandoff -> {
+                    // Text-only sign-in handoff: never collects passwords or verification codes.
+                    if (widget.botName.isNotBlank()) {
+                        Text(
+                            text = "Requested by ${widget.botName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.primary,
+                        )
+                    }
+                    if (widget.serviceName.isNotBlank()) {
+                        Text(
+                            text = "Service: ${widget.serviceName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.onSurface,
+                        )
+                    }
+                    if (widget.purpose.isNotBlank()) {
+                        Text(
+                            text = widget.purpose,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "Sign in directly on the site yourself. TolkienAI never asks for your password or verification code here.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    val safeUrl = widget.actionUrl.takeIf {
+                        ConnectorSignInGuard.isSafeAuthUrl(it, allowLoopback = false)
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (safeUrl != null) {
+                            OutlinedButton(
+                                enabled = interactive,
+                                onClick = {
+                                    if (!ConnectorSignInGuard.isSafeAuthUrl(safeUrl, allowLoopback = false)) {
+                                        validationError = "Refused to open an unsafe sign-in link."
+                                    } else {
+                                        validationError = ""
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                                        }.onFailure {
+                                            validationError = "Could not open browser for sign-in."
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text("Open sign-in page")
+                            }
+                        }
+                        Button(
+                            enabled = interactive,
+                            onClick = {
+                                validationError = ""
+                                val reply = ChatWidgetParser.formatSignInConfirmedReply(widget)
+                                onSubmitReply(stateKey, reply, "Confirmed sign-in (no secret shared).")
+                            },
+                        ) {
+                            Text(widget.submitLabel.ifBlank { "I signed in" })
+                        }
+                        OutlinedButton(
+                            enabled = interactive,
+                            onClick = {
+                                validationError = ""
+                                val reply = ChatWidgetParser.formatSignInCancelledReply(widget)
+                                onSubmitReply(stateKey, reply, "Sign-in cancelled.")
+                            },
+                        ) {
+                            Text(widget.cancelLabel.ifBlank { "Cancel" })
                         }
                     }
                 }

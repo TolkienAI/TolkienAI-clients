@@ -3,14 +3,30 @@ package ai.tolkien.client.crew
 import ai.tolkien.client.api.Approval
 import ai.tolkien.client.api.Avatar
 import ai.tolkien.client.api.Bot
+import ai.tolkien.client.api.Bucket
 import ai.tolkien.client.api.CrewTask
 import ai.tolkien.client.api.ReviewItem
+import ai.tolkien.client.api.TaskCounts
 import ai.tolkien.client.api.TaskProgress
 import org.testng.annotations.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class WorkBoardTest {
+    private fun bot(
+        id: String,
+        name: String,
+        role: String,
+        chief: Boolean,
+        group: String,
+        color: String,
+        glyph: String,
+        status: String,
+    ) = Bot(
+        id, name, role, chief, group, Avatar(color, glyph), status, null, "gemini", "standard",
+        emptyList(), "", null, 0, TaskCounts(), Bucket(), Bucket(), "", "",
+    )
+
     private fun task(
         id: String,
         status: String,
@@ -33,9 +49,9 @@ class WorkBoardTest {
     @Test
     fun groupsTasksAndReviewIntoFourLanesAndDeduplicates() {
         val bots = listOf(
-            Bot("chief", "TolkienAI", "chief", true, "", Avatar("#C49A3D", "T"), "idle", null, "", "", emptyList()),
-            Bot("wren", "Wren", "Writer", false, "Writing", Avatar("#6D9B7E", "W"), "working", null, "", "", emptyList()),
-            Bot("ada", "Ada", "Engineer", false, "Apps", Avatar("#C49A3D", "A"), "waiting-review", null, "", "", emptyList()),
+            bot("chief", "TolkienAI", "chief", true, "", "#C49A3D", "T", "idle"),
+            bot("wren", "Wren", "Writer", false, "Writing", "#6D9B7E", "W", "working"),
+            bot("ada", "Ada", "Engineer", false, "Apps", "#C49A3D", "A", "waiting-review"),
         )
         val tasksByBot = mapOf(
             "wren" to listOf(
@@ -50,7 +66,13 @@ class WorkBoardTest {
         )
         val review = listOf(
             ReviewItem(
-                approval = Approval("ap-1", "pending", "command", "dotnet ef update", "needs yes", "", "", 1795421700.0, "", "", "", "", "ada", "t-4"),
+                approval = Approval(
+                    id = "ap-1", status = "pending", kind = "command", action = "dotnet ef update",
+                    whyAsked = "needs yes", agentReason = "", effects = "",
+                    createdAt = "2026-11-24T08:15:00Z", expiresAt = "", expiresEpoch = 0.0,
+                    session = "th-t-4", door = "app", brain = "gemini",
+                    decidedBy = "", jobId = "", botId = "ada", taskId = "t-4",
+                ),
                 botId = "ada", botName = "Ada", botAvatar = null, botIsChief = false,
                 taskId = "t-4", taskTitle = "Run migration", taskStatus = "waiting-review",
             ),

@@ -92,7 +92,7 @@ object FileReferenceGuard {
         workspaceFiles.forEach { wf ->
             if (!isSafeWorkspaceRelativePath(wf.path)) return@forEach
             val name = wf.path.replace('\\', '/').substringAfterLast('/').ifBlank { wf.path }
-            tryAdd(FileRefCandidate(name, wf.path, FileRefSource.WorkspaceLibrary, wf.bytes))
+            tryAdd(FileRefCandidate(name, wf.path, FileRefSource.WorkspaceLibrary, wf.size))
         }
         return out
     }
@@ -109,9 +109,7 @@ object FileReferenceGuard {
             val clipped = String(bytes, 0, AttachmentRules.MAX_INLINE_TEXT_BYTES, Charsets.UTF_8) + "\n\u2026[truncated at 64 KB]"
             bytes = clipped.toByteArray(Charsets.UTF_8)
         }
-        val mime = AttachmentRules.guessMimeType(relativePath).let {
-            if (it == "application/octet-stream") "text/plain" else it
-        }
+        val mime = guessTextMime(relativePath)
         val err = AttachmentRules.validateAdd(existing, relativePath, mime, bytes.size.toLong())
         if (err != null) return null to err
         val att = ChatAttachment(
@@ -123,6 +121,16 @@ object FileReferenceGuard {
             textPreview = String(bytes, Charsets.UTF_8),
         )
         return att to null
+    }
+
+    private fun guessTextMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "md", "markdown" -> "text/markdown"
+        "json" -> "application/json"
+        "xml" -> "application/xml"
+        "yml", "yaml" -> "application/x-yaml"
+        "csv" -> "text/csv"
+        "html", "htm" -> "text/html"
+        else -> "text/plain"
     }
 
     fun applyFileReferenceToDraft(draft: String, candidate: FileRefCandidate): String {

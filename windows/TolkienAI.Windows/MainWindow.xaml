@@ -1257,6 +1257,32 @@
                                                                                             Padding="10,5" />
                                                                                 </StackPanel>
                                                                             </StackPanel>
+                                                                            <!-- Text-only sign-in handoff card (no password/code inputs; links gated via ConnectorSignInGuard) -->
+                                                                            <StackPanel Visibility="{Binding IsSignInHandoff, Converter={StaticResource Show}}">
+                                                                                <TextBlock Text="{Binding AskingBotLine}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Gold}"
+                                                                                           Margin="0,0,0,2" Visibility="{Binding HasAskingBot, Converter={StaticResource Show}}" />
+                                                                                <TextBlock Text="{Binding SignInServiceLine}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text}"
+                                                                                           Margin="0,0,0,2" Visibility="{Binding HasSignInService, Converter={StaticResource Show}}" />
+                                                                                <TextBlock Text="{Binding PurposeText}" FontSize="12" Foreground="{StaticResource TextDim}"
+                                                                                           TextWrapping="Wrap" Margin="0,0,0,6" Visibility="{Binding HasPurpose, Converter={StaticResource Show}}" />
+                                                                                <TextBlock Text="Sign in directly on the site yourself. TolkienAI never asks for your password or verification code here."
+                                                                                           FontSize="11" Foreground="{StaticResource TextFaint}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                                                                <WrapPanel>
+                                                                                    <Button Content="Open sign-in page"
+                                                                                            Click="OnWidgetSignInOpenUrl"
+                                                                                            IsEnabled="{Binding IsInteractive}"
+                                                                                            Visibility="{Binding HasSafeSignInUrl, Converter={StaticResource Show}}"
+                                                                                            Padding="10,5" Margin="0,0,8,4" />
+                                                                                    <Button Style="{StaticResource Primary}" Content="{Binding SubmitLabel}"
+                                                                                            Click="OnWidgetSignInConfirm"
+                                                                                            IsEnabled="{Binding IsInteractive}"
+                                                                                            Padding="12,5" Margin="0,0,8,4" />
+                                                                                    <Button Style="{StaticResource Ghost}" Content="{Binding CredentialCancelLabel}"
+                                                                                            Click="OnWidgetSignInCancel"
+                                                                                            IsEnabled="{Binding IsInteractive}"
+                                                                                            Padding="10,5" Margin="0,0,0,4" />
+                                                                                </WrapPanel>
+                                                                            </StackPanel>
                                                                             <TextBlock Text="{Binding ValidationError}" FontSize="11.5" Foreground="{StaticResource Bad}"
                                                                                        TextWrapping="Wrap" Margin="0,6,0,0"
                                                                                        Visibility="{Binding HasValidationError, Converter={StaticResource Show}}" />

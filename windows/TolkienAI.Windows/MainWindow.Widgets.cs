@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using TolkienAI.Client;
@@ -121,20 +122,20 @@ public partial class MainWindow
             }
 
             var storedInVault = false;
-            if (_api is not null && !string.IsNullOrEmpty(_token))
+            if (_client is not null && !string.IsNullOrEmpty(Token))
             {
                 try
                 {
                     var useProvider = !string.IsNullOrWhiteSpace(widget.Model.ProviderId)
                         && string.Equals(widget.Model.ProviderId, keyName, StringComparison.OrdinalIgnoreCase);
-                    await _api.SaveVaultKeyAsync(
-                        _token,
+                    await _client.SaveVaultKeyAsync(
+                        Token,
                         useProvider ? widget.Model.ProviderId : "",
                         secret,
                         useProvider ? null : keyName);
                     storedInVault = true;
                 }
-                catch (ApiException ex) when (ex.IsMissingEndpoint() || ex.Status is 400 or 404 or 405 or 501)
+                catch (ApiException ex) when (ex.IsMissingEndpoint())
                 {
                     storedInVault = false;
                 }
@@ -179,6 +180,45 @@ public partial class MainWindow
         widget.ValidationError = "";
         var reply = ChatWidgetParser.FormatCredentialDeclinedReply(widget.Model);
         await SubmitWidgetReplyAsync(widget, reply, "Declined — nothing was saved.");
+    }
+
+    private void OnWidgetSignInOpenUrl(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ChatWidgetVm widget }) return;
+        if (widget.IsSubmitted || widget.Model.Kind != ChatWidgetKind.SignInHandoff) return;
+        var url = widget.Model.ActionUrl;
+        if (!ConnectorSignInGuard.IsSafeAuthUrl(url, allowLoopback: false))
+        {
+            widget.ValidationError = "Refused to open an unsafe sign-in link.";
+            return;
+        }
+        widget.ValidationError = "";
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            widget.ValidationError = "Could not open your browser for that sign-in link.";
+        }
+    }
+
+    private async void OnWidgetSignInConfirm(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ChatWidgetVm widget }) return;
+        if (widget.IsSubmitted || widget.Model.Kind != ChatWidgetKind.SignInHandoff) return;
+        widget.ValidationError = "";
+        var reply = ChatWidgetParser.FormatSignInConfirmedReply(widget.Model);
+        await SubmitWidgetReplyAsync(widget, reply, "Confirmed sign-in (no secret shared).");
+    }
+
+    private async void OnWidgetSignInCancel(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ChatWidgetVm widget }) return;
+        if (widget.IsSubmitted || widget.Model.Kind != ChatWidgetKind.SignInHandoff) return;
+        widget.ValidationError = "";
+        var reply = ChatWidgetParser.FormatSignInCancelledReply(widget.Model);
+        await SubmitWidgetReplyAsync(widget, reply, "Sign-in cancelled.");
     }
 
     private async Task SubmitWidgetReplyAsync(ChatWidgetVm widget, string reply, string summary)

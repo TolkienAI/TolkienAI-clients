@@ -1034,6 +1034,10 @@ public sealed class ChatWidgetVm : Observable
     public bool IsPicker => Model.Kind == ChatWidgetKind.Picker;
     public bool IsForm => Model.Kind == ChatWidgetKind.Form;
     public bool IsCredentialRequest => Model.Kind == ChatWidgetKind.CredentialRequest;
+    public bool IsSignInHandoff => Model.Kind == ChatWidgetKind.SignInHandoff;
+    public bool HasSafeSignInUrl => IsSignInHandoff && ConnectorSignInGuard.IsSafeAuthUrl(Model.ActionUrl, allowLoopback: false);
+    public string SignInServiceLine => string.IsNullOrWhiteSpace(Model.ServiceName) ? "" : $"Service: {Model.ServiceName}";
+    public bool HasSignInService => SignInServiceLine.Length > 0;
     public string AskingBotLine => string.IsNullOrWhiteSpace(Model.BotName) ? "" : $"Requested by {Model.BotName}";
     public bool HasAskingBot => AskingBotLine.Length > 0;
     public string PurposeText => string.IsNullOrWhiteSpace(Model.Purpose) ? "" : $"Purpose: {Model.Purpose}";

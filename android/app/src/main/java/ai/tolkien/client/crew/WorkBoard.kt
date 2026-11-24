@@ -25,7 +25,7 @@ data class WorkBoardCard(
     val approvalId: String? = null,
     val taskId: String? = null,
     val threadId: String? = null,
-    val sortEpoch: Long = 0L,
+    val sortEpoch: Double = 0.0,
     val timeLabel: String = "",
 )
 
@@ -92,9 +92,9 @@ object WorkBoardBuilder {
                 item.approval.action.ifBlank { "Waiting for approval" }
             }
             val subtitle = item.approval.action.ifBlank {
-                item.approval.why.ifBlank { "Needs your approval to continue" }
+                item.approval.whyAsked.ifBlank { "Needs your approval to continue" }
             }
-            val epoch = if (item.approval.createdEpoch > 0) item.approval.createdEpoch.toLong()
+            val epoch: Double = if (item.approval.createdEpoch > 0.0) item.approval.createdEpoch
                 else Times.epoch(item.approval.createdAt)
 
             review += WorkBoardCard(
@@ -111,7 +111,7 @@ object WorkBoardBuilder {
                 taskId = item.taskId.ifBlank { null },
                 threadId = null,
                 sortEpoch = epoch,
-                timeLabel = if (epoch > 0) Times.short(epoch) else "",
+                timeLabel = if (epoch > 0.0) Times.short(epoch) else "",
             )
         }
 
@@ -155,7 +155,7 @@ object WorkBoardBuilder {
                     taskId = task.id,
                     threadId = task.thread.ifBlank { null },
                     sortEpoch = epoch,
-                    timeLabel = if (epoch > 0) Times.short(epoch) else "",
+                    timeLabel = if (epoch > 0.0) Times.short(epoch) else "",
                 )
                 when (lane) {
                     WorkBoardLaneKind.ToDo -> todo += card

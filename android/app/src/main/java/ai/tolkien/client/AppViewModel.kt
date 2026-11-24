@@ -1,6 +1,9 @@
 package ai.tolkien.client
 
 import ai.tolkien.client.api.ApiClient
+import ai.tolkien.client.api.library
+import ai.tolkien.client.api.libraryFile
+import ai.tolkien.client.api.saveVaultKey
 import ai.tolkien.client.api.Bot
 import ai.tolkien.client.api.ApiException
 import ai.tolkien.client.api.Approval
@@ -837,7 +840,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val c = client ?: return null to "Not paired yet."
         return try {
-            val content = c.libraryFile(token(), relativePath)
+            val libText = c.libraryFile(token(), relativePath)
+            val content = libText.text ?: return null to (libText.note.ifBlank { "That workspace file is not readable text." })
             ai.tolkien.client.crew.FileReferenceGuard.buildWorkspaceAttachment(relativePath, content, existing)
         } catch (e: ApiException) {
             null to "Could not read workspace file $relativePath: ${e.message}"

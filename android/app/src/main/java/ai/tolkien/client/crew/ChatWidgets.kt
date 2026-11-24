@@ -1,5 +1,6 @@
 package ai.tolkien.client.crew
 
+import ai.tolkien.client.relay.ConnectorSignInGuard
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -13,6 +14,7 @@ enum class ChatWidgetKind {
     Picker,
     Form,
     CredentialRequest,
+    SignInHandoff,
 }
 
 data class ChatWidgetOption(
@@ -48,6 +50,8 @@ data class ChatWidget(
     val fieldLabel: String = "",
     val placeholder: String = "",
     val cancelLabel: String = "",
+    val serviceName: String = "",
+    val actionUrl: String = "",
 )
 
 data class ParsedChatWidgets(
@@ -174,6 +178,7 @@ object ChatWidgetParser {
             "picker", "select", "choices" -> ChatWidgetKind.Picker
             "form" -> ChatWidgetKind.Form
             "credential_request", "credential", "secret_request" -> ChatWidgetKind.CredentialRequest
+            "sign_in_handoff", "signin_handoff", "sign_in", "request_sign_in" -> ChatWidgetKind.SignInHandoff
             else -> return null
         }
 
@@ -248,6 +253,29 @@ object ChatWidgetParser {
                     cancelLabel = cancelLabel,
                 )
             }
+            ChatWidgetKind.SignInHandoff -> {
+                val botName = cleanSingleLine(firstString(obj, "bot_name", "botName", "bot", "requester"), MAX_LABEL_LENGTH)
+                val service = cleanSingleLine(firstString(obj, "service", "service_name", "serviceName", "site", "provider"), MAX_LABEL_LENGTH)
+                    .ifEmpty { title }
+                if (service.isEmpty()) return null
+                val purpose = cleanMultiLine(firstString(obj, "purpose", "reason", "why", "instructions", "description"), MAX_DESCRIPTION_LENGTH)
+                val rawUrl = firstString(obj, "url", "sign_in_url", "signInUrl", "action_url", "actionUrl").trim()
+                val safeUrl = if (ConnectorSignInGuard.isSafeAuthUrl(rawUrl, allowLoopback = false)) rawUrl else ""
+                val cancelLabel = cleanSingleLine(firstString(obj, "cancel_label", "cancelLabel"), MAX_SUBMIT_LABEL_LENGTH)
+                    .ifEmpty { "Cancel" }
+                ChatWidget(
+                    id = id,
+                    kind = kind,
+                    title = title.ifEmpty { "Sign in to $service" },
+                    description = description,
+                    submitLabel = submitLabel.ifEmpty { "I signed in" },
+                    botName = botName,
+                    purpose = purpose,
+                    cancelLabel = cancelLabel,
+                    serviceName = service,
+                    actionUrl = safeUrl,
+                )
+            }
         }
     }
 
@@ -270,6 +298,18 @@ object ChatWidgetParser {
         val key = sanitizeSecretKeyName(widget.secretKeyName).ifEmpty { "credential" }
         val where = if (storedInVault) "your TolkienAI vault" else "this device's secure store"
         return "Saved $key securely in $where. You can continue."
+    }
+
+    fun formatSignInConfirmedReply(widget: ChatWidget): String {
+        val service = cleanSingleLine(widget.serviceName, MAX_LABEL_LENGTH)
+        return if (service.isEmpty()) "Done — sign-in completed. You can continue."
+        else "Done — signed in to $service. You can continue."
+    }
+
+    fun formatSignInCancelledReply(widget: ChatWidget): String {
+        val service = cleanSingleLine(widget.serviceName, MAX_LABEL_LENGTH)
+        return if (service.isEmpty()) "Cancelled sign-in."
+        else "Cancelled sign-in for $service."
     }
 
     fun formatCredentialDeclinedReply(widget: ChatWidget): String {

@@ -10,6 +10,7 @@ public enum ChatWidgetKind
     Picker,
     Form,
     CredentialRequest,
+    SignInHandoff,
 }
 
 public sealed record ChatWidgetOption(
@@ -42,7 +43,9 @@ public sealed record ChatWidget(
     string ProviderId = "",
     string FieldLabel = "",
     string Placeholder = "",
-    string CancelLabel = "");
+    string CancelLabel = "",
+    string ServiceName = "",
+    string ActionUrl = "");
 
 public sealed record ParsedChatWidgets(
     string DisplayText,
@@ -203,6 +206,12 @@ public static class ChatWidgetParser
             case "secret_request":
                 kind = ChatWidgetKind.CredentialRequest;
                 break;
+            case "sign_in_handoff":
+            case "signin_handoff":
+            case "sign_in":
+            case "request_sign_in":
+                kind = ChatWidgetKind.SignInHandoff;
+                break;
             default:
                 // Reject html, script, webview, iframe, link, exec, and all unknown types.
                 return null;
@@ -265,6 +274,37 @@ public static class ChatWidgetParser
                 CancelLabel: cancelLabel);
         }
 
+        if (kind == ChatWidgetKind.SignInHandoff)
+        {
+            var botName = CleanSingleLine(GetString(el, "bot_name", "botName", "bot", "requester"), MaxLabelLength);
+            var service = CleanSingleLine(GetString(el, "service", "service_name", "serviceName", "site", "provider"), MaxLabelLength);
+            if (service.Length == 0) service = title;
+            if (service.Length == 0) return null;
+            var purpose = CleanMultiLine(GetString(el, "purpose", "reason", "why", "instructions", "description"), MaxDescriptionLength);
+            var rawUrl = GetString(el, "url", "sign_in_url", "signInUrl", "action_url", "actionUrl").Trim();
+            var safeUrl = ConnectorSignInGuard.IsSafeAuthUrl(rawUrl, allowLoopback: false) ? rawUrl : "";
+            var cancelLabel = CleanSingleLine(GetString(el, "cancel_label", "cancelLabel"), MaxSubmitLabelLength);
+            if (cancelLabel.Length == 0) cancelLabel = "Cancel";
+            if (submitLabel.Length == 0) submitLabel = "I signed in";
+            if (title.Length == 0) title = $"Sign in to {service}";
+
+            // Text-only handoff card: never parses or renders input/password/code fields.
+            return new ChatWidget(
+                id,
+                kind,
+                title,
+                description,
+                Array.Empty<ChatWidgetOption>(),
+                false,
+                Array.Empty<ChatWidgetField>(),
+                submitLabel,
+                BotName: botName,
+                Purpose: purpose,
+                CancelLabel: cancelLabel,
+                ServiceName: service,
+                ActionUrl: safeUrl);
+        }
+
         var fields = ParseFields(el);
         if (fields.Count == 0) return null;
         if (submitLabel.Length == 0) submitLabel = "Submit";
@@ -304,6 +344,25 @@ public static class ChatWidgetParser
     /// <summary>
     /// Secret-free decline reply sent to chat when the owner declines a credential request.
     /// </summary>
+    /// <summary>
+    /// Plain-text confirmation after the owner signs in on the external site themselves. No secret is ever transmitted.
+    /// </summary>
+    public static string FormatSignInConfirmedReply(ChatWidget widget)
+    {
+        var service = CleanSingleLine(widget.ServiceName, MaxLabelLength);
+        return service.Length == 0
+            ? "Done — sign-in completed. You can continue."
+            : $"Done — signed in to {service}. You can continue.";
+    }
+
+    public static string FormatSignInCancelledReply(ChatWidget widget)
+    {
+        var service = CleanSingleLine(widget.ServiceName, MaxLabelLength);
+        return service.Length == 0
+            ? "Cancelled sign-in."
+            : $"Cancelled sign-in for {service}.";
+    }
+
     public static string FormatCredentialDeclinedReply(ChatWidget widget)
     {
         var key = SanitizeSecretKeyName(widget.SecretKeyName);

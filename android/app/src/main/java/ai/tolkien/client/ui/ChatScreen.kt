@@ -333,7 +333,7 @@ fun ChatPane(
             }
         }
         val activeAt = ai.tolkien.client.crew.FileReferenceGuard.extractActiveAtQuery(draft.text)
-        val stagedAsUserRefs = stagedAttachments.map {
+        val stagedAsUserRefs = attachments.map {
             ai.tolkien.client.crew.FileRefCandidate(it.name, it.name, ai.tolkien.client.crew.FileRefSource.UserLocal, it.sizeBytes, it)
         }
         val fileHints = if (activeAt != null) {
@@ -352,9 +352,9 @@ fun ChatPane(
                         onClick = {
                             if (candidate.source == ai.tolkien.client.crew.FileRefSource.WorkspaceLibrary && onSelectWorkspaceFile != null) {
                                 refScope.launch {
-                                    val (att, err) = onSelectWorkspaceFile(candidate.relativePath, stagedAttachments)
+                                    val (att, err) = onSelectWorkspaceFile(candidate.relativePath, attachments)
                                     if (att != null) {
-                                        stagedAttachments = stagedAttachments + att
+                                        attachments = attachments + att
                                         val next = ai.tolkien.client.crew.FileReferenceGuard.applyFileReferenceToDraft(draft.text, candidate)
                                         draft = TextFieldValue(next, TextRange(next.length))
                                     } else if (err != null) {
