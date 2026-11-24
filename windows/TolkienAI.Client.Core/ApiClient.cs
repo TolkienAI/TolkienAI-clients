@@ -88,13 +88,40 @@ public sealed partial class ApiClient : IDisposable
     /// alone — no system prompt, history, notes or tools — and the exchange is not kept.
     /// </summary>
     public Task<ChatReply> ChatAsync(string token, string sessionId, string text, string? brain = null,
-        bool confirmWarning = false, bool privateMode = false, CancellationToken ct = default)
+        bool confirmWarning = false, bool privateMode = false, string? reasoningLevel = null, bool? fastMode = null,
+        CancellationToken ct = default)
     {
         var body = new Dictionary<string, object> { ["session_id"] = sessionId, ["text"] = text };
         if (!string.IsNullOrEmpty(brain)) body["brain"] = brain;
         if (confirmWarning) body["confirm_warning"] = true;
         if (privateMode) body["private"] = true;
+        if (ReasoningLevels.Normalize(reasoningLevel) is { } rl) body["reasoning_level"] = rl;
+        if (fastMode is not null) body["fast_mode"] = fastMode.Value;
         return SendAsync<ChatReply>(HttpMethod.Post, "/api/v1/chat", token, body, ChatTimeout, ct);
+    }
+
+    /// <summary>
+    /// Persists a per-chat reasoning override and/or Fast mode toggle on the service when supported.
+    /// Returns false cleanly on 404/405/501 so older services still get per-request fields on POST /api/v1/chat.
+    /// </summary>
+    public async Task<bool> SetSessionReasoningAsync(string token, string sessionId, string? reasoningLevel, bool? fastMode,
+        CancellationToken ct = default)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["reasoning_level"] = ReasoningLevels.Normalize(reasoningLevel),
+        };
+        if (fastMode is not null) body["fast_mode"] = fastMode.Value;
+        try
+        {
+            await SendAsync<JsonElement>(HttpMethod.Put, $"/api/v1/sessions/{Uri.EscapeDataString(sessionId)}/reasoning",
+                token, body, DefaultTimeout, ct);
+            return true;
+        }
+        catch (ApiException e) when (e.HttpCode is 404 or 405 or 501)
+        {
+            return false;
+        }
     }
 
     /// <summary>GET /api/v1/chat/history — also how a bot thread's messages are read (session id = thread id).</summary>
@@ -208,13 +235,16 @@ public sealed partial class ApiClient : IDisposable
         ChatAsync(token, sessionId, "/stop", ct: ct);
 
     public Task<TaskAssigned> AssignTaskAsync(string token, string botId, string text, string? sessionId = null,
-        string? thread = null, bool delegateToChief = false, bool confirmWarning = false, CancellationToken ct = default)
+        string? thread = null, bool delegateToChief = false, bool confirmWarning = false,
+        string? reasoningLevel = null, bool? fastMode = null, CancellationToken ct = default)
     {
         var body = new Dictionary<string, object> { ["text"] = text };
         if (!string.IsNullOrEmpty(sessionId)) body["session_id"] = sessionId;
         if (!string.IsNullOrEmpty(thread)) body["thread"] = thread;
         if (delegateToChief) body["delegate"] = true;
         if (confirmWarning) body["confirm_warning"] = true;
+        if (ReasoningLevels.Normalize(reasoningLevel) is { } rl) body["reasoning_level"] = rl;
+        if (fastMode is not null) body["fast_mode"] = fastMode.Value;
         return SendAsync<TaskAssigned>(HttpMethod.Post, $"/api/v1/bots/{Uri.EscapeDataString(botId)}/tasks", token, body,
             DefaultTimeout, ct);
     }

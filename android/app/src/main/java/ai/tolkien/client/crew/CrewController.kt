@@ -237,6 +237,7 @@ class CrewController(
     suspend fun sendToChief(
         typed: String, confirmWarning: Boolean = false, brain: String? = null,
         attachments: List<ChatAttachment> = emptyList(),
+        reasoningLevel: String? = null, fastMode: Boolean? = null,
     ) {
         val text = typed.trim()
         if ((text.isEmpty() && attachments.isEmpty()) || state.sending) return
@@ -268,7 +269,8 @@ class CrewController(
         }
         set(state.copy(sending = true))
         try {
-            val reply = api.chat(token(), chiefSession, wire, brain, confirmWarning, attachments = attachments)
+            val reply = api.chat(token(), chiefSession, wire, brain, confirmWarning, attachments = attachments,
+                reasoningLevel = reasoningLevel, fastMode = fastMode)
             finishTurn(reply)
         } catch (e: ApiException) {
             if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })
@@ -315,6 +317,7 @@ class CrewController(
     suspend fun sendPrivate(
         typed: String, brain: String? = null, confirmWarning: Boolean = false,
         attachments: List<ChatAttachment> = emptyList(),
+        reasoningLevel: String? = null, fastMode: Boolean? = null,
     ) {
         val text = typed.trim()
         if ((text.isEmpty() && attachments.isEmpty()) || state.sending) return
@@ -333,7 +336,8 @@ class CrewController(
         }
         set(state.copy(sending = true))
         try {
-            val reply = api.chat(token(), "$chiefSession-private", wire, brain, confirmWarning, privateMode = true, attachments = attachments)
+            val reply = api.chat(token(), "$chiefSession-private", wire, brain, confirmWarning, privateMode = true, attachments = attachments,
+                reasoningLevel = reasoningLevel, fastMode = fastMode)
             pendingOwnerKey = null
             val honoured = when (reply.privateHonoured) {
                 true -> "private · Q&A only, confirmed by the service"
@@ -388,6 +392,7 @@ class CrewController(
     suspend fun sendToBot(
         typed: String, confirmWarning: Boolean = false,
         attachments: List<ChatAttachment> = emptyList(), brain: String? = null,
+        reasoningLevel: String? = null, fastMode: Boolean? = null,
     ): TaskAssigned? {
         val text = typed.trim()
         val open = state.openBot ?: return null
@@ -397,7 +402,8 @@ class CrewController(
             else "Please review the attached file(s)."
         }
         val thread = state.openThreadId?.takeIf { it != NEW_THREAD }
-        return assign(open.bot.id, wire, thread = thread, confirmWarning = confirmWarning, attachments = attachments, brain = brain)
+        return assign(open.bot.id, wire, thread = thread, confirmWarning = confirmWarning, attachments = attachments, brain = brain,
+            reasoningLevel = reasoningLevel, fastMode = fastMode)
     }
 
     /** "+ New → task": for one bot, or ([botId] null) for whichever bot the chief picks by role match. */
@@ -407,10 +413,11 @@ class CrewController(
     private suspend fun assign(
         botId: String, text: String, thread: String? = null, delegate: Boolean = false, confirmWarning: Boolean = false,
         attachments: List<ChatAttachment> = emptyList(), brain: String? = null,
+        reasoningLevel: String? = null, fastMode: Boolean? = null,
     ): TaskAssigned? {
         val sent = try {
             api.assignTask(token(), botId, text, thread = thread, delegate = delegate, confirmWarning = confirmWarning,
-                attachments = attachments, brain = brain)
+                attachments = attachments, brain = brain, reasoningLevel = reasoningLevel, fastMode = fastMode)
         } catch (e: ApiException) {
             if (e.needsConfirmation) throw NeedsConfirmation(e.warning.ifBlank { e.message ?: "This brain needs your confirmation." })
             throw e

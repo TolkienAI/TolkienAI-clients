@@ -107,6 +107,7 @@ public partial class MainWindow : Window
             {
                 ChiefBrain = _prefs.ChiefBrain,
             };
+            RestoreReasoningPrefs();
             _crew.Changed += Render;
         }
         ShowPaired(paired);
@@ -137,11 +138,13 @@ public partial class MainWindow : Window
             {
                 var detail = await _client.BotAsync(Token, bot.Id);
                 if (detail.Voice is { } voice) _alertPrefs[bot.Id] = voice;
+                CacheBotReasoning(detail);
                 if (bot.IsChief) _chiefDetail = detail;
             }
             catch (ApiException) { }
         }
         UpdateChiefLine();
+        UpdateReasoningChip();
         if (_chiefDetail is { HasSettings: false } && _crew is not null)
         {
             // The service ignores "private" until it is on the new version: never show a tab that would not keep its word.

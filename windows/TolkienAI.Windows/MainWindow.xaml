@@ -614,6 +614,73 @@
                                         </StackPanel>
                                     </Border>
                                 </Popup>
+                                <StackPanel x:Name="ReasoningChipBox" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                    <Button x:Name="ReasoningButton" Click="OnReasoningButton" Padding="10,5" Background="{StaticResource Surface}" AutomationProperties.Name="Reasoning picker"
+                                            ToolTip="How hard the agent thinks in this chat (override bot default) and Fast mode">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="ReasoningChip" Text="Reasoning: Medium" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                            <Viewbox Width="12" Height="12" Margin="6,1,0,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoChevron}" StrokeThickness="2.2" /></Viewbox>
+                                        </StackPanel>
+                                    </Button>
+                                    <Popup x:Name="ReasoningMenu" PlacementTarget="{Binding ElementName=ReasoningButton}" Placement="Bottom" HorizontalOffset="-220" VerticalOffset="6"
+                                           StaysOpen="False" AllowsTransparency="True">
+                                        <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8"
+                                                Width="390" Margin="0,0,8,8">
+                                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="500">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Label}" Text="REASONING LEVEL FOR THIS CHAT" Margin="8,4,8,2" />
+                                                    <TextBlock x:Name="ReasoningMenuDefaultHint" Style="{StaticResource Dim}" FontSize="11.5" Margin="8,0,8,6"
+                                                               Text="Bot default: Medium (default). Pick a level below to override for this chat only." />
+                                                    <Button x:Name="ReasoningInheritButton" Style="{StaticResource MenuRow}" Click="OnReasoningInherit"
+                                                            AutomationProperties.Name="Use bot default reasoning level">
+                                                        <DockPanel>
+                                                            <Viewbox x:Name="ReasoningInheritCheck" DockPanel.Dock="Right" Width="15" Height="15">
+                                                                <Path Style="{StaticResource Icon}" Data="{StaticResource IcoCheck}" Stroke="{StaticResource Accent}" StrokeThickness="2.4" />
+                                                            </Viewbox>
+                                                            <StackPanel>
+                                                                <TextBlock x:Name="ReasoningInheritLabel" Text="Use bot default (Medium)" FontWeight="SemiBold" />
+                                                                <TextBlock Text="Follows whatever default you set in this bot's Model settings." Foreground="{StaticResource TextFaint}" FontSize="11.5" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Button>
+                                                    <Border Height="1" Background="{StaticResource Line}" Margin="6,4" />
+                                                    <ItemsControl x:Name="ReasoningOptions" Focusable="False">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type local:ReasoningChoiceRow}">
+                                                                <Button Style="{StaticResource MenuRow}" Click="OnReasoningOption" AutomationProperties.Name="{Binding Title}">
+                                                                    <DockPanel>
+                                                                        <Viewbox DockPanel.Dock="Right" Width="15" Height="15" VerticalAlignment="Top" Margin="8,2,0,0"
+                                                                                 Visibility="{Binding On, Converter={StaticResource Show}}">
+                                                                            <Path Style="{StaticResource Icon}" Data="{StaticResource IcoCheck}" Stroke="{StaticResource Accent}" StrokeThickness="2.4" />
+                                                                        </Viewbox>
+                                                                        <StackPanel>
+                                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                                            <TextBlock Text="{Binding WhatItIs}" Foreground="{StaticResource TextDim}" FontSize="11.5" TextWrapping="Wrap" />
+                                                                            <TextBlock Text="{Binding WhenToUse}" Foreground="{StaticResource Accent}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                                            <TextBlock Text="{Binding WhenNotToUse}" Foreground="{StaticResource TextFaint}" FontSize="11" TextWrapping="Wrap" />
+                                                                        </StackPanel>
+                                                                    </DockPanel>
+                                                                </Button>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                    <Border Height="1" Background="{StaticResource Line}" Margin="6,6" />
+                                                    <DockPanel Margin="8,4,8,4">
+                                                        <CheckBox x:Name="ChatFastModeToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                                                  Click="OnChatFastModeToggled" VerticalAlignment="Center"
+                                                                  AutomationProperties.Name="Fast mode for this chat" />
+                                                        <StackPanel Margin="0,0,10,0">
+                                                            <TextBlock Text="Fast mode" FontWeight="SemiBold" />
+                                                            <TextBlock Text="Priority speed processing where the provider offers it. Separate from reasoning depth."
+                                                                       Foreground="{StaticResource TextFaint}" FontSize="11.5" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                    <TextBlock x:Name="ReasoningOverrideNote" Style="{StaticResource Dim}" FontSize="11" Margin="8,4,8,2" />
+                                                </StackPanel>
+                                            </ScrollViewer>
+                                        </Border>
+                                    </Popup>
+                                </StackPanel>
                                 <StackPanel x:Name="BrainChipBox" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Border x:Name="TokenChip" Background="{StaticResource Surface}" CornerRadius="3" Padding="9,5" Margin="0,0,6,0"
                                             ToolTip="This conversation's tokens, as the service's token counter has them" AutomationProperties.Name="Token counter">
@@ -2547,7 +2614,7 @@
                             </Border>
 
                             <!-- Model: which brain -->
-                            <Border x:Name="CardModel" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10" Tag="model brain chatgpt gemini radium llm">
+                            <Border x:Name="CardModel" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10" Tag="model brain chatgpt gemini radium llm reasoning thinking effort fast mode">
                                 <StackPanel>
                                     <ToggleButton x:Name="SecModel" Style="{StaticResource SectionHead}" IsChecked="False" AutomationProperties.Name="Brain section">
                                         <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,10,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoChip}" /></Viewbox><TextBlock Text="LLM (brain)" /></StackPanel>
@@ -2578,7 +2645,41 @@
                                         </ItemsControl>
                                         <TextBlock x:Name="PanelBrainWarning" Foreground="{StaticResource Warn}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0"
                                                    Visibility="Collapsed" />
-                                        <StackPanel x:Name="PanelModelSave" Orientation="Horizontal" Margin="0,10,0,0">
+                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,14,0,12" />
+                                        <TextBlock Style="{StaticResource Label}" Text="REASONING LEVEL (BOT DEFAULT)" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,0,0,8"
+                                                   Text="How hard this bot thinks by default. You can override this for any single chat from the chat header." />
+                                        <ItemsControl x:Name="PanelReasoningLevels" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:ReasoningChoiceRow}">
+                                                    <Border Background="{StaticResource Bg}" CornerRadius="4" Padding="10,8" Margin="0,0,0,6">
+                                                        <RadioButton Style="{StaticResource Radio}" GroupName="PanelReasoning" IsChecked="{Binding On, Mode=TwoWay}"
+                                                                     Checked="OnReasoningLevelPicked" IsEnabled="{Binding Enabled}"
+                                                                     AutomationProperties.Name="{Binding Title}">
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                                <TextBlock Text="{Binding WhatItIs}" Foreground="{StaticResource TextDim}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                                <TextBlock Text="{Binding WhenToUse}" Foreground="{StaticResource Accent}" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                                <TextBlock Text="{Binding WhenNotToUse}" Foreground="{StaticResource TextFaint}" FontSize="11.5" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </RadioButton>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Border Background="{StaticResource Bg}" CornerRadius="4" Padding="12,9" Margin="0,4,0,0">
+                                            <DockPanel>
+                                                <CheckBox x:Name="PanelFastMode" DockPanel.Dock="Right" Style="{StaticResource Switch}"
+                                                          Click="OnPanelFastModeChanged" VerticalAlignment="Center"
+                                                          AutomationProperties.Name="Fast mode (bot default)" />
+                                                <StackPanel Margin="0,0,12,0">
+                                                    <TextBlock Text="Fast mode" FontWeight="SemiBold" />
+                                                    <TextBlock x:Name="PanelFastModeNote" Style="{StaticResource Dim}" FontSize="12"
+                                                               Text="Priority speed processing where the provider offers it. Separate from reasoning depth." />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                        <StackPanel x:Name="PanelModelSave" Orientation="Horizontal" Margin="0,12,0,0">
                                             <Button x:Name="SaveModel" Style="{StaticResource Primary}" Content="Save" Click="OnSaveModel" IsEnabled="False"
                                                     AutomationProperties.Name="Save model" />
                                             <TextBlock x:Name="SavedModel" Text="Saved." Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="12,0,0,0"

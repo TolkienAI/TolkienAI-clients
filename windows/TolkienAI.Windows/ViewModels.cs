@@ -527,6 +527,23 @@ public sealed class DeptCard
 }
 
 /// <summary>A choice in a list the owner picks from: a brain (one of), a tool (any of), a bot for a new task.</summary>
+/// <summary>One reasoning-level option row with plain-English what / when-to-use / when-not-to-use guidance.</summary>
+public sealed class ReasoningChoiceRow : Observable
+{
+    private bool _on;
+    public string Id { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string WhatItIs { get; init; } = "";
+    public string WhenToUse { get; init; } = "";
+    public string WhenNotToUse { get; init; } = "";
+    public bool Enabled { get; init; } = true;
+    public bool On
+    {
+        get => _on;
+        set { if (_on == value) return; _on = value; Changed(); }
+    }
+}
+
 public sealed class Choice : Observable
 {
     private bool _on;

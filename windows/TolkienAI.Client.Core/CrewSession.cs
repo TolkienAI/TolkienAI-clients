@@ -70,6 +70,19 @@ public sealed class CrewSession
     public bool PrivateMode { get; set; }
     /// <summary>The brain the owner picked for the chief's chat; null = the service's default.</summary>
     public string? ChiefBrain { get; set; }
+    /// <summary>Per-chat reasoning override for the chief's chat; null = follow bot default.</summary>
+    public string? ChiefReasoningOverride { get; set; }
+    /// <summary>Per-chat Fast mode override for the chief's chat; null = follow bot default.</summary>
+    public bool? ChiefFastModeOverride { get; set; }
+    /// <summary>Per-thread reasoning overrides (keyed by thread id or NewThread); null/absent = follow bot default.</summary>
+    public Dictionary<string, string?> ThreadReasoningOverrides { get; } = new(StringComparer.Ordinal);
+    /// <summary>Per-thread Fast mode overrides (keyed by thread id or NewThread); null/absent = follow bot default.</summary>
+    public Dictionary<string, bool?> ThreadFastModeOverrides { get; } = new(StringComparer.Ordinal);
+
+    public string? ActiveThreadReasoningOverride =>
+        OpenThreadId is { } tid && ThreadReasoningOverrides.TryGetValue(tid, out var lvl) ? lvl : null;
+    public bool? ActiveThreadFastModeOverride =>
+        OpenThreadId is { } tid && ThreadFastModeOverrides.TryGetValue(tid, out var fm) ? fm : null;
 
     /// <summary>Raised after any change, so the window can redraw.</summary>
     public event Action? Changed;
@@ -357,7 +370,7 @@ public sealed class CrewSession
         Raise();
         try
         {
-            var reply = await _api.ChatAsync(_token(), ChiefSession, wire, ChiefBrain, confirmWarning);
+            var reply = await _api.ChatAsync(_token(), ChiefSession, wire, ChiefBrain, confirmWarning, reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
             await FinishTurnAsync(reply, ran);
         }
         catch (ApiException e) when (e.NeedsConfirmation)
@@ -419,7 +432,7 @@ public sealed class CrewSession
         Raise();
         try
         {
-            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true);
+            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true, reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
             if (!reply.Private)
             {
                 // A service older than private mode ignores the flag: say so plainly, and let the lines give way to
@@ -471,7 +484,7 @@ public sealed class CrewSession
         Raise();
         try
         {
-            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true);
+            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true, reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
             var mine = _pendingPrivateKey;
             _pendingPrivateKey = null;
             if (!reply.Private)
@@ -634,7 +647,7 @@ public sealed class CrewSession
         try
         {
             sent = await _api.AssignTaskAsync(_token(), botId, text, thread: thread, delegateToChief: delegateToChief,
-                confirmWarning: confirmWarning);
+                confirmWarning: confirmWarning, reasoningLevel: ActiveThreadReasoningOverride, fastMode: ActiveThreadFastModeOverride);
         }
         catch (ApiException e) when (e.NeedsConfirmation)
         {

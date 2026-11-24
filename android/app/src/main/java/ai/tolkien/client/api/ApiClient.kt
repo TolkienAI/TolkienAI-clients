@@ -77,12 +77,15 @@ open class ApiClient(
     suspend fun chat(
         token: String, sessionId: String, text: String, brain: String? = null, confirmWarning: Boolean = false,
         privateMode: Boolean = false, attachments: List<ChatAttachment> = emptyList(),
+        reasoningLevel: String? = null, fastMode: Boolean? = null,
     ): ChatReply {
         val fields = linkedMapOf<String, kotlinx.serialization.json.JsonElement>(
             "session_id" to JsonPrimitive(sessionId), "text" to JsonPrimitive(text))
         if (!brain.isNullOrEmpty()) fields["brain"] = JsonPrimitive(brain)
         if (confirmWarning) fields["confirm_warning"] = JsonPrimitive(true) // a JSON true; nothing else counts
         if (privateMode) fields["private"] = JsonPrimitive(true)
+        ReasoningLevels.normalize(reasoningLevel)?.let { fields["reasoning_level"] = JsonPrimitive(it) }
+        fastMode?.let { fields["fast_mode"] = JsonPrimitive(it) }
         // Service #55 attachments stub contract: only included when attachments are staged.
         if (attachments.isNotEmpty()) fields["attachments"] = JsonArray(attachments.map(ChatAttachment::toJson))
         val o = call("POST", "/api/v1/chat", token, JsonObject(fields), timeoutMs = chatTimeoutMs)
@@ -94,6 +97,8 @@ open class ApiClient(
             o.obj("reminder")?.str("text") ?: "",
             task = o.obj("task")?.let(CrewTask::from), bot = o.obj("bot")?.let(Bot::from),
             privateHonoured = o.optBool("private"),
+            reasoningLevel = ReasoningLevels.fromJson(o),
+            fastMode = o.optBool("fast_mode"),
         )
     }
 
@@ -166,6 +171,7 @@ open class ApiClient(
         token: String, botId: String, text: String, sessionId: String? = null, thread: String? = null,
         delegate: Boolean = false, confirmWarning: Boolean = false,
         attachments: List<ChatAttachment> = emptyList(), brain: String? = null,
+        reasoningLevel: String? = null, fastMode: Boolean? = null,
     ): TaskAssigned {
         val body = linkedMapOf<String, JsonElement>("text" to JsonPrimitive(text))
         if (!sessionId.isNullOrEmpty()) body["session_id"] = JsonPrimitive(sessionId)
@@ -173,6 +179,8 @@ open class ApiClient(
         if (delegate) body["delegate"] = JsonPrimitive(true)
         if (confirmWarning) body["confirm_warning"] = JsonPrimitive(true)
         if (!brain.isNullOrEmpty()) body["brain"] = JsonPrimitive(brain)
+        ReasoningLevels.normalize(reasoningLevel)?.let { body["reasoning_level"] = JsonPrimitive(it) }
+        fastMode?.let { body["fast_mode"] = JsonPrimitive(it) }
         // Service #55 attachments stub contract: only included when attachments are staged.
         if (attachments.isNotEmpty()) body["attachments"] = JsonArray(attachments.map(ChatAttachment::toJson))
         val o = call("POST", "/api/v1/bots/${enc(botId)}/tasks", token, JsonObject(body))

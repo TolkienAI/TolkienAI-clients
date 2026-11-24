@@ -10,7 +10,9 @@ import ai.tolkien.client.api.BotUpdate
 import ai.tolkien.client.api.ChatAttachment
 import ai.tolkien.client.api.HistoryEntry
 import ai.tolkien.client.api.MemoryFile
+import ai.tolkien.client.api.ReasoningLevels
 import ai.tolkien.client.api.Routine
+import ai.tolkien.client.api.setSessionReasoning
 import ai.tolkien.client.api.ServiceStatus
 import ai.tolkien.client.api.TemplateCard
 import ai.tolkien.client.api.TemplateFile
@@ -159,6 +161,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether the service has the bot-settings endpoints (read from the chief's settings); null = not known yet. */
     var settingsService by mutableStateOf<Boolean?>(null); private set
 
+    /** Per-bot reasoning defaults & per-chat reasoning/Fast-mode overrides (UI-observed). */
+    val botReasoningDefaults = mutableStateMapOf<String, String>()
+    val botFastModeDefaults = mutableStateMapOf<String, Boolean>()
+    val chatReasoningOverrides = mutableStateMapOf<String, String>()
+    val chatFastModeOverrides = mutableStateMapOf<String, Boolean>()
+
     /** Uploaded avatar pictures fetched so far, by [Avatar.imageKey]. */
     val avatarImages = mutableStateMapOf<String, ImageBitmap>()
     private val fetching = mutableSetOf<String>()
@@ -243,6 +251,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         templatesCtl = null
         templates = TemplatesState()
         avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
+        botReasoningDefaults.clear(); botFastModeDefaults.clear(); chatReasoningOverrides.clear(); chatFastModeOverrides.clear()
         crew = CrewState(); nav = NavState(); reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
         privateMode = false; chatBrain = ""
@@ -592,6 +601,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.bot.isChief) { settingsService = s.modern; s.model?.let { chiefChoices = it.choices } }
         controller?.setLook(s.bot.id, s.look.takeIf { it.style.isNotBlank() } ?: s.look.copy(style = "glyph"))
         s.voice?.let { alertFlags[s.bot.id] = it.alerts }
+        ReasoningLevels.normalize(s.model?.reasoningLevel ?: s.bot.reasoningLevel)?.let {
+            botReasoningDefaults[s.bot.id] = it
+            prefs.setBotReasoning(s.bot.id, it)
+        }
+        (s.model?.fastMode ?: s.bot.fastMode)?.let {
+            botFastModeDefaults[s.bot.id] = it
+            prefs.setBotFastMode(s.bot.id, it)
+        }
     }
 
     /** Fetch an uploaded picture once (with the token) and keep it for every place the bot is drawn. */
@@ -867,6 +884,83 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setPrivate(on: Boolean) { prefs.privateMode = on; privateMode = on }
     fun pickChatBrain(name: String) { prefs.chatBrain = name; chatBrain = name }
+
+    // ---- reasoning levels & Fast mode ----
+
+    fun botReasoningDefault(botId: String): String =
+        botReasoningDefaults[botId]
+            ?: ReasoningLevels.normalize(crew.bot(botId)?.reasoningLevel)
+            ?: ReasoningLevels.normalize(prefs.botReasoning(botId))
+            ?: ReasoningLevels.DEFAULT_ID
+
+    fun botFastModeDefault(botId: String): Boolean =
+        botFastModeDefaults[botId]
+            ?: crew.bot(botId)?.fastMode
+            ?: prefs.botFastMode(botId)
+            ?: false
+
+    fun chatReasoningOverride(chatKey: String): String? =
+        chatReasoningOverrides[chatKey] ?: ReasoningLevels.normalize(prefs.chatReasoningOverride(chatKey))
+
+    fun chatFastModeOverride(chatKey: String): Boolean? =
+        chatFastModeOverrides[chatKey] ?: prefs.chatFastModeOverride(chatKey)
+
+    fun effectiveReasoning(botId: String, chatKey: String): Pair<String, Boolean> =
+        ReasoningLevels.effective(chatReasoningOverride(chatKey), botReasoningDefault(botId))
+
+    fun effectiveFastMode(botId: String, chatKey: String): Boolean =
+        chatFastModeOverride(chatKey) ?: botFastModeDefault(botId)
+
+    fun chiefChatKey(): String = if (privateMode) "chief-private" else "chief"
+
+    fun threadChatKey(botId: String): String =
+        crew.openThreadId?.takeIf { it.isNotBlank() && it != CrewController.NEW_THREAD }?.let { "thread:$it" } ?: "bot:$botId"
+
+    fun setChatReasoning(chatKey: String, sessionIdForService: String?, level: String?) {
+        val norm = ReasoningLevels.normalize(level)
+        if (norm == null) chatReasoningOverrides.remove(chatKey) else chatReasoningOverrides[chatKey] = norm
+        prefs.setChatReasoningOverride(chatKey, norm)
+        val fast = chatFastModeOverride(chatKey)
+        if (!sessionIdForService.isNullOrBlank()) {
+            run(quiet = true) { runCatching { client?.setSessionReasoning(token(), sessionIdForService, norm, fast) } }
+        }
+        flash = if (norm == null) "Using bot default reasoning for this chat."
+            else "Reasoning set to ${ReasoningLevels.info(norm).shortLabel} for this chat."
+    }
+
+    fun setChatFastMode(chatKey: String, sessionIdForService: String?, on: Boolean?) {
+        if (on == null) chatFastModeOverrides.remove(chatKey) else chatFastModeOverrides[chatKey] = on
+        prefs.setChatFastModeOverride(chatKey, on)
+        val level = chatReasoningOverride(chatKey)
+        if (!sessionIdForService.isNullOrBlank()) {
+            run(quiet = true) { runCatching { client?.setSessionReasoning(token(), sessionIdForService, level, on) } }
+        }
+        flash = when (on) {
+            true -> "Fast mode ON for this chat."
+            false -> "Fast mode OFF for this chat."
+            null -> "Using bot default Fast mode for this chat."
+        }
+    }
+
+    fun saveModelSettings(botId: String, brain: String?, reasoningLevel: String, fastMode: Boolean) {
+        val norm = ReasoningLevels.normalizeOrDefault(reasoningLevel)
+        botReasoningDefaults[botId] = norm
+        botFastModeDefaults[botId] = fastMode
+        prefs.setBotReasoning(botId, norm)
+        prefs.setBotFastMode(botId, fastMode)
+        if (working) return
+        working = true
+        run(onDone = { working = false }, onError = { e ->
+            if (e.isMissingEndpoint && brain == null) {
+                flash = "Reasoning (${ReasoningLevels.info(norm).shortLabel}) saved on this phone."
+                true
+            } else false
+        }) {
+            learn(sctl().save(BotUpdate(brain = brain, reasoningLevel = norm, fastMode = fastMode)))
+            runCatching { ctl().refreshTeam() }
+            flash = "Model and reasoning saved."
+        }
+    }
     /** An alert switch: kept on the service when it keeps them (shared with the desktop), else on this phone. */
     fun setAlert(botId: String, kind: AlertKind, on: Boolean) {
         val keeps = settings.settings.valueOrNull?.takeIf { it.bot.id == botId }?.voice
@@ -904,15 +998,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             controller?.notSent("private mode needs the service's bot-settings version, which this one is not on yet. Switch private mode off to send it normally.")
             return
         }
+        val chatKey = chiefChatKey()
+        val (effectiveLevel, _) = effectiveReasoning("chief", chatKey)
+        val effectiveFast = effectiveFastMode("chief", chatKey)
         if (privateMode) {
             run(onNeedsConfirmation = { warning ->
                 PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true, attachments = attachments) }, cancelled = { controller?.notSent(warning) })
-            }) { ctl().sendPrivate(wire, brain, confirmWarning, attachments = attachments) }
+            }) { ctl().sendPrivate(wire, brain, confirmWarning, attachments = attachments, reasoningLevel = effectiveLevel, fastMode = effectiveFast) }
             return
         }
         run(onNeedsConfirmation = { warning ->
             PendingConfirm(warning, retry = { sendChief(text, confirmWarning = true, attachments = attachments) }, cancelled = { controller?.notSent(warning) })
-        }) { ctl().sendToChief(wire, confirmWarning, brain, attachments = attachments) }
+        }) { ctl().sendToChief(wire, confirmWarning, brain, attachments = attachments, reasoningLevel = effectiveLevel, fastMode = effectiveFast) }
     }
 
     /** A message in a bot's chat: a task for that bot, continuing the open thread or starting one. */
@@ -931,10 +1028,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (vision.state == VisionState.AUTO_SWITCHED) {
             flash = "Using ${vision.effectiveLabel} for image attachment."
         }
+        val botId = crew.openBot?.bot?.id ?: "chief"
+        val chatKey = threadChatKey(botId)
+        val (effectiveLevel, _) = effectiveReasoning(botId, chatKey)
+        val effectiveFast = effectiveFastMode(botId, chatKey)
         run(onDone = { working = false }, onNeedsConfirmation = { warning ->
             PendingConfirm(warning, retry = { sendBot(text, confirmWarning = true, attachments = attachments) })
         }) {
-            val sent = ctl().sendToBot(wire, confirmWarning, attachments = attachments, brain = brainOverride)
+            val sent = ctl().sendToBot(wire, confirmWarning, attachments = attachments, brain = brainOverride,
+                reasoningLevel = effectiveLevel, fastMode = effectiveFast)
             if (sent != null) { notice = sent.chief; adoptOpenThread() }
         }
     }

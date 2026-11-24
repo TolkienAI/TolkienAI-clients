@@ -173,6 +173,8 @@ public sealed class ChatReply
     /// <summary>Set when the chief handed the message to a bot instead of answering (no brain was called).</summary>
     [JsonPropertyName("task")] public CrewTask? Task { get; set; }
     [JsonPropertyName("bot")] public Bot? Bot { get; set; }
+    [JsonPropertyName("reasoning_level")] public string? ReasoningLevel { get; set; }
+    [JsonPropertyName("fast_mode")] public bool? FastMode { get; set; }
 }
 
 public sealed class ChatReminder
@@ -275,6 +277,9 @@ public sealed class Bot
     [JsonPropertyName("brain")] public string? Brain { get; set; }
     [JsonPropertyName("brain_effective")] public string? BrainEffective { get; set; }
     [JsonPropertyName("brain_kind")] public string? BrainKind { get; set; }
+    [JsonPropertyName("reasoning_level")] public string? ReasoningLevel { get; set; }
+    [JsonPropertyName("reasoning_effort")] public string? ReasoningEffortAlias { get; set; }
+    [JsonPropertyName("fast_mode")] public bool? FastMode { get; set; }
     [JsonPropertyName("tools")] public List<string> Tools { get; set; } = new();
     /// <summary>Basic abilities map from the service (e.g. web_search: false — OFF by default).</summary>
     [JsonPropertyName("abilities")] public Dictionary<string, bool>? AbilitiesRaw { get; set; }
@@ -295,6 +300,7 @@ public sealed class Bot
     [JsonIgnore] public TaskCounts Tasks => TasksRaw ?? new TaskCounts();
     [JsonIgnore] public BotUsage Usage => UsageRaw ?? new BotUsage();
     [JsonIgnore] public Dictionary<string, bool> Abilities => AbilitiesRaw ?? new Dictionary<string, bool>();
+    [JsonIgnore] public string EffectiveReasoningLevel => ReasoningLevels.NormalizeOrDefault(ReasoningLevel ?? ReasoningEffortAlias);
 
     /// <summary>What an app shows when the service is older than 0.5.0: the chief alone.</summary>
     public static Bot ChiefOnly() => new()

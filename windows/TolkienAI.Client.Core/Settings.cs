@@ -112,6 +112,16 @@ public sealed class ModelSection
     [JsonPropertyName("editable")] public bool Editable { get; set; }
     [JsonPropertyName("note")] public string Note { get; set; } = "";
     [JsonPropertyName("choices")] public List<BrainChoice> Choices { get; set; } = new();
+    [JsonPropertyName("reasoning_level")] public string? ReasoningLevel { get; set; }
+    [JsonPropertyName("reasoning_effort")] public string? ReasoningEffortAlias { get; set; }
+    [JsonPropertyName("effort")] public string? EffortAlias { get; set; }
+    [JsonPropertyName("fast_mode")] public bool? FastMode { get; set; }
+    [JsonPropertyName("fast_mode_supported")] public bool? FastModeSupported { get; set; }
+
+    [JsonIgnore] public string EffectiveReasoningLevel =>
+        ReasoningLevels.NormalizeOrDefault(ReasoningLevel ?? ReasoningEffortAlias ?? EffortAlias);
+    [JsonIgnore] public bool HasReasoningFromService =>
+        !string.IsNullOrWhiteSpace(ReasoningLevel ?? ReasoningEffortAlias ?? EffortAlias) || FastMode is not null;
 }
 
 public sealed class ToolInfo
@@ -164,6 +174,8 @@ public sealed class SettingsChange
     public Look? Look { get; init; }
     public string? Soul { get; init; }
     public string? Brain { get; init; }
+    public string? ReasoningLevel { get; init; }
+    public bool? FastMode { get; init; }
     public IReadOnlyList<string>? Tools { get; init; }
     public IReadOnlyList<string>? AskFirst { get; init; }
     public IReadOnlyDictionary<string, bool>? Doors { get; init; }
@@ -196,7 +208,11 @@ public sealed class SettingsChange
         if (avatar.Count > 0) identity["avatar"] = avatar;
         if (identity.Count > 0) body["identity"] = identity;
         if (Soul is not null) body["soul"] = new Dictionary<string, object?> { ["text"] = Soul };
-        if (Brain is not null) body["model"] = new Dictionary<string, object?> { ["brain"] = Brain.Length == 0 ? null : Brain };
+        var model = new Dictionary<string, object?>();
+        if (Brain is not null) model["brain"] = Brain.Length == 0 ? null : Brain;
+        if (ReasoningLevel is not null) model["reasoning_level"] = ReasoningLevels.NormalizeOrDefault(ReasoningLevel);
+        if (FastMode is not null) model["fast_mode"] = FastMode.Value;
+        if (model.Count > 0) body["model"] = model;
         var perms = new Dictionary<string, object?>();
         if (Tools is not null) perms["tools"] = Tools.ToArray();
         if (AskFirst is not null) perms["ask_first"] = AskFirst.ToArray();

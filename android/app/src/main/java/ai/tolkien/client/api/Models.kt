@@ -109,6 +109,8 @@ data class ChatReply(
     val task: CrewTask? = null, val bot: Bot? = null,
     /** The service's own word on a private-mode turn: true = it was Q&A only; null = it did not say. */
     val privateHonoured: Boolean? = null,
+    val reasoningLevel: String? = null,
+    val fastMode: Boolean? = null,
 )
 
 data class HistoryMessage(
@@ -190,7 +192,11 @@ data class Bot(
     val lastActivity: LastActivity?, val threadCount: Int, val tasks: TaskCounts,
     val usageSinceReset: Bucket, val usageAllTime: Bucket,
     val createdAt: String, val updatedAt: String,
+    val reasoningLevel: String? = null,
+    val fastMode: Boolean? = null,
 ) {
+    val effectiveReasoningLevel: String get() = ReasoningLevels.normalizeOrDefault(reasoningLevel)
+
     companion object {
         fun from(o: JsonObject): Bot {
             val last = o.obj("last_activity")
@@ -204,6 +210,8 @@ data class Bot(
                 threadCount = o.long("thread_count").toInt(), tasks = TaskCounts.from(o.obj("tasks")),
                 usageSinceReset = Bucket.from(usage?.obj("since_reset")), usageAllTime = Bucket.from(usage?.obj("all_time")),
                 createdAt = o.str("created_at"), updatedAt = o.str("updated_at"),
+                reasoningLevel = ReasoningLevels.fromJson(o),
+                fastMode = o.optBool("fast_mode"),
             )
         }
 

@@ -48,6 +48,14 @@ public sealed class LocalPrefs
     [JsonPropertyName("free_stt_engine")] public string? FreeSttEngine { get; set; }
     /// <summary>Local read-aloud toggle on this PC using free speech engines.</summary>
     [JsonPropertyName("local_read_aloud")] public bool LocalReadAloud { get; set; }
+    /// <summary>Local fallback cache of per-bot default reasoning levels (service wins when present).</summary>
+    [JsonPropertyName("bot_reasoning_defaults")] public Dictionary<string, string> BotReasoningDefaults { get; set; } = new();
+    /// <summary>Local fallback cache of per-bot Fast mode defaults (service wins when present).</summary>
+    [JsonPropertyName("bot_fast_mode_defaults")] public Dictionary<string, bool> BotFastModeDefaults { get; set; } = new();
+    /// <summary>Per-chat reasoning overrides on this PC (keyed by "chief" or thread id).</summary>
+    [JsonPropertyName("chat_reasoning_overrides")] public Dictionary<string, string?> ChatReasoningOverrides { get; set; } = new();
+    /// <summary>Per-chat Fast mode overrides on this PC (keyed by "chief" or thread id).</summary>
+    [JsonPropertyName("chat_fast_mode_overrides")] public Dictionary<string, bool?> ChatFastModeOverrides { get; set; } = new();
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 
@@ -64,6 +72,10 @@ public sealed class LocalPrefs
             prefs.MessageReactions ??= new();
             prefs.PinnedMessages ??= new();
             prefs.DismissedFirstRun ??= new(); // a file that says "avatar_templates": null
+            prefs.BotReasoningDefaults ??= new();
+            prefs.BotFastModeDefaults ??= new();
+            prefs.ChatReasoningOverrides ??= new();
+            prefs.ChatFastModeOverrides ??= new();
             return prefs;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new LocalPrefs(); }

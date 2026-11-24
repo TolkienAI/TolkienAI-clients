@@ -1085,7 +1085,8 @@ public partial class MainWindow
             ? (detail.Model?.Note is { Length: > 0 } note ? note : "The chief runs on the default LLM (brain) set in the service's settings.")
               + (editable ? " The chat's own LLM (brain) picker (in its header) still picks another one for your messages on this PC." : " The chat's own LLM (brain) picker (in its header) can pick another for your messages.")
             : "Which LLM (brain) this bot's tasks run on. One that cannot answer now is shown with what it needs.";
-        PanelModelSave.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        PanelModelSave.Visibility = Visibility.Visible;
+        FillReasoningSection(detail);
     }
 
     private string PickedBrain => (PanelBrains.ItemsSource as IEnumerable<Choice>)?.FirstOrDefault(c => c.On)?.Name ?? "";
@@ -1094,7 +1095,9 @@ public partial class MainWindow
     {
         if (PanelBot is not { } bot || SaveModel is null || PanelBrains.ItemsSource is null) return;
         var picked = PickedBrain;
-        SaveModel.IsEnabled = PanelDetail is { } md && CanEditModel(md) && picked != (bot.Brain ?? "") && !_working;
+        var brainChanged = PanelDetail is { } md && CanEditModel(md) && picked != (bot.Brain ?? "");
+        var reasoningChanged = PanelDetail is { } rd && HasReasoningChanged(rd);
+        SaveModel.IsEnabled = (brainChanged || reasoningChanged) && !_working;
         var abliterated = picked.Length > 0 && (PanelDetail?.Model?.Choices.FirstOrDefault(c => c.Name == picked)?.Kind == "abliterated"
                                                 || _lastStatus?.Brains.TryGetValue(picked, out var b) == true && b.Kind == "abliterated");
         PanelBrainWarning.Text = abliterated
@@ -1112,8 +1115,26 @@ public partial class MainWindow
 
     private async void OnSaveModel(object sender, RoutedEventArgs e)
     {
-        if (PanelBot is { } bot && _crew is not null)
-            await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Brain: PickedBrain)), SavedModel, FillModel, UpdateModelSave);
+        if (PanelBot is not { } bot || PanelDetail is not { } detail || _crew is null) return;
+        var pickedBrain = PickedBrain;
+        var brainChanged = CanEditModel(detail) && pickedBrain != (bot.Brain ?? "");
+        var pickedLevel = PickedReasoningLevel;
+        var pickedFast = PickedFastMode;
+        var reasoningChanged = HasReasoningChanged(detail);
+        await SaveStepAsync(async () =>
+        {
+            if (brainChanged && reasoningChanged && detail.HasSettings && _client is not null)
+            {
+                await SaveBotReasoningAsync(detail, pickedLevel, pickedFast);
+                await _crew.EditBotAsync(bot.Id, new BotFields(Brain: pickedBrain));
+            }
+            else
+            {
+                if (brainChanged) await _crew.EditBotAsync(bot.Id, new BotFields(Brain: pickedBrain));
+                if (reasoningChanged) await SaveBotReasoningAsync(detail, pickedLevel, pickedFast);
+            }
+        }, SavedModel, FillModel, UpdateModelSave);
+        UpdateReasoningChip();
     }
 
     // ================================================================== Permissions

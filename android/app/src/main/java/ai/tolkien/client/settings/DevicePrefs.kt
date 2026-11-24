@@ -59,6 +59,39 @@ class DevicePrefs(context: Context) {
     fun alert(botId: String, kind: AlertKind): Boolean = prefs.getBoolean("alert.$botId.${kind.name}", false)
     fun setAlert(botId: String, kind: AlertKind, on: Boolean) = prefs.edit().putBoolean("alert.$botId.${kind.name}", on).apply()
 
+    /** Per-bot reasoning default fallback when the service does not store reasoning_level yet. */
+    fun botReasoning(botId: String): String? = prefs.getString("bot_reasoning.$botId", null)?.takeIf { it.isNotBlank() }
+    fun setBotReasoning(botId: String, level: String?) {
+        val ed = prefs.edit()
+        if (level.isNullOrBlank()) ed.remove("bot_reasoning.$botId") else ed.putString("bot_reasoning.$botId", level)
+        ed.apply()
+    }
+
+    fun botFastMode(botId: String): Boolean? =
+        if (prefs.contains("bot_fast.$botId")) prefs.getBoolean("bot_fast.$botId", false) else null
+    fun setBotFastMode(botId: String, on: Boolean?) {
+        val ed = prefs.edit()
+        if (on == null) ed.remove("bot_fast.$botId") else ed.putBoolean("bot_fast.$botId", on)
+        ed.apply()
+    }
+
+    /** Per-chat reasoning override ("chief" or thread/bot key); null = inherit bot default. */
+    fun chatReasoningOverride(chatKey: String): String? =
+        prefs.getString("chat_reasoning.$chatKey", null)?.takeIf { it.isNotBlank() }
+    fun setChatReasoningOverride(chatKey: String, level: String?) {
+        val ed = prefs.edit()
+        if (level.isNullOrBlank()) ed.remove("chat_reasoning.$chatKey") else ed.putString("chat_reasoning.$chatKey", level)
+        ed.apply()
+    }
+
+    fun chatFastModeOverride(chatKey: String): Boolean? =
+        if (prefs.contains("chat_fast.$chatKey")) prefs.getBoolean("chat_fast.$chatKey", false) else null
+    fun setChatFastModeOverride(chatKey: String, on: Boolean?) {
+        val ed = prefs.edit()
+        if (on == null) ed.remove("chat_fast.$chatKey") else ed.putBoolean("chat_fast.$chatKey", on)
+        ed.apply()
+    }
+
     fun clear() = prefs.edit().clear().apply()
 }
 

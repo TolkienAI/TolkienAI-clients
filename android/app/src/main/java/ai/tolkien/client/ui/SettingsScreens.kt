@@ -1,5 +1,7 @@
 package ai.tolkien.client.ui
 
+import ai.tolkien.client.api.ReasoningLevels
+
 import ai.tolkien.client.AppViewModel
 import ai.tolkien.client.Screen
 import ai.tolkien.client.Section
@@ -261,7 +263,13 @@ private fun summary(vm: AppViewModel, sec: Section): String {
             if (mine.isEmpty()) "none for this bot" else "${plural(mine.size, "routine")} · ${mine.count { it.enabled }} on"
         }
         Section.Commands -> brief(st.commands) { l -> if (l.isEmpty()) "none yet · they work in every chat" else l.joinToString(" ") { "/" + it.name } }
-        Section.Model -> (s?.model?.effective ?: bot.brainEffective).ifBlank { "—" } + if ((s?.brain ?: bot.brain) == null) " (the chief's default)" else ""
+        Section.Model -> {
+            val brainPart = (s?.model?.effective ?: bot.brainEffective).ifBlank { "—" } +
+                if ((s?.brain ?: bot.brain) == null) " (the chief's default)" else ""
+            val rInfo = ReasoningLevels.info(vm.botReasoningDefault(bot.id))
+            val fast = if (vm.botFastModeDefault(bot.id)) " · Fast" else ""
+            "$brainPart · Reasoning: ${rInfo.shortLabel}$fast"
+        }
         Section.Permissions -> if (s == null) "…" else if (bot.isChief) "every tool" else if (s.tools.isEmpty()) "chat-only — no tools"
             else "${plural(s.tools.size, "tool")} on" + (s.permissions?.askFirst?.takeIf { it.isNotEmpty() }?.let { " · ${it.size} ask first" } ?: "")
         Section.Access -> when {
@@ -632,36 +640,86 @@ private fun ModelSection(vm: AppViewModel) {
     val bot = settings.bot
     val m = settings.model
     val status = vm.status
-    // The service's own list (every configured brain, plus ChatGPT, Gemini and Radium when they are not);
-    // on an older service, the brains /api/status reports.
     val rows: List<Triple<String, String, String>> = m?.choices?.map { c ->
         Triple(c.name, c.label.ifBlank { c.name }, if (c.available) listOf(c.name, c.model, c.kind.takeIf { it != "standard" } ?: "").filter { it.isNotBlank() }.joinToString(" · ")
             else "unavailable — ${c.missing.ifBlank { c.state }}")
     } ?: Brains.options(status?.brains ?: emptyList()).map { o -> Triple(o.name, o.title, if (o.available) o.detail else "${o.detail} — unavailable: ${o.why}") }
     val available = m?.choices?.filter { it.available }?.map { it.name }?.toSet()
         ?: Brains.options(status?.brains ?: emptyList()).filter { it.available }.map { it.name }.toSet()
-    val editable = (m?.editable ?: true) && !bot.isChief
-    val start = settings.brain ?: ""
-    var choice by rememberSaveable(bot.id, start) { mutableStateOf(start) }
-    SectionPage(action = if (!editable) null else ({ SaveBar(vm, choice != start, "Save brain") { vm.saveBot(BotUpdate(brain = choice), "Brain saved.") } })) {
-        Faint(if (bot.isChief) "The chief runs on the service's default brain${status?.defaultBrain?.takeIf { it.isNotBlank() }?.let { " — $it today" } ?: ""}. " +
-            "To use another brain for one chat, pick it from the chip above the chief's composer."
-        else "Which brain ${bot.name}'s tasks run on. A brain that is not available cannot be picked; it says what is missing.")
-        if (!bot.isChief) BrainChoice("The chief's default" + (status?.defaultBrain?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""),
-            "follows whatever the service's default brain is", choice == "", editable) { choice = "" }
-        rows.forEach { (name, title, detail) ->
-            BrainChoice(title, detail, if (bot.isChief) name == (m?.effective ?: status?.defaultBrain) else choice == name, editable && name in available) { choice = name }
+    val brainEditable = (m?.editable ?: true) && !bot.isChief
+    val startBrain = settings.brain ?: ""
+    val startReasoning = vm.botReasoningDefault(bot.id)
+    val startFast = vm.botFastModeDefault(bot.id)
+    var choice by rememberSaveable(bot.id, startBrain) { mutableStateOf(startBrain) }
+    var reasoning by rememberSaveable(bot.id, startReasoning) { mutableStateOf(startReasoning) }
+    var fastMode by rememberSaveable(bot.id, startFast) { mutableStateOf(startFast) }
+    val brainChanged = brainEditable && choice != startBrain
+    val reasoningChanged = reasoning != startReasoning
+    val fastChanged = fastMode != startFast
+    val anyChanged = brainChanged || reasoningChanged || fastChanged
+    SectionPage(action = {
+        SaveBar(vm, anyChanged, "Save model & reasoning") {
+            vm.saveModelSettings(
+                botId = bot.id,
+                brain = if (brainChanged) choice else null,
+                reasoningLevel = reasoning,
+                fastMode = fastMode,
+            )
         }
-        if (rows.isEmpty()) Faint("The list of brains has not been read yet — open Status once, or wait a moment.")
-        // An older service lists only the brains it has configured: say plainly which of the expected ones are not.
-        val absent = listOf("chatgpt" to "ChatGPT", "gemini" to "Gemini", "radium" to "Radium").filter { (n, _) -> rows.none { it.first == n } }
-        if (m == null && rows.isNotEmpty() && absent.isNotEmpty()) Faint("Not set up on your service: ${absent.joinToString(", ") { it.second }} — " +
-            "the service does not list ${if (absent.size == 1) "it" else "them"}, so ${if (absent.size == 1) "it" else "they"} cannot be picked. " +
-            "A brain needs its entry in the service's config and its API key in your service vault.")
-        m?.note?.takeIf { it.isNotBlank() }?.let { Faint(it) }
-        val kind = m?.choices?.firstOrNull { it.name == choice }?.kind ?: status?.brains?.firstOrNull { it.name == choice }?.kind
-        if (kind == "abliterated") Text("An abliterated brain: every task for ${bot.name} will show its warning and wait for you to confirm. Short jobs only.",
-            color = cs.tertiary, style = MaterialTheme.typography.bodySmall)
+    }) {
+        SettingCard("Brain", subtitle = if (bot.isChief)
+            "The chief runs on the service's default brain${status?.defaultBrain?.takeIf { it.isNotBlank() }?.let { " — $it today" } ?: ""}. To use another brain for one chat, pick it from the chip above the chief's composer."
+        else "Which brain ${bot.name}'s tasks run on. A brain that is not available cannot be picked; it says what is missing.") {
+            if (!bot.isChief) BrainChoice("The chief's default" + (status?.defaultBrain?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""),
+                "follows whatever the service's default brain is", choice == "", brainEditable) { choice = "" }
+            rows.forEach { (name, title, detail) ->
+                BrainChoice(title, detail, if (bot.isChief) name == (m?.effective ?: status?.defaultBrain) else choice == name, brainEditable && name in available) { choice = name }
+            }
+            if (rows.isEmpty()) Faint("The list of brains has not been read yet — open Status once, or wait a moment.")
+            val absent = listOf("chatgpt" to "ChatGPT", "gemini" to "Gemini", "radium" to "Radium").filter { (n, _) -> rows.none { it.first == n } }
+            if (m == null && rows.isNotEmpty() && absent.isNotEmpty()) Faint("Not set up on your service: ${absent.joinToString(", ") { it.second }} — " +
+                "the service does not list ${if (absent.size == 1) "it" else "them"}, so ${if (absent.size == 1) "it" else "they"} cannot be picked. " +
+                "A brain needs its entry in the service's config and its API key in your service vault.")
+            m?.note?.takeIf { it.isNotBlank() }?.let { Faint(it) }
+            val kind = m?.choices?.firstOrNull { it.name == choice }?.kind ?: status?.brains?.firstOrNull { it.name == choice }?.kind
+            if (kind == "abliterated") Text("An abliterated brain: every task for ${bot.name} will show its warning and wait for you to confirm. Short jobs only.",
+                color = cs.tertiary, style = MaterialTheme.typography.bodySmall)
+        }
+
+        SettingCard("Reasoning level", subtitle = "How deeply ${bot.name} thinks by default before answering. You can also override this for any single chat from the Reasoning chip above the composer.") {
+            ReasoningLevels.all.forEach { lvl ->
+                val selected = reasoning == lvl.id
+                Surface(
+                    color = if (selected) cs.primaryContainer.copy(alpha = 0.45f) else cs.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (selected) cs.primary else cs.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { reasoning = lvl.id }
+                        .semantics { contentDescription = "Reasoning level ${lvl.title}" },
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
+                        RadioButton(selected, { reasoning = lvl.id })
+                        Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(lvl.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                            Text(lvl.whatItIs, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                            Text("Use for: ${lvl.whenToUse}", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                            Text("Avoid for: ${lvl.whenNotToUse}", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingCard(ReasoningLevels.FAST_MODE_TITLE, subtitle = ReasoningLevels.FAST_MODE_DESCRIPTION) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Use Fast mode by default for ${bot.name}", style = MaterialTheme.typography.bodyLarge)
+                    Faint(if (m?.fastModeSupported == false) "This model does not currently offer priority Fast mode; the toggle will apply when supported."
+                        else "Separate from reasoning depth — you can pair Fast mode with any reasoning level.")
+                }
+                Switch(fastMode, { fastMode = it },
+                    modifier = Modifier.semantics { contentDescription = "Fast mode default on or off" })
+            }
+        }
     }
 }
 

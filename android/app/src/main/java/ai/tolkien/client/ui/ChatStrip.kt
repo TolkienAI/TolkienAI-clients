@@ -3,7 +3,11 @@ package ai.tolkien.client.ui
 import ai.tolkien.client.AppViewModel
 import ai.tolkien.client.Section
 import ai.tolkien.client.api.Bot
+import ai.tolkien.client.api.ReasoningLevels
+import ai.tolkien.client.crew.CrewController
 import ai.tolkien.client.settings.Brains
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -61,9 +65,106 @@ private fun StripChip(icon: ImageVector, text: String, tone: Tone = Tone.Neutral
 /** Above the chief's composer: which brain answers, private mode, and the token counter. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun ReasoningPickerSheet(
+    botName: String,
+    botDefaultLevel: String,
+    botDefaultFast: Boolean,
+    chatOverrideLevel: String?,
+    chatOverrideFast: Boolean?,
+    onSelectLevel: (String?) -> Unit,
+    onToggleFast: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val defaultInfo = ReasoningLevels.info(botDefaultLevel)
+    val effectiveFast = chatOverrideFast ?: botDefaultFast
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainerLow,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Reasoning for this chat", style = MaterialTheme.typography.titleLarge)
+            Faint("Applies only to this chat. Leave on $botName's default, or override it here without changing the bot's saved default.")
+
+            Surface(
+                color = if (chatOverrideLevel == null) cs.primaryContainer.copy(alpha = 0.45f) else cs.surfaceContainer,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (chatOverrideLevel == null) cs.primary else cs.outlineVariant),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onSelectLevel(null); onDismiss() }
+                    .semantics { contentDescription = "Use bot default reasoning" },
+            ) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(chatOverrideLevel == null, { onSelectLevel(null); onDismiss() })
+                    Column(Modifier.weight(1f)) {
+                        Text("Use $botName's default (${defaultInfo.shortLabel})", style = MaterialTheme.typography.titleSmall)
+                        Faint("Follows whatever is set in $botName's Model settings.")
+                    }
+                }
+            }
+
+            ReasoningLevels.all.forEach { lvl ->
+                val selected = chatOverrideLevel == lvl.id
+                Surface(
+                    color = if (selected) cs.primaryContainer.copy(alpha = 0.45f) else cs.surfaceContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (selected) cs.primary else cs.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onSelectLevel(lvl.id); onDismiss() }
+                        .semantics { contentDescription = "Override reasoning to ${lvl.title}" },
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
+                        RadioButton(selected, { onSelectLevel(lvl.id); onDismiss() })
+                        Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(lvl.title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                            Text(lvl.whatItIs, style = MaterialTheme.typography.bodySmall, color = cs.onSurface)
+                            Text("Use for: ${lvl.whenToUse}", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                            Text("Avoid for: ${lvl.whenNotToUse}", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = cs.outlineVariant)
+            Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, cs.outlineVariant),
+                modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(ReasoningLevels.FAST_MODE_TITLE, style = MaterialTheme.typography.titleSmall)
+                        Faint(ReasoningLevels.FAST_MODE_DESCRIPTION)
+                    }
+                    Switch(effectiveFast, { onToggleFast(it) },
+                        modifier = Modifier.semantics { contentDescription = "Fast mode for this chat" })
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun ChiefStrip(vm: AppViewModel) {
     val cs = MaterialTheme.colorScheme
     var picking by remember { mutableStateOf(false) }
+    var pickingReasoning by remember { mutableStateOf(false) }
+    val chiefChatKey = vm.chiefChatKey()
+    val chiefSessionId = if (vm.privateMode) "android-${vm.nodeId}-private" else "android-${vm.nodeId}"
+    val chiefDefaultLevel = vm.botReasoningDefault("chief")
+    val chiefDefaultFast = vm.botFastModeDefault("chief")
+    val chiefOverrideLevel = vm.chatReasoningOverride(chiefChatKey)
+    val chiefOverrideFast = vm.chatFastModeOverride(chiefChatKey)
+    val chiefEffectiveFast = chiefOverrideFast ?: chiefDefaultFast
+    if (pickingReasoning) ReasoningPickerSheet(
+        botName = "TolkienAI",
+        botDefaultLevel = chiefDefaultLevel,
+        botDefaultFast = chiefDefaultFast,
+        chatOverrideLevel = chiefOverrideLevel,
+        chatOverrideFast = chiefOverrideFast,
+        onSelectLevel = { vm.setChatReasoning(chiefChatKey, chiefSessionId, it) },
+        onToggleFast = { vm.setChatFastMode(chiefChatKey, chiefSessionId, it) },
+        onDismiss = { pickingReasoning = false },
+    )
     val status = vm.status
     val default = status?.defaultBrain.orEmpty()
     val picked = vm.chatBrain
@@ -94,6 +195,12 @@ fun ChiefStrip(vm: AppViewModel) {
         val brainText = if (picked.isBlank()) "brain: ${default.ifBlank { "default" }}" else "brain: $picked"
         StripChip(Ico.Chip, brainText + if (pickedStatus != null && !pickedStatus.ready) " · not ready" else "",
             if (pickedStatus != null && !pickedStatus.ready) Tone.Warn else Tone.Neutral, "Pick the brain for this chat") { picking = true }
+        StripChip(
+            Ico.Spark,
+            ReasoningLevels.formatChip(chiefOverrideLevel, chiefDefaultLevel, chiefEffectiveFast),
+            if (chiefOverrideLevel != null || chiefEffectiveFast) Tone.Accent else Tone.Neutral,
+            "Pick reasoning level and Fast mode for this chat",
+        ) { pickingReasoning = true }
         Surface(color = if (vm.privateMode) cs.tertiaryContainer else cs.surfaceContainerHigh, shape = RoundedCornerShape(50),
             border = BorderStroke(1.dp, if (vm.privateMode) cs.tertiary else cs.outlineVariant)) {
             Row(Modifier.padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
@@ -118,12 +225,36 @@ fun ChiefStrip(vm: AppViewModel) {
 /** Above a bot's composer: its brain (tap to change it) and its token counter. */
 @Composable
 fun ThreadStrip(vm: AppViewModel, bot: Bot) {
+    var pickingReasoning by remember { mutableStateOf(false) }
+    val chatKey = vm.threadChatKey(bot.id)
+    val threadSession = vm.crew.openThreadId?.takeIf { it.isNotBlank() && it != CrewController.NEW_THREAD }
+    val botDefaultLevel = vm.botReasoningDefault(bot.id)
+    val botDefaultFast = vm.botFastModeDefault(bot.id)
+    val overrideLevel = vm.chatReasoningOverride(chatKey)
+    val overrideFast = vm.chatFastModeOverride(chatKey)
+    val effectiveFast = overrideFast ?: botDefaultFast
+    if (pickingReasoning) ReasoningPickerSheet(
+        botName = bot.name,
+        botDefaultLevel = botDefaultLevel,
+        botDefaultFast = botDefaultFast,
+        chatOverrideLevel = overrideLevel,
+        chatOverrideFast = overrideFast,
+        onSelectLevel = { vm.setChatReasoning(chatKey, threadSession, it) },
+        onToggleFast = { vm.setChatFastMode(chatKey, threadSession, it) },
+        onDismiss = { pickingReasoning = false },
+    )
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         StripChip(Ico.Chip, "brain: ${bot.brainEffective.ifBlank { "default" }}" + if (bot.brain == null) " (chief's default)" else "",
             if (bot.brainKind == "abliterated") Tone.Warn else Tone.Neutral, "Change ${bot.name}'s brain") {
             vm.openSettings(bot.id); vm.openSection(Section.Model)
         }
+        StripChip(
+            Ico.Spark,
+            ReasoningLevels.formatChip(overrideLevel, botDefaultLevel, effectiveFast),
+            if (overrideLevel != null || effectiveFast) Tone.Accent else Tone.Neutral,
+            "Pick reasoning level and Fast mode for this chat with ${bot.name}",
+        ) { pickingReasoning = true }
         StripChip(Ico.Bars, "${compact(bot.usageSinceReset.totalTokens)} tokens since reset · ${compact(bot.usageAllTime.totalTokens)} all time",
             Tone.Neutral, "${bot.name}'s token counter") { vm.openSettings(bot.id); vm.openSection(Section.Usage) }
     }

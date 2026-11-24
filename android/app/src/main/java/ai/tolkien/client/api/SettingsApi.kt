@@ -38,7 +38,11 @@ internal fun updateBody(u: BotUpdate): JsonObject {
     u.look?.let { identity["avatar"] = lookJson(it) }
     if (identity.isNotEmpty()) body["identity"] = JsonObject(identity)
     u.soul?.let { body["soul"] = o("text" to JsonPrimitive(it)) }
-    u.brain?.let { body["model"] = o("brain" to if (it.isEmpty()) JsonNull else JsonPrimitive(it)) }
+    val model = linkedMapOf<String, JsonElement>()
+    u.brain?.let { model["brain"] = if (it.isEmpty()) JsonNull else JsonPrimitive(it) }
+    ReasoningLevels.normalize(u.reasoningLevel)?.let { model["reasoning_level"] = JsonPrimitive(it) }
+    u.fastMode?.let { model["fast_mode"] = JsonPrimitive(it) }
+    if (model.isNotEmpty()) body["model"] = JsonObject(model)
     val perms = linkedMapOf<String, JsonElement>()
     u.tools?.let { perms["tools"] = strs(it) }
     u.askFirst?.let { perms["ask_first"] = strs(it) }
@@ -82,6 +86,7 @@ suspend fun ApiClient.saveBot(token: String, id: String, u: BotUpdate): BotSetti
         if (u.askFirst?.isNotEmpty() == true) add("which tools ask you first")
         if (u.doors != null || u.devices != null) add("access (doors and devices)")
         if (u.readAloud != null || u.voice != null || u.alerts != null) add("voice and alerts")
+        if (u.reasoningLevel != null || u.fastMode != null) add("reasoning level and fast mode")
         if ((u.soul?.length ?: 0) > 2000) add("a soul longer than 2,000 characters")
     }
     if (needsPut.isNotEmpty()) throw ApiException(405, "not_supported",
@@ -90,6 +95,22 @@ suspend fun ApiClient.saveBot(token: String, id: String, u: BotUpdate): BotSetti
     editBot(token, id, BotFields(name = u.name, role = u.blurb, avatarColor = look?.color?.ifBlank { null },
         avatarGlyph = look?.glyph?.ifBlank { null }, personality = u.soul, brain = u.brain, tools = u.tools, group = u.group))
     return botSettings(token, id)
+}
+
+/** Per-chat reasoning override & Fast mode. Older services without this endpoint return 404/405/501 and are ignored gracefully. */
+suspend fun ApiClient.setSessionReasoning(
+    token: String, sessionId: String, reasoningLevel: String?, fastMode: Boolean?,
+): Boolean {
+    val body = linkedMapOf<String, JsonElement>()
+    val norm = ReasoningLevels.normalize(reasoningLevel)
+    body["reasoning_level"] = if (norm != null) JsonPrimitive(norm) else JsonNull
+    if (fastMode != null) body["fast_mode"] = JsonPrimitive(fastMode)
+    return try {
+        call("PUT", "/api/v1/sessions/${enc(sessionId)}/reasoning", token, JsonObject(body))
+        true
+    } catch (e: ApiException) {
+        if (e.isMissingEndpoint) false else throw e
+    }
 }
 
 // ---- the uploaded picture ----

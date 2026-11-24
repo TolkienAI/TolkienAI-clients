@@ -59,7 +59,13 @@ data class ModelSettings(
     /** The bot's own brain; null = the chief's default. */
     val brain: String?, val effective: String, val kind: String, val editable: Boolean, val note: String,
     val choices: List<BrainChoice>,
-)
+    val reasoningLevel: String? = null,
+    val fastMode: Boolean? = null,
+    val fastModeSupported: Boolean = true,
+) {
+    val effectiveReasoningLevel: String get() = ReasoningLevels.normalizeOrDefault(reasoningLevel)
+    val hasReasoningFromService: Boolean get() = ReasoningLevels.normalize(reasoningLevel) != null || fastMode != null
+}
 
 /** A tool the bot can be given, with the service's words on what runs without asking. */
 data class ToolInfo(val name: String, val family: String, val description: String, val policy: String)
@@ -122,7 +128,10 @@ data class BotSettings(
                     m.objs("choices").map { c ->
                         BrainChoice(c.str("name"), c.str("label"), c.str("kind"), c.str("model"), c.str("state"),
                             c.optBool("configured") ?: true, c.bool("available"), c.str("missing"))
-                    })
+                    },
+                    reasoningLevel = ReasoningLevels.fromJson(m) ?: ReasoningLevels.fromJson(o.obj("bot")),
+                    fastMode = m.optBool("fast_mode") ?: o.obj("bot")?.optBool("fast_mode"),
+                    fastModeSupported = m.optBool("fast_mode_supported") ?: true)
             }
             val perms = o.obj("permissions")?.let { p ->
                 PermissionSettings(p.strList("tools"), p.strList("ask_first"), p.optBool("editable") ?: true,
@@ -159,6 +168,8 @@ data class BotUpdate(
     val soul: String? = null,
     /** "" = the chief's default brain (sent as JSON null). */
     val brain: String? = null,
+    val reasoningLevel: String? = null,
+    val fastMode: Boolean? = null,
     val tools: List<String>? = null, val askFirst: List<String>? = null,
     val doors: Map<String, Boolean>? = null, val devices: DeviceRule? = null,
     val readAloud: Boolean? = null, val voice: String? = null, val alerts: Map<String, Boolean>? = null,
