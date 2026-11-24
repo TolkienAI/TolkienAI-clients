@@ -626,6 +626,26 @@ public partial class MainWindow
     {
         TopicList.ItemsSource = topics.Select(t => new FileRow { Key = t.Name, Name = t.Name + ".md", Line = $"{Words.Bytes(t.Bytes)} · {Words.Ago(t.UpdatedAt)}" }).ToList();
         TopicsEmpty.Visibility = topics.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (PanelBot is { } bot) FillNeverRelearn(bot.Id);
+    }
+
+    /// <summary>
+    /// Topics marked "don't relearn" on this PC (LocalPrefs, device-only — the service has no relearn-prevention
+    /// flag, so this is never enforced server-side).
+    /// </summary>
+    private void FillNeverRelearn(string botId)
+    {
+        var names = _prefs.NeverRelearnTopics.TryGetValue(botId, out var list) ? list : new List<string>();
+        NeverRelearnList.ItemsSource = names.Select(n => new FileRow { Key = n, Name = n }).ToList();
+        NeverRelearnEmpty.Visibility = names.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NeverRelearnSection.Visibility = names.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnAllowRelearn(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FileRow row } || PanelBot is not { } bot) return;
+        _prefs.SetNeverRelearn(bot.Id, row.Key, false);
+        FillNeverRelearn(bot.Id);
     }
 
     private async Task RefreshMemoryListsAsync(string botId)
@@ -699,7 +719,9 @@ public partial class MainWindow
     private async void OnDeleteTopic(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: FileRow row } || PanelBot is not { } bot || _client is null) return;
-        if (!await AskAsync($"Delete {row.Name}?", "The change is recorded under Changes, where Undo puts it back.", "Delete", "Keep it")) return;
+        if (!await AskAsync($"Delete {row.Name}?", "The change is recorded under Changes, where Undo puts it back.", "Delete", "Keep it",
+                checkbox: "Also don't relearn this topic")) return;
+        if (DialogCheckbox.IsChecked == true) _prefs.SetNeverRelearn(bot.Id, row.Key, true);
         try
         {
             FillTopics(await _client.DeleteTopicAsync(Token, bot.Id, row.Key));

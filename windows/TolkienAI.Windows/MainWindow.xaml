@@ -2812,6 +2812,22 @@
                                                      KeyDown="OnNewTopicKey" AutomationProperties.Name="New topic name" />
                                         </DockPanel>
 
+                                        <TextBlock x:Name="NeverRelearnEmpty" Style="{StaticResource Dim}" FontSize="11.5" Text="Won't relearn (this device): none." Margin="0,8,0,0" />
+                                        <StackPanel x:Name="NeverRelearnSection" Margin="0,8,0,0">
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Text="Won't relearn (this device) — a reminder on this PC only; the service has no setting for it, so a bot could still save a new note with the same name." />
+                                            <ItemsControl x:Name="NeverRelearnList" Focusable="False" Margin="0,4,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:FileRow}">
+                                                        <DockPanel Margin="0,0,0,4">
+                                                            <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnAllowRelearn" Padding="5,2" Content="Allow relearning"
+                                                                    AutomationProperties.Name="{Binding Name, StringFormat='Allow relearning {0}'}" />
+                                                            <TextBlock Text="{Binding Name}" FontFamily="Cascadia Mono, Consolas" FontSize="12" VerticalAlignment="Center" />
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
                                         <TextBlock Style="{StaticResource Label}" Text="DAILY LOGS" Margin="0,16,0,2" />
                                         <TextBlock Style="{StaticResource Dim}" FontSize="12" Text="What the bot did each day: one line for each turn it answered, written by the service. Never added to a conversation." />
                                         <TextBlock x:Name="LogsEmpty" Style="{StaticResource Dim}" FontSize="12.5" Text="No days logged yet — the first line appears after its next answered turn." Margin="0,8,0,0" />

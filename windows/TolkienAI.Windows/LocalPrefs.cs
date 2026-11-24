@@ -58,6 +58,28 @@ public sealed class LocalPrefs
     [JsonPropertyName("chat_reasoning_overrides")] public Dictionary<string, string?> ChatReasoningOverrides { get; set; } = new();
     /// <summary>Per-chat Fast mode overrides on this PC (keyed by "chief" or thread id).</summary>
     [JsonPropertyName("chat_fast_mode_overrides")] public Dictionary<string, bool?> ChatFastModeOverrides { get; set; } = new();
+    /// <summary>
+    /// Memory topics marked "don't relearn" on this PC (bot id -&gt; normalized topic names). The service has no
+    /// relearn-prevention flag, so this is a reminder here only, never enforced server-side.
+    /// </summary>
+    [JsonPropertyName("never_relearn_topics")] public Dictionary<string, List<string>> NeverRelearnTopics { get; set; } = new();
+
+    public bool IsNeverRelearn(string botId, string name) =>
+        NeverRelearnTopics.TryGetValue(botId, out var names) && names.Contains(TolkienAI.Client.NeverRelearnTopics.Normalize(name));
+
+    public void SetNeverRelearn(string botId, string name, bool on)
+    {
+        var normalized = TolkienAI.Client.NeverRelearnTopics.Normalize(name);
+        if (!NeverRelearnTopics.TryGetValue(botId, out var names))
+        {
+            if (!on) return;
+            names = new List<string>();
+            NeverRelearnTopics[botId] = names;
+        }
+        if (on) { if (!names.Contains(normalized)) names.Add(normalized); }
+        else names.Remove(normalized);
+        Save();
+    }
 
     private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 
@@ -78,6 +100,7 @@ public sealed class LocalPrefs
             prefs.BotFastModeDefaults ??= new();
             prefs.ChatReasoningOverrides ??= new();
             prefs.ChatFastModeOverrides ??= new();
+            prefs.NeverRelearnTopics ??= new();
             return prefs;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new LocalPrefs(); }
