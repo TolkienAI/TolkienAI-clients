@@ -2535,6 +2535,13 @@
                         <TextBlock Foreground="{StaticResource Gold}" FontSize="12.5" TextWrapping="Wrap"
                                    Text="This service is older than the bot-settings update, so only Overview, History and Usage can be shown. The rest appears once the service is restarted on the new version." />
                     </Border>
+                    <Border x:Name="SettingsUndoBar" DockPanel.Dock="Top" Background="{StaticResource GoldDim}" CornerRadius="4" Padding="12,9" Margin="12,0,12,8"
+                            Visibility="Collapsed">
+                        <DockPanel>
+                            <Button x:Name="SettingsUndoButton" DockPanel.Dock="Right" Content="Undo" Click="OnUndoSettings" Padding="10,3" />
+                            <TextBlock x:Name="SettingsUndoText" Foreground="{StaticResource Gold}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        </DockPanel>
+                    </Border>
                     <ScrollViewer x:Name="PanelScroll" VerticalScrollBarVisibility="Auto" Padding="12,0,6,12">
                         <StackPanel x:Name="PanelSections">
                             <!-- Overview -->

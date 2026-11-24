@@ -29,6 +29,7 @@ public partial class MainWindow
     private List<NodeInfo>? _nodes;
     private string _nodesProblem = "";
     private string _voiceLoaded = "";
+    private (string BotId, string Label, Func<Task> Undo)? _settingsUndo;
 
     private string Token => _pairing?.Token ?? "";
     private Bot? PanelBot => _crew?.OpenBot?.Bot;
@@ -45,6 +46,7 @@ public partial class MainWindow
         var bot = detail.Bot;
         var chief = bot.IsChief;
         if (chief) _chiefDetail = detail;
+        if (_settingsUndo is not { } u || u.BotId != bot.Id) ClearUndo();
         _filling = true;
         try
         {
@@ -114,6 +116,32 @@ public partial class MainWindow
         line.Text = text;
         line.Foreground = (Brush)Application.Current.Resources[bad ? "Bad" : "Accent"];
         line.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// One-tap undo for a bot-settings save: the service has no undo of its own (checked
+    /// docs/API-CONTRACT.md -- only per-field PATCH/PUT exist), so each save method captures what the
+    /// field(s) held a moment ago and offers putting them straight back in one more save. Only the most
+    /// recent save can be undone, and only for as long as the panel stays on the same bot.
+    /// </summary>
+    private void OfferUndo(string botId, string label, Func<Task> undo)
+    {
+        _settingsUndo = (botId, label, undo);
+        SettingsUndoText.Text = $"Saved {label}.";
+        SettingsUndoBar.Visibility = Visibility.Visible;
+    }
+
+    private void ClearUndo()
+    {
+        _settingsUndo = null;
+        if (SettingsUndoBar is not null) SettingsUndoBar.Visibility = Visibility.Collapsed;
+    }
+
+    private async void OnUndoSettings(object sender, RoutedEventArgs e)
+    {
+        if (_settingsUndo is not { } u || PanelBot?.Id != u.BotId) { ClearUndo(); return; }
+        ClearUndo();
+        await u.Undo();
     }
 
     /// <summary>
@@ -351,20 +379,40 @@ public partial class MainWindow
         if (PanelBot is not { } bot || _client is null || _crew is null) return;
         var fields = IdentityChanges(bot);
         var (drawn, pick) = (_drawn, _pick);
+        var (priorDrawn, priorPick) = (_savedDrawn, _savedPick);
         // The service hears only when the picture goes on or off; the template or the letter is this PC's own.
-        Look? look = null;
+        Look? look = null, priorLook = null;
         if (HasSettings && PanelDetail?.Identity?.Avatar is { } avatar && (drawn == AvatarDraw.Picture) != (avatar.Style == "image"))
         {
+            priorLook = avatar.ToLook();
             look = avatar.ToLook();
             look.Style = drawn switch { AvatarDraw.Picture => "image", AvatarDraw.Letter => "glyph", _ => "mascot" };
         }
+        var undoFields = new BotFields(
+            Name: fields.Name is not null ? bot.Name : null,
+            Role: fields.Role is not null ? bot.Role : null,
+            AvatarGlyph: fields.AvatarGlyph is not null ? bot.Avatar.Glyph : null,
+            Group: fields.Group is not null ? bot.Group : null);
         var saved = await SaveStepAsync(async () =>
         {
             if (!fields.IsEmpty) await _crew.EditBotAsync(bot.Id, fields);
             if (look is not null) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Look = look });
             RememberPick(bot.Id, drawn, pick); // before the card is filled again, so it reads the new choice
         }, SavedIdentity, FillIdentity, RenderIdentity);
-        if (saved) Redraw();
+        if (saved)
+        {
+            Redraw();
+            OfferUndo(bot.Id, "the name, role or picture change", async () =>
+            {
+                var back = await SaveStepAsync(async () =>
+                {
+                    if (!undoFields.IsEmpty) await _crew.EditBotAsync(bot.Id, undoFields);
+                    if (priorLook is not null) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Look = priorLook });
+                    RememberPick(bot.Id, priorDrawn, priorPick);
+                }, SavedIdentity, FillIdentity, RenderIdentity);
+                if (back) Redraw();
+            });
+        }
     }
 
     /// <summary>Keeps this PC's choice for the bot: its template, or its letter. Choosing Picture leaves it as it was.</summary>
@@ -498,8 +546,12 @@ public partial class MainWindow
 
     private async void OnSaveSoul(object sender, RoutedEventArgs e)
     {
-        if (PanelBot is { } bot && _crew is not null)
-            await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Personality: PanelSoul.Text.Trim())), SavedSoul, FillSoul, UpdateSoulSave);
+        if (PanelBot is not { } bot || _crew is null) return;
+        var prior = (PanelDetail?.Soul?.Text ?? bot.Personality) ?? "";
+        var saved = await SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Personality: PanelSoul.Text.Trim())), SavedSoul, FillSoul, UpdateSoulSave);
+        if (saved)
+            OfferUndo(bot.Id, "the standing instructions", () =>
+                SaveStepAsync(() => _crew.EditBotAsync(bot.Id, new BotFields(Personality: prior)), SavedSoul, FillSoul, UpdateSoulSave));
     }
 
     // "Restore default" only fills the box with the approved text — it still needs Save to persist,
@@ -1109,10 +1161,16 @@ public partial class MainWindow
     {
         if (PanelBot is not { } bot || _client is null) return;
         var next = PendingAccess();
-        await SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
+        var prior = PanelDetail?.Access ?? new AccessSection();
+        var saved = await SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
         {
             Doors = next.Doors, Devices = next.Devices, SetDevices = true,
         }), SavedAccess, FillAccess, UpdateAccessSave);
+        if (saved)
+            OfferUndo(bot.Id, "the access change", () => SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
+            {
+                Doors = prior.Doors, Devices = prior.Devices, SetDevices = true,
+            }), SavedAccess, FillAccess, UpdateAccessSave));
     }
 
     // ================================================================== Model
@@ -1195,7 +1253,10 @@ public partial class MainWindow
         var pickedLevel = PickedReasoningLevel;
         var pickedFast = PickedFastMode;
         var reasoningChanged = HasReasoningChanged(detail);
-        await SaveStepAsync(async () =>
+        var priorBrain = bot.Brain ?? "";
+        var priorLevel = ResolveBotReasoning(bot.Id, detail);
+        var priorFast = ResolveBotFastMode(bot.Id, detail);
+        var saved = await SaveStepAsync(async () =>
         {
             if (brainChanged && reasoningChanged && detail.HasSettings && _client is not null)
             {
@@ -1209,6 +1270,17 @@ public partial class MainWindow
             }
         }, SavedModel, FillModel, UpdateModelSave);
         UpdateReasoningChip();
+        if (saved)
+            OfferUndo(bot.Id, "the model change", async () =>
+            {
+                if (PanelDetail is not { } nowDetail) return;
+                await SaveStepAsync(async () =>
+                {
+                    if (brainChanged) await _crew.EditBotAsync(bot.Id, new BotFields(Brain: priorBrain));
+                    if (reasoningChanged) await SaveBotReasoningAsync(nowDetail, priorLevel, priorFast);
+                }, SavedModel, FillModel, UpdateModelSave);
+                UpdateReasoningChip();
+            });
     }
 
     // ================================================================== Permissions
@@ -1262,11 +1334,19 @@ public partial class MainWindow
         if (PanelBot is not { } bot || _client is null || _crew is null) return;
         var on = PermRows.Where(r => r.On).Select(r => r.Name).ToList();
         var ask = PermRows.Where(r => r.On && r.AskFirst).Select(r => r.Name).ToList();
-        await SaveStepAsync(async () =>
+        var priorOn = bot.Tools.ToList();
+        var priorAsk = (PanelDetail?.Permissions?.AskFirst ?? new List<string>()).ToList();
+        var saved = await SaveStepAsync(async () =>
         {
             if (HasSettings) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Tools = on, AskFirst = ask });
             else await _crew.EditBotAsync(bot.Id, new BotFields(Tools: on));
         }, SavedPermissions, FillPermissions, UpdatePermissionsSave);
+        if (saved)
+            OfferUndo(bot.Id, "the permissions change", () => SaveStepAsync(async () =>
+            {
+                if (HasSettings) await _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange { Tools = priorOn, AskFirst = priorAsk });
+                else await _crew.EditBotAsync(bot.Id, new BotFields(Tools: priorOn));
+            }, SavedPermissions, FillPermissions, UpdatePermissionsSave));
     }
 
     // ================================================================== Voice & alerts
@@ -1397,7 +1477,8 @@ public partial class MainWindow
     private async void OnSaveVoice(object sender, RoutedEventArgs e)
     {
         if (PanelBot is not { } bot || _client is null) return;
-        await SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
+        var prior = PanelDetail?.Voice ?? new VoiceSection();
+        var saved = await SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
         {
             ReadAloud = ReadAloud.IsChecked == true, Voice = PickedVoice,
             Alerts = new Dictionary<string, bool>
@@ -1405,6 +1486,15 @@ public partial class MainWindow
                 ["approval_needed"] = AlertApproval.IsChecked == true, ["task_done"] = AlertDone.IsChecked == true, ["task_failed"] = AlertFailed.IsChecked == true,
             },
         }), SavedVoice, FillVoice, UpdateVoiceSave);
+        if (saved)
+            OfferUndo(bot.Id, "the voice and alerts change", () => SaveStepAsync(() => _client.SaveSettingsAsync(Token, bot.Id, new SettingsChange
+            {
+                ReadAloud = prior.ReadAloud, Voice = prior.Voice,
+                Alerts = new Dictionary<string, bool>
+                {
+                    ["approval_needed"] = prior.Alert("approval_needed"), ["task_done"] = prior.Alert("task_done"), ["task_failed"] = prior.Alert("task_failed"),
+                },
+            }), SavedVoice, FillVoice, UpdateVoiceSave));
     }
 
     private void OnTestAlert(object sender, RoutedEventArgs e)
