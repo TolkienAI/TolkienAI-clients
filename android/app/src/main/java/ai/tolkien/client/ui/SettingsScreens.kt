@@ -10,6 +10,7 @@ import ai.tolkien.client.api.BotUpdate
 import ai.tolkien.client.api.Bucket
 import ai.tolkien.client.api.CustomCommand
 import ai.tolkien.client.api.DeviceRule
+import ai.tolkien.client.api.EngineLimits
 import ai.tolkien.client.api.Routine
 import ai.tolkien.client.api.Schedule
 import ai.tolkien.client.crew.Times
@@ -989,6 +990,15 @@ private fun UsageSection(vm: AppViewModel) {
             UsageBlock("Since reset" + (u.sinceResetAt.takeIf { it.isNotBlank() }?.let { " (${Times.short(it)})" } ?: ""), u.sinceReset)
             UsageBlock("All time", u.allTime)
             if (u.byBrain.isNotEmpty()) SettingCard("Tokens by brain", subtitle = "since reset") { Bars(u.byBrain) }
+            if (u.byBrain.isNotEmpty()) SettingCard("Engine usage & limits", subtitle = "since reset") {
+                EngineLimits.rows(u.byBrain).forEach { r ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(r.brain, style = MaterialTheme.typography.bodyMedium)
+                        Text("%,d tokens".format(r.tokens), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    }
+                }
+                Faint(EngineLimits.CAVEAT)
+            }
             if (u.recent.isNotEmpty()) SettingCard("Latest turns", subtitle = "newest first") {
                 u.recent.take(20).forEach { t ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
