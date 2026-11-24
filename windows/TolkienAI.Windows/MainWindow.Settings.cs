@@ -1436,7 +1436,11 @@ public partial class MainWindow
         UsageRecent.ItemsSource = report.Recent.Take(10)
             .Select(t => new Fact(Times.Short(t.At), $"{Words.Tokens(t.TotalTokens)} · {t.Brain}" + (t.UsageKnown ? "" : " (usage unknown)"))).ToList();
         UsageRecentLabel.Visibility = report.Recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (report.SinceResetAt is { Length: > 0 } reset) PanelUsageNote.Text = $"Since reset counts from {Times.Short(reset)}. " + PanelUsageNote.Text;
+        // No quota ceiling or next-reset time is in the usage read yet (just a past since_reset_at) -- say so
+        // plainly rather than implying "resets" means a recurring limit, per bot and per brain alike.
+        var note = "Per-engine limits and when they next reset aren't reported by the service yet.";
+        if (report.SinceResetAt is { Length: > 0 } reset) note = $"Since reset counts from {Times.Short(reset)}. " + note;
+        PanelUsageNote.Text = note;
     }
 
     // ================================================================== Custom commands
