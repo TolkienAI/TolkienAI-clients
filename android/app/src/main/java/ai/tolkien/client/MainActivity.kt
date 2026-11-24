@@ -61,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -136,7 +137,14 @@ private fun AppShell(vm: AppViewModel) {
     val keyboard = WindowInsets.isImeVisible
     val screen = vm.screen
     val snack = remember { SnackbarHostState() }
-    vm.flash?.let { said -> LaunchedEffect(said) { snack.showSnackbar(said); vm.clearFlash() } }
+    vm.flash?.let { said ->
+        val undo = vm.undoSave
+        LaunchedEffect(said) {
+            val result = snack.showSnackbar(said, actionLabel = if (undo != null) "Undo" else null)
+            if (result == SnackbarResult.ActionPerformed) vm.undoSaveBot()
+            vm.clearFlash()
+        }
+    }
 
     // Back walks out one level at a time, then to the Chat tab; only there does it let the app close.
     BackHandler(enabled = vm.canGoBack) { vm.back() }

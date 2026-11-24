@@ -71,6 +71,7 @@ import ai.tolkien.client.settings.Load
 import ai.tolkien.client.settings.Notifier
 import ai.tolkien.client.settings.SettingsController
 import ai.tolkien.client.settings.SettingsState
+import ai.tolkien.client.settings.SettingsUndo
 import ai.tolkien.client.settings.SlashCommands
 import ai.tolkien.client.voice.AndroidVoiceSpeaker
 import ai.tolkien.client.voice.VoiceAutoSpeakTracker
@@ -169,6 +170,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A bot's settings, and the owner's commands, library and routines. */
     var settings by mutableStateOf(SettingsState()); private set
+    /** The PATCH that would undo the most recent [saveBot] (for the bot it was saved on), if any. */
+    var undoSave by mutableStateOf<Pair<String, BotUpdate>?>(null); private set
     /** The settings page open, when [screen] is [Screen.Settings]; null is the list of sections. */
     var section by mutableStateOf<Section?>(null); private set
 
@@ -964,6 +967,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         section = initialSection
         val dest = Dest(Screen.Settings, botId)
         nav = if (screen == Screen.Settings) nav.replaceTop(dest) else nav.push(dest)
+        if (settings.botId != botId) undoSave = null
         loadSettings(botId)
         if (initialSection != null) openSection(initialSection)
     }
@@ -1000,12 +1004,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun act(done: String, block: suspend () -> Unit) {
         if (working) return
         working = true
+        undoSave = null
         run(onDone = { working = false }) { block(); flash = done }
     }
 
     fun saveBot(update: BotUpdate, done: String = "Saved.") {
         if (update.isEmpty) return
-        act(done) { learn(sctl().save(update)); runCatching { ctl().refreshTeam() } }
+        val botId = settings.botId
+        val prior = settings.settings.valueOrNull?.takeIf { it.bot.id == botId }
+        act(done) {
+            learn(sctl().save(update))
+            undoSave = prior?.let { botId to SettingsUndo.inverseOf(update, it) }
+            runCatching { ctl().refreshTeam() }
+        }
+    }
+
+    /** One tap: puts back whatever the last [saveBot] changed. */
+    fun undoSaveBot() {
+        val (botId, inverse) = undoSave ?: return
+        if (settings.botId != botId) return
+        undoSave = null
+        act("Undone.") { learn(sctl().save(inverse)); runCatching { ctl().refreshTeam() } }
     }
 
     /** A picture from this phone, already cropped and shrunk: it goes to the service, which shows it everywhere. */
