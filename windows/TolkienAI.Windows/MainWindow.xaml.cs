@@ -146,6 +146,7 @@ public partial class MainWindow : Window
         }
         UpdateChiefLine();
         UpdateReasoningChip();
+        UpdateBrowserChip();
         if (_chiefDetail is { HasSettings: false } && _crew is not null)
         {
             // The service ignores "private" until it is on the new version: never show a tab that would not keep its word.
@@ -460,6 +461,7 @@ public partial class MainWindow : Window
         _readyLine = s.Brains.TryGetValue(s.DefaultBrain, out var brain) ? $"{brain.State} · {s.DefaultBrain}" : "paired";
         if (_crew is not null && s.Usage.Sessions.TryGetValue(_crew.ChiefSession, out var total)) _crew.SetSessionTotal(total);
         UpdateChiefLine();
+        UpdateBrowserChip();
         if (_stagedAttachments.Count > 0) RefreshAttachmentStrip();
         if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: false);
     }
@@ -512,6 +514,7 @@ public partial class MainWindow : Window
         ChatBusyAvatar.Source = avatar;
         BackToThreads.Visibility = !chief && !isPrivate ? Visibility.Visible : Visibility.Collapsed;
         BrainChipBox.Visibility = (chief || isPrivate) && DetailPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBrowserChip();
         PanelButton.Visibility = isPrivate ? Visibility.Collapsed : Visibility.Visible;
         MoreButton.Visibility = isPrivate ? Visibility.Collapsed : Visibility.Visible;
         ClosePrivateButton.Visibility = isPrivate ? Visibility.Visible : Visibility.Collapsed;

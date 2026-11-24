@@ -130,6 +130,7 @@
         <Geometry x:Key="IcoPlus">M12,5 V19 M5,12 H19</Geometry>
         <Geometry x:Key="IcoBack">M15,5 L8,12 L15,19</Geometry>
         <Geometry x:Key="IcoChevron">M6,9 L12,15 L18,9</Geometry>
+        <Geometry x:Key="IcoGlobe">M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 M3,12 H21 M12,3 C15,6 15,18 12,21 M12,3 C9,6 9,18 12,21</Geometry>
         <Geometry x:Key="IcoShield">M12,3 L19,6 V11.5 C19,16 16,19.5 12,21 C8,19.5 5,16 5,11.5 V6 Z M9,12 L11.2,14.2 L15,10</Geometry>
         <Geometry x:Key="IcoTask">M9,4 H15 V7 H9 Z M9,5.5 H6 V20 H18 V5.5 H15 M9,12 H15 M9,16 H13</Geometry>
         <Geometry x:Key="IcoBot">M6,9 H18 V19 H6 Z M12,9 V5 M12,5 H12.01 M9.5,13.5 H9.51 M14.5,13.5 H14.51 M3.5,13 V16 M20.5,13 V16</Geometry>

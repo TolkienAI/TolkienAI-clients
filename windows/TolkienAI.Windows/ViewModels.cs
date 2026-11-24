@@ -638,6 +638,14 @@ public sealed class PinnedRow
 /// <summary>A row of the @ hint above the composer.</summary>
 public sealed record HintRow(string Tag, string Label);
 
+/// <summary>One step in the Browser agent view, built fresh from <see cref="CrewSession.BrowserActivity"/> each time the popup opens.</summary>
+public sealed class BrowserActivityRow
+{
+    public string Summary { get; init; } = "";
+    public Geometry Icon { get; init; } = Geometry.Empty;
+    public Brush IconBrush { get; init; } = Brushes.Gray;
+}
+
 // ---- the bot panel's settings sections (MainWindow.Settings.cs) ----
 
 /// <summary>

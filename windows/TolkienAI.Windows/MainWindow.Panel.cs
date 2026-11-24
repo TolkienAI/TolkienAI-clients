@@ -64,6 +64,7 @@ public partial class MainWindow
         catch (Exception ex) { ShowError(ex); return; }
         DetailPanel.Visibility = Visibility.Visible;
         BrainChipBox.Visibility = Visibility.Collapsed; // make room for the title
+        BrowserChipBox.Visibility = Visibility.Collapsed;
         RenderPanel(refill: true);                      // a bot the panel was not showing: its files load too
     }
 
@@ -72,6 +73,7 @@ public partial class MainWindow
         _panelBotId = "";                               // opening it again reads everything afresh
         DetailPanel.Visibility = Visibility.Collapsed;
         BrainChipBox.Visibility = _view == View.Chief ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBrowserChip();
     }
 
     private static string ToolName(JsonElement tool) => tool.ValueKind switch

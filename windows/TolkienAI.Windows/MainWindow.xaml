@@ -759,6 +759,52 @@
                                         </Border>
                                     </Popup>
                                 </StackPanel>
+                                <StackPanel x:Name="BrowserChipBox" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                    <Button x:Name="BrowserButton" Click="OnBrowserButton" Padding="10,5" Background="{StaticResource Surface}" AutomationProperties.Name="Browser agent"
+                                            ToolTip="What the chief's browser tool has done this chat">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGlobe}" /></Viewbox>
+                                            <TextBlock x:Name="BrowserChip" Text="browser agent" Foreground="{StaticResource TextDim}" FontSize="12.5" />
+                                            <Viewbox Width="12" Height="12" Margin="6,1,0,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoChevron}" StrokeThickness="2.2" /></Viewbox>
+                                        </StackPanel>
+                                    </Button>
+                                    <Popup x:Name="BrowserMenu" PlacementTarget="{Binding ElementName=BrowserButton}" Placement="Bottom" HorizontalOffset="-260" VerticalOffset="6"
+                                           StaysOpen="False" AllowsTransparency="True">
+                                        <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8"
+                                                Width="360" Margin="0,0,8,8">
+                                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Label}" Text="BROWSER AGENT" Margin="8,4,8,2" />
+                                                    <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="8,0,8,6" TextWrapping="Wrap"
+                                                               Text="What the chief's browser tool has done this chat, read from its own tool log." />
+                                                    <Border x:Name="BrowserCurrentPage" Background="{StaticResource Accent}" Opacity="0.12" CornerRadius="6" Margin="6,0,6,6" Padding="10,8" Visibility="Collapsed">
+                                                        <StackPanel>
+                                                            <TextBlock Text="CURRENTLY ON" Foreground="{StaticResource Accent}" FontSize="10.5" FontWeight="SemiBold" />
+                                                            <TextBlock x:Name="BrowserCurrentPageText" FontSize="12.5" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <TextBlock x:Name="BrowserEmptyText" Style="{StaticResource Dim}" FontSize="12" Margin="8,4,8,4" TextWrapping="Wrap"
+                                                               Text="No browser activity yet this chat. It shows up here once the chief opens a page." Visibility="Collapsed" />
+                                                    <ItemsControl x:Name="BrowserOptions" Focusable="False">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type local:BrowserActivityRow}">
+                                                                <DockPanel Margin="8,5">
+                                                                    <Viewbox DockPanel.Dock="Left" Width="14" Height="14" Margin="0,2,8,0" VerticalAlignment="Top">
+                                                                        <Path Style="{StaticResource Icon}" Data="{Binding Icon}" Stroke="{Binding IconBrush}" />
+                                                                    </Viewbox>
+                                                                    <TextBlock Text="{Binding Summary}" FontSize="12.5" TextWrapping="Wrap" />
+                                                                </DockPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                    <Border Height="1" Background="{StaticResource Line}" Margin="6,6" />
+                                                    <TextBlock Style="{StaticResource Dim}" FontSize="11" Margin="8,2,8,4" TextWrapping="Wrap"
+                                                               Text="Read from the chief's tool log: the address and action only. No page title, thumbnail, or mid-step status — those aren't in that log, so this view can't show them." />
+                                                </StackPanel>
+                                            </ScrollViewer>
+                                        </Border>
+                                    </Popup>
+                                </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="ChatTitle" Text="TolkienAI" FontFamily="{StaticResource Serif}" FontSize="19" TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="ChatSubtitle" Text="chief · your private agent" Foreground="{StaticResource TextDim}" FontSize="12.5"

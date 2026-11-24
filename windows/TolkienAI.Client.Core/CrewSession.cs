@@ -16,6 +16,8 @@ public sealed class CrewSession
 {
     /// <summary>The open thread's id while a new thread has no task yet.</summary>
     public const string NewThread = "(new)";
+    /// <summary>Rolling cap on <see cref="BrowserActivity"/>: enough for the Browser agent view without growing forever.</summary>
+    public const int MaxBrowserActivity = 40;
 
     private readonly ApiClient _api;
     private readonly Func<string> _token;
@@ -30,6 +32,10 @@ public sealed class CrewSession
     private int _seq;
     private readonly Dictionary<string, List<CrewTask>> _botTasks = new(StringComparer.OrdinalIgnoreCase);
     private readonly TaskProgressAggregator _progressStream = new();
+    private readonly List<BrowserActivity> _browserActivity = new();
+
+    /// <summary>The chief's own `browser` tool calls this chat, oldest first, for the Browser agent view.</summary>
+    public IReadOnlyList<BrowserActivity> BrowserActivity => _browserActivity;
 
     /// <summary>Feeds a streamed progress event (service #47 SSE or stub preview) into live snapshots.</summary>
     public void ApplyProgressEvent(TaskProgressEvent ev, TaskProgressSourceMode mode = TaskProgressSourceMode.Stream) =>
@@ -622,6 +628,8 @@ public sealed class CrewSession
             for (var i = 0; i < _chiefLocal.Count; i++)
                 if (_chiefLocal[i].Item.Key == mine) _chiefLocal[i] = _chiefLocal[i] with { TurnId = "" };
         _footers[reply.TurnId] = footer;
+        _browserActivity.AddRange(BrowserActivityParser.Parse(reply.ToolsUsed));
+        if (_browserActivity.Count > MaxBrowserActivity) _browserActivity.RemoveRange(0, _browserActivity.Count - MaxBrowserActivity);
         // The server's record now holds this turn (and any approval asked during it, in its place).
         try { await RefreshApprovalsAsync(); } catch (ApiException) { }
         try { await LoadChiefHistoryAsync(); } catch (ApiException) { }
