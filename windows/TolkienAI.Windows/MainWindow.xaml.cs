@@ -250,7 +250,8 @@ public partial class MainWindow : Window
         try { if (_client is not null && _pairing is not null) await _client.UnpairAsync(_pairing.Token); }
         catch (ApiException) { }
         try { _store.Clear();
-        _connectorSecrets.ClearAll(); } catch (Exception ex) { ShowError(ex); }
+        _connectorSecrets.ClearAll();
+        ClearStagedAttachments(); } catch (Exception ex) { ShowError(ex); }
         _client?.Dispose();
         _client = null;
         _pairing = null;
@@ -454,6 +455,7 @@ public partial class MainWindow : Window
         _readyLine = s.Brains.TryGetValue(s.DefaultBrain, out var brain) ? $"{brain.State} · {s.DefaultBrain}" : "paired";
         if (_crew is not null && s.Usage.Sessions.TryGetValue(_crew.ChiefSession, out var total)) _crew.SetSessionTotal(total);
         UpdateChiefLine();
+        if (_stagedAttachments.Count > 0) RefreshAttachmentStrip();
         if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: false);
     }
 
@@ -624,20 +626,33 @@ public partial class MainWindow : Window
     private async void OnSend(object sender, RoutedEventArgs e)
     {
         var typed = Draft.Text.Trim();
-        if (typed.Length == 0 || _crew is null) return;
-        if (_view == View.Thread) { await SendToBotAsync(typed); return; }
-        if (_view == View.Private) { await SendPrivateTabAsync(typed); return; }
+        var attachments = _stagedAttachments.ToList();
+        if ((typed.Length == 0 && attachments.Count == 0) || _crew is null) return;
+        if (!CheckVisionBeforeSend(attachments, out var visionBrain)) return;
+        if (_view == View.Thread) { await SendToBotAsync(typed, attachments); return; }
+        if (_view == View.Private) { await SendPrivateTabAsync(typed, attachments, visionBrain); return; }
         if (_view != View.Chief || _crew.Sending) return;
-        if (_crew.RejectUnknownCommand(typed)) { Draft.Focus(); return; } // not sent: the chat says why, the draft stays
-        var outgoing = typed.StartsWith('/') ? typed : DecorateOutgoingMessage(typed);
+        if (typed.Length > 0 && _crew.RejectUnknownCommand(typed)) { Draft.Focus(); return; } // not sent: the chat says why, the draft stays
+        var outgoing = (typed.Length == 0 || typed.StartsWith('/')) ? typed : DecorateOutgoingMessage(typed);
         Draft.Clear();
+        ClearStagedAttachments();
         ClearError();
         SendButton.IsEnabled = false;
         try
         {
-            await WithConfirmationAsync(confirmed => _crew.SendToChiefAsync(outgoing, confirmed), reason => _crew.NotSent(reason));
+            await WithConfirmationAsync(
+                confirmed => _crew.SendToChiefAsync(outgoing, confirmed, attachments, visionBrain),
+                reason => _crew.NotSent(reason));
         }
-        catch (Exception ex) { ShowError(ex); }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+            if (_stagedAttachments.Count == 0 && attachments.Count > 0)
+            {
+                _stagedAttachments.AddRange(attachments);
+                RefreshAttachmentStrip();
+            }
+        }
         finally
         {
             SendButton.IsEnabled = true;
@@ -648,21 +663,32 @@ public partial class MainWindow : Window
     }
 
     /// <summary>A message in a bot's chat: a task for that bot, continuing the open thread or starting one.</summary>
-    private async Task SendToBotAsync(string typed)
+    private async Task SendToBotAsync(string typed, List<ChatAttachment>? attachments = null)
     {
         if (_crew is null || _working) return;
+        attachments ??= new List<ChatAttachment>();
         _working = true;
         Draft.Clear();
+        ClearStagedAttachments();
         ClearError();
         SendButton.IsEnabled = false;
         try
         {
-            var outgoing = typed.StartsWith('/') ? typed : DecorateOutgoingMessage(typed);
+            var outgoing = (typed.Length == 0 || typed.StartsWith('/')) ? typed : DecorateOutgoingMessage(typed);
             TaskAssigned? sent = null;
-            await WithConfirmationAsync(async confirmed => sent = await _crew.SendToBotAsync(outgoing, confirmed));
+            await WithConfirmationAsync(async confirmed => sent = await _crew.SendToBotAsync(outgoing, confirmed, attachments));
             if (sent is not null) ShowNotice(sent.Chief);
         }
-        catch (Exception ex) { ShowError(ex); Draft.Text = typed; }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+            Draft.Text = typed;
+            if (_stagedAttachments.Count == 0 && attachments.Count > 0)
+            {
+                _stagedAttachments.AddRange(attachments);
+                RefreshAttachmentStrip();
+            }
+        }
         finally
         {
             _working = false;
@@ -673,19 +699,29 @@ public partial class MainWindow : Window
     }
 
     /// <summary>A message in the private tab: answered alone, kept nowhere, never mixed with the chief's chat.</summary>
-    private async Task SendPrivateTabAsync(string typed)
+    private async Task SendPrivateTabAsync(string typed, List<ChatAttachment>? attachments = null, string? visionBrain = null)
     {
         if (_crew is null || _crew.SendingPrivate) return;
-        if (_crew.RejectUnknownCommand(typed, privateTab: true)) { Draft.Focus(); return; }
+        attachments ??= new List<ChatAttachment>();
+        if (typed.Length > 0 && _crew.RejectUnknownCommand(typed, privateTab: true)) { Draft.Focus(); return; }
         Draft.Clear();
+        ClearStagedAttachments();
         ClearError();
         SendButton.IsEnabled = false;
         try
         {
-            var outgoing = typed.StartsWith('/') ? typed : DecorateOutgoingMessage(typed);
-            await WithConfirmationAsync(confirmed => _crew.SendPrivateTabAsync(outgoing, confirmed));
+            var outgoing = (typed.Length == 0 || typed.StartsWith('/')) ? typed : DecorateOutgoingMessage(typed);
+            await WithConfirmationAsync(confirmed => _crew.SendPrivateTabAsync(outgoing, confirmed, attachments, visionBrain));
         }
-        catch (Exception ex) { ShowError(ex); }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+            if (_stagedAttachments.Count == 0 && attachments.Count > 0)
+            {
+                _stagedAttachments.AddRange(attachments);
+                RefreshAttachmentStrip();
+            }
+        }
         finally
         {
             SendButton.IsEnabled = true;

@@ -89,7 +89,7 @@ public sealed partial class ApiClient : IDisposable
     /// </summary>
     public Task<ChatReply> ChatAsync(string token, string sessionId, string text, string? brain = null,
         bool confirmWarning = false, bool privateMode = false, string? reasoningLevel = null, bool? fastMode = null,
-        CancellationToken ct = default)
+        IReadOnlyList<ChatAttachment>? attachments = null, CancellationToken ct = default)
     {
         var body = new Dictionary<string, object> { ["session_id"] = sessionId, ["text"] = text };
         if (!string.IsNullOrEmpty(brain)) body["brain"] = brain;
@@ -97,6 +97,7 @@ public sealed partial class ApiClient : IDisposable
         if (privateMode) body["private"] = true;
         if (ReasoningLevels.Normalize(reasoningLevel) is { } rl) body["reasoning_level"] = rl;
         if (fastMode is not null) body["fast_mode"] = fastMode.Value;
+        if (attachments is { Count: > 0 }) body["attachments"] = attachments.Select(a => a.ToWireObject()).ToList();
         return SendAsync<ChatReply>(HttpMethod.Post, "/api/v1/chat", token, body, ChatTimeout, ct);
     }
 
@@ -236,7 +237,8 @@ public sealed partial class ApiClient : IDisposable
 
     public Task<TaskAssigned> AssignTaskAsync(string token, string botId, string text, string? sessionId = null,
         string? thread = null, bool delegateToChief = false, bool confirmWarning = false,
-        string? reasoningLevel = null, bool? fastMode = null, CancellationToken ct = default)
+        string? reasoningLevel = null, bool? fastMode = null,
+        IReadOnlyList<ChatAttachment>? attachments = null, CancellationToken ct = default)
     {
         var body = new Dictionary<string, object> { ["text"] = text };
         if (!string.IsNullOrEmpty(sessionId)) body["session_id"] = sessionId;
@@ -245,6 +247,7 @@ public sealed partial class ApiClient : IDisposable
         if (confirmWarning) body["confirm_warning"] = true;
         if (ReasoningLevels.Normalize(reasoningLevel) is { } rl) body["reasoning_level"] = rl;
         if (fastMode is not null) body["fast_mode"] = fastMode.Value;
+        if (attachments is { Count: > 0 }) body["attachments"] = attachments.Select(a => a.ToWireObject()).ToList();
         return SendAsync<TaskAssigned>(HttpMethod.Post, $"/api/v1/bots/{Uri.EscapeDataString(botId)}/tasks", token, body,
             DefaultTimeout, ct);
     }

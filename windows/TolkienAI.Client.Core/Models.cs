@@ -39,6 +39,7 @@ public sealed class BrainStatus
     [JsonPropertyName("state")] public string State { get; set; } = "";
     [JsonPropertyName("detail")] public string? Detail { get; set; }
     [JsonPropertyName("owner_action")] public string? OwnerAction { get; set; }
+    [JsonPropertyName("supports_vision")] public bool? SupportsVision { get; set; }
 }
 
 public sealed class PolicyStatus

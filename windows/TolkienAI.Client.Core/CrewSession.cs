@@ -329,15 +329,19 @@ public sealed class CrewSession
     /// to every bot of a department, or to @everyone; anything else is a turn with the chief. Throws
     /// <see cref="NeedsConfirmationException"/> when the brain is one the owner must confirm first.
     /// </summary>
-    public async Task SendToChiefAsync(string typed, bool confirmWarning = false)
+    public async Task SendToChiefAsync(string typed, bool confirmWarning = false,
+        IReadOnlyList<ChatAttachment>? attachments = null, string? brainOverride = null)
     {
-        var shown = (typed ?? "").Trim();
-        if (shown.Length == 0 || Sending) return;
-        if (Expand(shown) is not { } text) return;
-        var ran = text == shown ? "" : $"ran /{SlashCommands.NameIn(shown)}";
+        var hasAttachments = attachments is { Count: > 0 };
+        var raw = (typed ?? "").Trim();
+        if ((raw.Length == 0 && !hasAttachments) || Sending) return;
+        var shown = hasAttachments ? AttachmentRules.FormatOutgoingSummary(raw, attachments) : raw;
+        var text = raw.Length == 0 ? "Please look at the attached file(s)." : (Expand(raw) ?? "");
+        if (raw.Length > 0 && text.Length == 0) return;
+        var ran = (raw.Length == 0 || text == raw) ? "" : $"ran /{SlashCommands.NameIn(raw)}";
         if (PrivateMode)
         {
-            await SendPrivateAsync(shown, text, ran, confirmWarning);
+            await SendPrivateAsync(shown, text, ran, confirmWarning, attachments, brainOverride);
             return;
         }
         var to = Mentions.Parse(text, Bots);
@@ -347,13 +351,13 @@ public sealed class CrewSession
                 Note($"Not sent — {to.Name} is not a bot or a department here. Try @everyone, or a name from the team list.");
                 return;
             case MentionKind.Group:
-                await FanOutAsync(shown, to.Body, to.Bots, $"the {to.Name} department", confirmWarning);
+                await FanOutAsync(shown, to.Body, to.Bots, $"the {to.Name} department", confirmWarning, attachments);
                 return;
             case MentionKind.Everyone:
-                await FanOutAsync(shown, to.Body, to.Bots, "everyone", confirmWarning);
+                await FanOutAsync(shown, to.Body, to.Bots, "everyone", confirmWarning, attachments);
                 return;
         }
-        if (to.Body.Length == 0) return;
+        if (to.Body.Length == 0 && !hasAttachments) return;
         // One bot: the chief hands it over (the server recognises "@<bot id> …"). The chief: just the words.
         var wire = to.Kind switch
         {
@@ -370,7 +374,20 @@ public sealed class CrewSession
         Raise();
         try
         {
-            var reply = await _api.ChatAsync(_token(), ChiefSession, wire, ChiefBrain, confirmWarning, reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
+            var effectiveBrain = !string.IsNullOrWhiteSpace(brainOverride) ? brainOverride : ChiefBrain;
+            ChatReply reply;
+            try
+            {
+                reply = await _api.ChatAsync(_token(), ChiefSession, wire, effectiveBrain, confirmWarning,
+                    reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride, attachments: attachments);
+            }
+            catch (ApiException e) when (hasAttachments && e.HttpCode is 400 or 415 or 422)
+            {
+                Note("This service rejected the attachments array — resending text-file excerpts inline instead.");
+                var fallback = AttachmentRules.BuildTextFallback(wire, attachments!);
+                reply = await _api.ChatAsync(_token(), ChiefSession, fallback, effectiveBrain, confirmWarning,
+                    reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
+            }
             await FinishTurnAsync(reply, ran);
         }
         catch (ApiException e) when (e.NeedsConfirmation)
@@ -421,8 +438,10 @@ public sealed class CrewSession
     /// Private mode: the message alone goes to the brain (no system prompt, history, notes or tools), no @tag hands it
     /// to a bot, and the service keeps nothing of it. Both lines stay in this window only, marked private.
     /// </summary>
-    private async Task SendPrivateAsync(string shown, string text, string ran, bool confirmWarning)
+    private async Task SendPrivateAsync(string shown, string text, string ran, bool confirmWarning,
+        IReadOnlyList<ChatAttachment>? attachments = null, string? brainOverride = null)
     {
+        var hasAttachments = attachments is { Count: > 0 };
         if (!confirmWarning || _pendingOwnerKey is null)
         {
             _pendingOwnerKey = Key("me");
@@ -432,7 +451,19 @@ public sealed class CrewSession
         Raise();
         try
         {
-            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true, reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
+            var effectiveBrain = !string.IsNullOrWhiteSpace(brainOverride) ? brainOverride : ChiefBrain;
+            ChatReply reply;
+            try
+            {
+                reply = await _api.ChatAsync(_token(), ChiefSession, text, effectiveBrain, confirmWarning, privateMode: true,
+                    reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride, attachments: attachments);
+            }
+            catch (ApiException e) when (hasAttachments && e.HttpCode is 400 or 415 or 422)
+            {
+                var fallback = AttachmentRules.BuildTextFallback(text, attachments!);
+                reply = await _api.ChatAsync(_token(), ChiefSession, fallback, effectiveBrain, confirmWarning, privateMode: true,
+                    reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
+            }
             if (!reply.Private)
             {
                 // A service older than private mode ignores the flag: say so plainly, and let the lines give way to
@@ -467,12 +498,16 @@ public sealed class CrewSession
     /// (no @tag, no /task hand-over), kept in <see cref="PrivateItems"/> only, never in <see cref="ChiefItems"/>
     /// or on disk. <see cref="ClosePrivateTab"/> is the only thing that clears it.
     /// </summary>
-    public async Task SendPrivateTabAsync(string typed, bool confirmWarning = false)
+    public async Task SendPrivateTabAsync(string typed, bool confirmWarning = false,
+        IReadOnlyList<ChatAttachment>? attachments = null, string? brainOverride = null)
     {
-        var shown = (typed ?? "").Trim();
-        if (shown.Length == 0 || SendingPrivate) return;
-        if (Expand(shown, privateTab: true) is not { } text) return;
-        var ran = text == shown ? "" : $"ran /{SlashCommands.NameIn(shown)}";
+        var hasAttachments = attachments is { Count: > 0 };
+        var raw = (typed ?? "").Trim();
+        if ((raw.Length == 0 && !hasAttachments) || SendingPrivate) return;
+        var shown = hasAttachments ? AttachmentRules.FormatOutgoingSummary(raw, attachments) : raw;
+        var text = raw.Length == 0 ? "Please look at the attached file(s)." : (Expand(raw, privateTab: true) ?? "");
+        if (raw.Length > 0 && text.Length == 0) return;
+        var ran = (raw.Length == 0 || text == raw) ? "" : $"ran /{SlashCommands.NameIn(raw)}";
         if (!confirmWarning || _pendingPrivateKey is null)
         {
             _pendingPrivateKey = Key("pv");
@@ -484,7 +519,19 @@ public sealed class CrewSession
         Raise();
         try
         {
-            var reply = await _api.ChatAsync(_token(), ChiefSession, text, ChiefBrain, confirmWarning, privateMode: true, reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
+            var effectiveBrain = !string.IsNullOrWhiteSpace(brainOverride) ? brainOverride : ChiefBrain;
+            ChatReply reply;
+            try
+            {
+                reply = await _api.ChatAsync(_token(), ChiefSession, text, effectiveBrain, confirmWarning, privateMode: true,
+                    reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride, attachments: attachments);
+            }
+            catch (ApiException e) when (hasAttachments && e.HttpCode is 400 or 415 or 422)
+            {
+                var fallback = AttachmentRules.BuildTextFallback(text, attachments!);
+                reply = await _api.ChatAsync(_token(), ChiefSession, fallback, effectiveBrain, confirmWarning, privateMode: true,
+                    reasoningLevel: ChiefReasoningOverride, fastMode: ChiefFastModeOverride);
+            }
             var mine = _pendingPrivateKey;
             _pendingPrivateKey = null;
             if (!reply.Private)
@@ -587,9 +634,11 @@ public sealed class CrewSession
     public long LastTurnTokens { get; private set; }
 
     /// <summary>One task per bot, each a thread of its own; every report comes back to the chief's chat.</summary>
-    private async Task FanOutAsync(string typed, string body, IReadOnlyList<Bot> bots, string whom, bool confirmWarning)
+    private async Task FanOutAsync(string typed, string body, IReadOnlyList<Bot> bots, string whom, bool confirmWarning,
+        IReadOnlyList<ChatAttachment>? attachments = null)
     {
-        if (body.Length == 0) return;
+        var hasAttachments = attachments is { Count: > 0 };
+        if (body.Length == 0 && !hasAttachments) return;
         if (bots.Count == 0)
         {
             Note($"Not sent — there are no bots in {whom} yet. Make one with + New.");
@@ -601,7 +650,9 @@ public sealed class CrewSession
         {
             try
             {
-                var sent = await _api.AssignTaskAsync(_token(), bot.Id, body, sessionId: ChiefSession, confirmWarning: confirmWarning);
+                var taskBody = body.Length == 0 ? "Please look at the attached file(s)." : body;
+                var sent = await _api.AssignTaskAsync(_token(), bot.Id, taskBody, sessionId: ChiefSession,
+                    confirmWarning: confirmWarning, attachments: attachments);
                 _awaited.Add(sent.Task.Id);
                 said.Add(sent.Chief);
             }
@@ -624,29 +675,42 @@ public sealed class CrewSession
     /// A message typed in a bot's chat: a task for that bot, continuing the open thread (or starting one).
     /// Returns what the chief said. Throws <see cref="NeedsConfirmationException"/> for an unconfirmed abliterated brain.
     /// </summary>
-    public Task<TaskAssigned?> SendToBotAsync(string typed, bool confirmWarning = false)
+    public Task<TaskAssigned?> SendToBotAsync(string typed, bool confirmWarning = false,
+        IReadOnlyList<ChatAttachment>? attachments = null)
     {
+        var hasAttachments = attachments is { Count: > 0 };
         var shown = (typed ?? "").Trim();
-        if (OpenBot is not { } open || shown.Length == 0) return Task.FromResult<TaskAssigned?>(null);
-        if (SlashCommands.Unknown(shown, Commands) is { } name)
+        if (OpenBot is not { } open || (shown.Length == 0 && !hasAttachments)) return Task.FromResult<TaskAssigned?>(null);
+        if (shown.Length > 0 && SlashCommands.Unknown(shown, Commands) is { } name)
             throw new ApiException(0, "not_sent", $"There is no /{name} command, so nothing was sent. "
                 + (Commands.Count == 0 ? "Make one under Custom commands in a bot's panel." : "Yours: " + string.Join(", ", Commands.Select(c => "/" + c.Name)) + ".")
                 + " To send text that starts with /, begin it with //.");
-        var text = SlashCommands.Match(shown, Commands)?.Text ?? SlashCommands.Literal(shown);
+        var text = shown.Length == 0
+            ? "Please look at the attached file(s)."
+            : (SlashCommands.Match(shown, Commands)?.Text ?? SlashCommands.Literal(shown));
         var thread = OpenThreadId == NewThread ? null : OpenThreadId;
-        return AssignAsync(open.Bot.Id, text, thread, false, confirmWarning)!;
+        return AssignAsync(open.Bot.Id, text, thread, false, confirmWarning, attachments)!;
     }
 
     /// <summary>"+ New → task": for one bot, or (null) for whichever bot the chief picks by role match.</summary>
     public async Task<TaskAssigned> NewTaskAsync(string? botId, string text, bool confirmWarning = false) =>
         (await AssignAsync(botId ?? "chief", text.Trim(), null, botId is null, confirmWarning))!;
 
-    private async Task<TaskAssigned?> AssignAsync(string botId, string text, string? thread, bool delegateToChief, bool confirmWarning)
+    private async Task<TaskAssigned?> AssignAsync(string botId, string text, string? thread, bool delegateToChief, bool confirmWarning,
+        IReadOnlyList<ChatAttachment>? attachments = null)
     {
+        var hasAttachments = attachments is { Count: > 0 };
         TaskAssigned sent;
         try
         {
             sent = await _api.AssignTaskAsync(_token(), botId, text, thread: thread, delegateToChief: delegateToChief,
+                confirmWarning: confirmWarning, reasoningLevel: ActiveThreadReasoningOverride, fastMode: ActiveThreadFastModeOverride,
+                attachments: attachments);
+        }
+        catch (ApiException e) when (hasAttachments && e.HttpCode is 400 or 415 or 422)
+        {
+            var fallback = AttachmentRules.BuildTextFallback(text, attachments!);
+            sent = await _api.AssignTaskAsync(_token(), botId, fallback, thread: thread, delegateToChief: delegateToChief,
                 confirmWarning: confirmWarning, reasoningLevel: ActiveThreadReasoningOverride, fastMode: ActiveThreadFastModeOverride);
         }
         catch (ApiException e) when (e.NeedsConfirmation)
