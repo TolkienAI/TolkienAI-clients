@@ -75,6 +75,7 @@ public partial class MainWindow : Window
         _ = DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int));          // DWMWA_USE_IMMERSIVE_DARK_MODE
         var caption = 0x00151210;                                          // #101215 (the top bar) as 0x00BBGGRR
         _ = DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));     // DWMWA_CAPTION_COLOR (Windows 11)
+        InitOsNotifierHook();
     }
 
     // ----- start-up, pairing -----
@@ -860,6 +861,7 @@ public partial class MainWindow : Window
         ClearActivePairingCode();
         CloseAllPopOuts();
         _client?.Dispose();
+        DisposeOsNotifier();
         base.OnClosed(e);
     }
 }
@@ -1007,20 +1009,31 @@ public partial class MainWindow
     private void CheckAlerts()
     {
         if (_crew is null) return;
-        var review = _crew.Review.ToDictionary(a => a.Id, a => a.BotId.Length == 0 ? "chief" : a.BotId);
+        var reviewIds = _crew.Review.Select(a => a.Id).ToHashSet();
         var tasks = _crew.Bots.ToDictionary(b => b.Id, b => (b.Tasks.Done, b.Tasks.Failed));
         if (_alertsPrimed)
         {
-            var alert = review.Where(a => !_seenReview.Contains(a.Key)).Any(a => AlertOn(a.Value, "approval_needed"));
-            foreach (var (id, now) in tasks)
+            var notes = AlertEvaluator.Evaluate(_crew.Review, _crew.Bots, _seenReview, _seenTasks, AlertOn);
+            if (notes.Count > 0)
             {
-                if (!_seenTasks.TryGetValue(id, out var before)) continue;
-                if (now.Done > before.Done && AlertOn(id, "task_done")) alert = true;
-                if (now.Failed > before.Failed && AlertOn(id, "task_failed")) alert = true;
+                Alert();
+                // Show the most urgent notification (or the latest one) as a native Windows OS banner.
+                var lead = notes.FirstOrDefault(n => n.Kind == OsNotificationKind.ApprovalNeeded)
+                    ?? notes.FirstOrDefault(n => n.Kind == OsNotificationKind.TaskFailed)
+                    ?? notes[0];
+                if (notes.Count > 1)
+                {
+                    lead = new OsNotification(
+                        lead.Kind,
+                        lead.Title,
+                        $"{lead.Body} (+{notes.Count - 1} more update{(notes.Count - 1 == 1 ? "" : "s")})",
+                        lead.BotId,
+                        lead.TargetId);
+                }
+                ShowOsToast(lead);
             }
-            if (alert) Alert();
         }
-        _seenReview = review.Keys.ToHashSet();
+        _seenReview = reviewIds;
         _seenTasks = tasks;
         _alertsPrimed = true;
     }

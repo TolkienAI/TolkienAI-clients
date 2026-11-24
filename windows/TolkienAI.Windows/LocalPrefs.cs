@@ -28,6 +28,8 @@ public sealed class LocalPrefs
     [JsonPropertyName("max_open_threads")] public int MaxOpenThreads { get; set; } = 3;
     /// <summary>Which System.Media.SystemSounds member plays for an alert on this PC. Null/unknown = Asterisk.</summary>
     [JsonPropertyName("alert_sound")] public string? AlertSound { get; set; }
+    /// <summary>Whether Windows OS notification banners (Action Center toasts) are shown for alerts. Null/missing = ON.</summary>
+    [JsonPropertyName("os_toasts_enabled")] public bool? OsToastsEnabled { get; set; }
     /// <summary>The OFF switch (workstream 8): null/missing = ON (the default). Once false, the app never checks again until this is true.</summary>
     [JsonPropertyName("auto_update_check")] public bool? AutoUpdateCheck { get; set; }
     /// <summary>A release tag the user chose "Skip this version" for; that one release stops offering until a newer one exists.</summary>

@@ -2861,8 +2861,12 @@
                                             <CheckBox x:Name="AlertFailed" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnVoiceChanged" AutomationProperties.Name="Alert when a task fails" />
                                             <TextBlock Text="When a task fails" VerticalAlignment="Center" />
                                         </DockPanel>
+                                        <DockPanel Margin="0,6,0,3">
+                                            <CheckBox x:Name="OsToastsToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="OnOsToastsToggled" AutomationProperties.Name="Show Windows notification banners" />
+                                            <TextBlock Text="Show Windows notification banners" VerticalAlignment="Center" />
+                                        </DockPanel>
                                         <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,6,0,0"
-                                                   Text="An alert plays, and while TolkienAI is not the window in front, flashes its taskbar button. Which switches fire is kept on the service, so the phone app can follow them; which SOUND plays is kept on this PC only." />
+                                                   Text="While TolkienAI is in the background, alerts play your chosen sound, flash the taskbar button, and show a native Windows notification banner (clicking it brings TolkienAI to the front). Per-bot switches stay on the service; sound and Windows banners stay on this PC." />
                                         <TextBlock Style="{StaticResource Label}" Text="ALERT SOUND ON THIS PC" Margin="0,12,0,4" />
                                         <ItemsControl x:Name="AlertSoundList" Focusable="False">
                                             <ItemsControl.ItemsPanel>

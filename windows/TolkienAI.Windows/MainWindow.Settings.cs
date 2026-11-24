@@ -1240,6 +1240,7 @@ public partial class MainWindow
         _alertPrefs[detail.Bot.Id] = voice;
         var chosenSound = MainWindow.AlertSounds.ContainsKey(_prefs.AlertSound ?? "") ? _prefs.AlertSound! : "Asterisk";
         AlertSoundList.ItemsSource = MainWindow.AlertSounds.Keys.Select(s => new Choice { Name = s, Title = s, On = s == chosenSound }).ToList();
+        OsToastsToggle.IsChecked = OsToastsOn;
     }
 
     /// <summary>The alert sound is kept on this PC, not the service — it takes effect the moment it's picked.</summary>
@@ -1332,7 +1333,13 @@ public partial class MainWindow
         }), SavedVoice, FillVoice, UpdateVoiceSave);
     }
 
-    private void OnTestAlert(object sender, RoutedEventArgs e) => Alert(force: true);
+    private void OnTestAlert(object sender, RoutedEventArgs e)
+    {
+        Alert(force: true);
+        if (OsToastsOn)
+            ShowOsToast(new OsNotification(OsNotificationKind.Test, "TolkienAI test notification",
+                "Windows notifications are working on this PC."), force: true);
+    }
 
     // ================================================================== History
 
