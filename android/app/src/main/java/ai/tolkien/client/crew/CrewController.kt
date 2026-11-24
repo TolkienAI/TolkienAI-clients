@@ -36,6 +36,8 @@ data class CrewState(
     /** Each bot's tasks as last read, for the Work Board. */
     val tasksByBot: Map<String, List<ai.tolkien.client.api.CrewTask>> = emptyMap(),
     val footers: Map<String, String> = emptyMap(),
+    /** The chief's own `browser` tool calls this chat, oldest first, for the Browser agent view (§7). */
+    val browserActivity: List<BrowserActivity> = emptyList(),
     /** A turn with the chief is in flight (it can wait on an approval for up to ten minutes). */
     val sending: Boolean = false,
     /** The chief's tools and the configured brains, from /api/status: what Access and Model offer. */
@@ -316,10 +318,12 @@ class CrewController(
         val mine = pendingOwnerKey
         pendingOwnerKey = null
         val tagged = state.chiefLocal.map { if (it.item.key == mine) it.copy(turnId = reply.turnId) else it }
+        val browserActivity = (state.browserActivity + BrowserActivityParser.parse(reply.toolsUsed)).takeLast(MAX_BROWSER_ACTIVITY)
         set(state.copy(
             chiefLocal = tagged + LocalLine(ChatItem.Message(key("r"), false, reply.text.ifBlank { "(no text)" }, now(),
                 footer = footer, speaker = "TolkienAI"), state.chiefHistory.size, reply.turnId),
             footers = state.footers + (reply.turnId to footer),
+            browserActivity = browserActivity,
             chatTokens = reply.session.totalTokens.takeIf { it > 0 } ?: state.chatTokens))
         // The server's record now holds this turn (and any approval asked during it, in its place).
         runCatching { refreshApprovals() }
@@ -478,5 +482,7 @@ class CrewController(
     companion object {
         /** The open thread's id while a new thread has no task yet. */
         const val NEW_THREAD = "(new)"
+        /** Rolling cap on [CrewState.browserActivity]: enough for the Browser agent view without growing forever. */
+        const val MAX_BROWSER_ACTIVITY = 40
     }
 }

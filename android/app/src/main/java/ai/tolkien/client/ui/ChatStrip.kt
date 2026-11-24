@@ -4,6 +4,9 @@ import ai.tolkien.client.AppViewModel
 import ai.tolkien.client.Section
 import ai.tolkien.client.api.Bot
 import ai.tolkien.client.api.ReasoningLevels
+import ai.tolkien.client.crew.BrowserActionKind
+import ai.tolkien.client.crew.BrowserActivity
+import ai.tolkien.client.crew.BrowserActivityParser
 import ai.tolkien.client.crew.CrewController
 import ai.tolkien.client.settings.Brains
 import androidx.compose.material3.HorizontalDivider
@@ -142,12 +145,73 @@ fun ReasoningPickerSheet(
     }
 }
 
+/** What the chief's `browser` tool has done this session — read from its own tool log, no new service read. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowserAgentSheet(activity: List<BrowserActivity>, onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val currentUrl = BrowserActivityParser.currentPageUrl(activity)
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = cs.surfaceContainerLow,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Browser agent", style = MaterialTheme.typography.titleLarge)
+            Faint("What the chief's browser tool has done this chat, read from its own tool log.")
+
+            if (currentUrl != null) Surface(
+                color = cs.primaryContainer.copy(alpha = 0.45f), shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, cs.primary), modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Ico.Globe, null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Currently on", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        Text(currentUrl, style = MaterialTheme.typography.titleSmall, color = cs.onSurface, maxLines = 2)
+                    }
+                }
+            }
+
+            if (activity.isEmpty()) Faint("No browser activity yet this chat. It shows up here once the chief opens a page.")
+            else activity.asReversed().forEach { a ->
+                Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, cs.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(browserActionIcon(a.kind), null,
+                            tint = if (a.status == "ok") cs.onSurfaceVariant else cs.tertiary, modifier = Modifier.size(16.dp))
+                        Text(a.summary, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+
+            HorizontalDivider(color = cs.outlineVariant)
+            Faint("Read from the chief's tool log: the address and action only. No page title, thumbnail, or mid-step status — " +
+                "those aren't in that log, so this view can't show them.")
+        }
+    }
+}
+
+private fun browserActionIcon(kind: BrowserActionKind): ImageVector = when (kind) {
+    BrowserActionKind.Open -> Ico.Globe
+    BrowserActionKind.Click -> Ico.ChevronRight
+    BrowserActionKind.Fill -> Ico.Doc
+    BrowserActionKind.Submit -> Ico.Check
+    BrowserActionKind.Back -> Ico.Back
+    BrowserActionKind.Read -> Ico.Search
+    BrowserActionKind.Other -> Ico.Globe
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChiefStrip(vm: AppViewModel) {
     val cs = MaterialTheme.colorScheme
     var picking by remember { mutableStateOf(false) }
     var pickingReasoning by remember { mutableStateOf(false) }
+    var showingBrowser by remember { mutableStateOf(false) }
     val chiefChatKey = vm.chiefChatKey()
     val chiefSessionId = if (vm.privateMode) "android-${vm.nodeId}-private" else "android-${vm.nodeId}"
     val chiefDefaultLevel = vm.botReasoningDefault("chief")
@@ -165,6 +229,7 @@ fun ChiefStrip(vm: AppViewModel) {
         onToggleFast = { vm.setChatFastMode(chiefChatKey, chiefSessionId, it) },
         onDismiss = { pickingReasoning = false },
     )
+    if (showingBrowser) BrowserAgentSheet(vm.crew.browserActivity) { showingBrowser = false }
     val status = vm.status
     val default = status?.defaultBrain.orEmpty()
     val picked = vm.chatBrain
@@ -215,6 +280,9 @@ fun ChiefStrip(vm: AppViewModel) {
         val since = status?.sinceReset?.totalTokens
         StripChip(Ico.Bars, listOfNotNull(chat?.let { "${compact(it)} tokens this chat" }, since?.let { "${compact(it)} since reset" })
             .joinToString(" · ").ifBlank { "tokens: reading…" }, Tone.Neutral, "Token counter", onClick = null)
+        if ("browser" in (status?.tools ?: emptyList())) StripChip(Ico.Globe,
+            vm.crew.browserActivity.let { if (it.isEmpty()) "browser agent" else "browser: ${it.size} ${if (it.size == 1) "step" else "steps"}" },
+            Tone.Neutral, "Open the browser agent view") { showingBrowser = true }
     }
     if (vm.settingsService == false) Text("Private mode needs the service's bot-settings version; this service would ignore it, so it is off here.",
         Modifier.padding(horizontal = 16.dp), color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
