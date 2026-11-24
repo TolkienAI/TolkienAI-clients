@@ -571,20 +571,33 @@ public partial class MainWindow : Window
             ChatItemKind.Ask => Card(i.Approval!),
             ChatItemKind.Note => new ChatNote { Text = i.Text },
             ChatItemKind.Working => new WorkingRow { Avatar = avatar, Status = Transcript.StatusWord(i.Status), Note = i.Text },
-            _ => new ChatMessage
-            {
-                Id = i.Key, IsMine = i.FromOwner, Text = i.Text, Meta = i.Footer, Time = Times.Short(i.At), Avatar = i.IsReport || chief ? chiefAvatar : avatar,
-                IsPrivate = i.FromOwner && i.Footer == "private",
-                Tag = i.IsReport ? (i.Speaker.Contains("· ") ? i.Speaker[(i.Speaker.IndexOf("· ", StringComparison.Ordinal) + 2)..] : "report") : "",
-                IsError = i.IsError,
-                IsPinned = IsMessagePinned(i.Key),
-                Reactions = BuildReactionChips(i.Key),
-            },
+            _ => BuildChatMessageRow(i, chief, chiefAvatar, avatar),
         })).ToList();
         ChatList.ItemsSource = _rows;
         ChatEmpty.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         RenderPinnedMessagesBar();
         Dispatcher.BeginInvoke(ChatScroll.ScrollToEnd, DispatcherPriority.Background);
+    }
+
+
+    private ChatMessage BuildChatMessageRow(ChatItem i, bool chief, System.Windows.Media.ImageSource chiefAvatar, System.Windows.Media.ImageSource avatar)
+    {
+        var parsed = ChatWidgetParser.Parse(i.Text, allowWidgets: !i.FromOwner);
+        return new ChatMessage
+        {
+            Id = i.Key,
+            IsMine = i.FromOwner,
+            Text = parsed.DisplayText,
+            Widgets = BuildWidgetViewModels(i.Key, parsed.Widgets),
+            Meta = i.Footer,
+            Time = Times.Short(i.At),
+            Avatar = i.IsReport || chief ? chiefAvatar : avatar,
+            IsPrivate = i.FromOwner && i.Footer == "private",
+            Tag = i.IsReport ? (i.Speaker.Contains("· ") ? i.Speaker[(i.Speaker.IndexOf("· ", StringComparison.Ordinal) + 2)..] : "report") : "",
+            IsError = i.IsError,
+            IsPinned = IsMessagePinned(i.Key),
+            Reactions = BuildReactionChips(i.Key),
+        };
     }
 
     // ----- chat -----

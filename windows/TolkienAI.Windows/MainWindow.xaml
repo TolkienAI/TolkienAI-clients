@@ -1098,10 +1098,103 @@
                                                             </Border>
                                                         </StackPanel>
                                                         <Border Background="{Binding BubbleBrush}" BorderBrush="{Binding RuleBrush}" BorderThickness="2,0,0,0" Padding="14,3,10,3"
-                                                                HorizontalAlignment="Left" ContextMenu="{StaticResource ChatMessageMenu}">
+                                                                HorizontalAlignment="Left" ContextMenu="{StaticResource ChatMessageMenu}"
+                                                                Visibility="{Binding HasText, Converter={StaticResource Show}}">
                                                             <TextBox Style="{StaticResource Selectable}" Text="{Binding Text, Mode=OneWay}"
                                                                      ContextMenu="{StaticResource ChatMessageMenu}" />
                                                         </Border>
+                                                        <ItemsControl ItemsSource="{Binding Widgets}" Focusable="False" Margin="14,6,0,0"
+                                                                      Visibility="{Binding HasWidgets, Converter={StaticResource Show}}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate DataType="{x:Type local:ChatWidgetVm}">
+                                                                    <Border Style="{StaticResource Card}" Padding="12,10" Margin="0,0,0,6" MaxWidth="540">
+                                                                        <StackPanel>
+                                                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text}"
+                                                                                       TextWrapping="Wrap" Margin="0,0,0,2"
+                                                                                       Visibility="{Binding HasTitle, Converter={StaticResource Show}}" />
+                                                                            <TextBlock Text="{Binding Description}" FontSize="12" Foreground="{StaticResource TextDim}"
+                                                                                       TextWrapping="Wrap" Margin="0,0,0,8"
+                                                                                       Visibility="{Binding HasDescription, Converter={StaticResource Show}}" />
+                                                                            <!-- Buttons widget -->
+                                                                            <ItemsControl ItemsSource="{Binding Options}" Focusable="False"
+                                                                                          Visibility="{Binding IsButtons, Converter={StaticResource Show}}">
+                                                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                                                <ItemsControl.ItemTemplate>
+                                                                                    <DataTemplate DataType="{x:Type local:ChatWidgetOptionVm}">
+                                                                                        <Button Content="{Binding Label}" Click="OnWidgetButtonClick"
+                                                                                                IsEnabled="{Binding Parent.IsInteractive}"
+                                                                                                Background="{Binding ButtonBackground}"
+                                                                                                Foreground="{Binding ButtonForeground}"
+                                                                                                BorderBrush="{Binding ButtonBorder}"
+                                                                                                BorderThickness="1" Padding="12,6" Margin="0,0,6,6"
+                                                                                                AutomationProperties.Name="{Binding Label}" />
+                                                                                    </DataTemplate>
+                                                                                </ItemsControl.ItemTemplate>
+                                                                            </ItemsControl>
+                                                                            <!-- Picker widget -->
+                                                                            <StackPanel Visibility="{Binding IsPicker, Converter={StaticResource Show}}">
+                                                                                <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                                                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                                                    <ItemsControl.ItemTemplate>
+                                                                                        <DataTemplate DataType="{x:Type local:ChatWidgetOptionVm}">
+                                                                                            <ToggleButton Style="{StaticResource Pill}" Content="{Binding Label}"
+                                                                                                          IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                                                          IsEnabled="{Binding Parent.IsInteractive}"
+                                                                                                          Click="OnWidgetPickerOptionClick"
+                                                                                                          Margin="0,0,6,6"
+                                                                                                          AutomationProperties.Name="{Binding Label}" />
+                                                                                        </DataTemplate>
+                                                                                    </ItemsControl.ItemTemplate>
+                                                                                </ItemsControl>
+                                                                                <Button Style="{StaticResource Primary}" Content="{Binding SubmitLabel}"
+                                                                                        Click="OnWidgetPickerSubmit"
+                                                                                        IsEnabled="{Binding IsInteractive}"
+                                                                                        HorizontalAlignment="Left" Padding="12,5" Margin="0,4,0,0" />
+                                                                            </StackPanel>
+                                                                            <!-- Form widget -->
+                                                                            <StackPanel Visibility="{Binding IsForm, Converter={StaticResource Show}}">
+                                                                                <ItemsControl ItemsSource="{Binding Fields}" Focusable="False">
+                                                                                    <ItemsControl.ItemTemplate>
+                                                                                        <DataTemplate DataType="{x:Type local:ChatWidgetFieldVm}">
+                                                                                            <StackPanel Margin="0,0,0,8">
+                                                                                                <TextBlock Text="{Binding DisplayLabel}" FontSize="12" Foreground="{StaticResource TextDim}" Margin="0,0,0,3" />
+                                                                                                <TextBox Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                                         IsEnabled="{Binding Parent.IsInteractive}"
+                                                                                                         MaxLength="500"
+                                                                                                         ToolTip="{Binding Placeholder}"
+                                                                                                         AutomationProperties.Name="{Binding Label}"
+                                                                                                         Visibility="{Binding IsSingleLine, Converter={StaticResource Show}}" />
+                                                                                                <TextBox Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                                                         IsEnabled="{Binding Parent.IsInteractive}"
+                                                                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxLength="500"
+                                                                                                         ToolTip="{Binding Placeholder}"
+                                                                                                         AutomationProperties.Name="{Binding Label}"
+                                                                                                         Visibility="{Binding IsMultiLine, Converter={StaticResource Show}}" />
+                                                                                                <ComboBox ItemsSource="{Binding ChoiceOptions}"
+                                                                                                          SelectedItem="{Binding Value, Mode=TwoWay}"
+                                                                                                          IsEnabled="{Binding Parent.IsInteractive}"
+                                                                                                          AutomationProperties.Name="{Binding Label}"
+                                                                                                          Visibility="{Binding IsChoice, Converter={StaticResource Show}}" />
+                                                                                            </StackPanel>
+                                                                                        </DataTemplate>
+                                                                                    </ItemsControl.ItemTemplate>
+                                                                                </ItemsControl>
+                                                                                <Button Style="{StaticResource Primary}" Content="{Binding SubmitLabel}"
+                                                                                        Click="OnWidgetFormSubmit"
+                                                                                        IsEnabled="{Binding IsInteractive}"
+                                                                                        HorizontalAlignment="Left" Padding="12,5" Margin="0,2,0,0" />
+                                                                            </StackPanel>
+                                                                            <TextBlock Text="{Binding ValidationError}" FontSize="11.5" Foreground="{StaticResource Bad}"
+                                                                                       TextWrapping="Wrap" Margin="0,6,0,0"
+                                                                                       Visibility="{Binding HasValidationError, Converter={StaticResource Show}}" />
+                                                                            <TextBlock Text="{Binding SubmittedSummary}" FontSize="11.5" Foreground="{StaticResource Sage}"
+                                                                                       TextWrapping="Wrap" Margin="0,6,0,0"
+                                                                                       Visibility="{Binding HasSubmittedSummary, Converter={StaticResource Show}}" />
+                                                                        </StackPanel>
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
                                                         <ItemsControl ItemsSource="{Binding Reactions}" Focusable="False" Margin="14,4,0,0"
                                                                       Visibility="{Binding HasReactions, Converter={StaticResource Show}}">
                                                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>

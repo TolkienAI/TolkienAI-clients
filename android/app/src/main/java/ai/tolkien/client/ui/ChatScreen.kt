@@ -2,6 +2,7 @@ package ai.tolkien.client.ui
 
 import ai.tolkien.client.api.Approval
 import ai.tolkien.client.crew.ChatItem
+import ai.tolkien.client.crew.ChatWidgetParser
 import ai.tolkien.client.crew.MentionHint
 import ai.tolkien.client.crew.Times
 import ai.tolkien.client.crew.Transcript
@@ -117,6 +118,7 @@ fun ChatPane(
     var activeMenuMessage by remember { mutableStateOf<ChatItem.Message?>(null) }
     var reactions by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var pinnedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var submittedWidgets by remember(speaker.name) { mutableStateOf(mapOf<String, String>()) }
     var replyTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var forkContext by remember { mutableStateOf<Pair<String, String>?>(null) }
     var attachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
@@ -240,6 +242,12 @@ fun ChatPane(
                                 speaker = speaker,
                                 isPinned = item.key in pinnedIds,
                                 emojis = reactions[item.key].orEmpty(),
+                                submittedWidgets = submittedWidgets,
+                                widgetsEnabled = canSend,
+                                onWidgetSubmit = { stateKey, replyText, summary ->
+                                    submittedWidgets = submittedWidgets + (stateKey to summary)
+                                    onSend(replyText)
+                                },
                                 onLongPress = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     activeMenuMessage = item
@@ -372,6 +380,9 @@ private fun Bubble(
     speaker: Speaker,
     isPinned: Boolean = false,
     emojis: List<String> = emptyList(),
+    submittedWidgets: Map<String, String> = emptyMap(),
+    widgetsEnabled: Boolean = true,
+    onWidgetSubmit: (String, String, String) -> Unit = { _, _, _ -> },
     onLongPress: () -> Unit = {},
     onToggleEmoji: (String) -> Unit = {},
 ) {
@@ -390,21 +401,43 @@ private fun Bubble(
                 if (!mine && m.isReport) Pill(m.speaker.substringAfter("\u00b7 ").ifBlank { "report" }, Tone.Accent)
                 if (isPinned) Pill("\uD83D\uDCCC Pinned", Tone.Warn)
             }
-            Surface(
-                color = if (mine) cs.primaryContainer else if (m.isError) cs.errorContainer else cs.surfaceContainer,
-                shape = shape,
-                border = if (mine) null else BorderStroke(1.dp, if (m.isError) cs.error.copy(alpha = 0.5f) else cs.outlineVariant),
-                modifier = Modifier.clip(shape).combinedClickable(
-                    onClick = {},
-                    onLongClick = onLongPress,
-                    onLongClickLabel = "Message actions",
-                ),
-            ) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Text(m.text, style = MaterialTheme.typography.bodyLarge)
-                    if (m.footer.isNotBlank()) {
-                        Spacer(Modifier.size(6.dp))
-                        Text(m.footer, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            val parsedWidgets = remember(m.key, m.text, mine) {
+                ChatWidgetParser.parse(m.text, allowWidgets = !mine)
+            }
+            if (parsedWidgets.displayText.isNotBlank() || parsedWidgets.widgets.isEmpty()) {
+                Surface(
+                    color = if (mine) cs.primaryContainer else if (m.isError) cs.errorContainer else cs.surfaceContainer,
+                    shape = shape,
+                    border = if (mine) null else BorderStroke(1.dp, if (m.isError) cs.error.copy(alpha = 0.5f) else cs.outlineVariant),
+                    modifier = Modifier.clip(shape).combinedClickable(
+                        onClick = {},
+                        onLongClick = onLongPress,
+                        onLongClickLabel = "Message actions",
+                    ),
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(parsedWidgets.displayText, style = MaterialTheme.typography.bodyLarge)
+                        if (m.footer.isNotBlank()) {
+                            Spacer(Modifier.size(6.dp))
+                            Text(m.footer, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+            if (!mine && parsedWidgets.widgets.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    parsedWidgets.widgets.forEach { w ->
+                        val wKey = "${m.key}::${w.id}"
+                        ChatWidgetCard(
+                            messageKey = m.key,
+                            widget = w,
+                            submittedSummary = submittedWidgets[wKey],
+                            enabled = widgetsEnabled,
+                            onSubmitReply = onWidgetSubmit,
+                        )
                     }
                 }
             }

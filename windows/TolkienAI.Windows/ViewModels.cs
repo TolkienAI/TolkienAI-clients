@@ -95,6 +95,9 @@ public sealed class ChatMessage : Observable
     public string Id { get; init; } = "";
     public bool IsMine { get; init; }
     public string Text { get; init; } = "";
+    public bool HasText => !string.IsNullOrWhiteSpace(Text);
+    public List<ChatWidgetVm> Widgets { get; init; } = new();
+    public bool HasWidgets => Widgets.Count > 0;
     /// <summary>Small print under an agent bubble: notes, tools used, token counter.</summary>
     public string Meta { get; init; } = "";
     public bool HasMeta => Meta.Length > 0;
@@ -1003,4 +1006,151 @@ public sealed class ConnectorRow
     }];
     public Brush CardBorder => (Brush)Application.Current.Resources[Status == ConnectorStatus.Blocked ? "Warn" : "Line"];
     public string AutomationName => $"Connector {Name}: {StatusBadge}";
+}
+
+// ---- Interactive chat widgets (native WPF only) ----
+
+public sealed class ChatWidgetVm : Observable
+{
+    private bool _submitted;
+    private string _submittedSummary = "";
+    private string _validationError = "";
+
+    public ChatWidgetVm(string messageKey, ChatWidget model)
+    {
+        MessageKey = messageKey;
+        Model = model;
+        Options = model.Options.Select(o => new ChatWidgetOptionVm(this, o)).ToList();
+        Fields = model.Fields.Select(f => new ChatWidgetFieldVm(this, f)).ToList();
+    }
+
+    public string MessageKey { get; }
+    public ChatWidget Model { get; }
+    public string Title => Model.Title;
+    public bool HasTitle => Title.Length > 0;
+    public string Description => Model.Description;
+    public bool HasDescription => Description.Length > 0;
+    public bool IsButtons => Model.Kind == ChatWidgetKind.Buttons;
+    public bool IsPicker => Model.Kind == ChatWidgetKind.Picker;
+    public bool IsForm => Model.Kind == ChatWidgetKind.Form;
+    public string SubmitLabel => Model.SubmitLabel.Length > 0 ? Model.SubmitLabel : "Submit";
+    public List<ChatWidgetOptionVm> Options { get; }
+    public List<ChatWidgetFieldVm> Fields { get; }
+
+    public bool IsSubmitted => _submitted;
+    public bool IsInteractive => !_submitted;
+    public string SubmittedSummary => _submittedSummary;
+    public bool HasSubmittedSummary => _submittedSummary.Length > 0;
+
+    public string ValidationError
+    {
+        get => _validationError;
+        set
+        {
+            if (_validationError == value) return;
+            _validationError = value;
+            Changed();
+            Changed(nameof(HasValidationError));
+        }
+    }
+    public bool HasValidationError => _validationError.Length > 0;
+
+    public void MarkSubmitted(string summary)
+    {
+        _submitted = true;
+        _submittedSummary = summary;
+        _validationError = "";
+        Changed(nameof(IsSubmitted));
+        Changed(nameof(IsInteractive));
+        Changed(nameof(SubmittedSummary));
+        Changed(nameof(HasSubmittedSummary));
+        Changed(nameof(ValidationError));
+        Changed(nameof(HasValidationError));
+    }
+}
+
+public sealed class ChatWidgetOptionVm : Observable
+{
+    private bool _selected;
+
+    public ChatWidgetOptionVm(ChatWidgetVm parent, ChatWidgetOption model)
+    {
+        Parent = parent;
+        Model = model;
+    }
+
+    public ChatWidgetVm Parent { get; }
+    public ChatWidgetOption Model { get; }
+    public string Label => Model.Label;
+    public string Style => Model.Style;
+
+    public bool IsSelected
+    {
+        get => _selected;
+        set
+        {
+            if (_selected == value) return;
+            _selected = value;
+            Changed();
+        }
+    }
+
+    public Brush ButtonBackground => (Brush)Application.Current.Resources[Model.Style switch
+    {
+        "primary" => "Accent",
+        "danger" => "BadSurface",
+        _ => "Surface",
+    }];
+
+    public Brush ButtonForeground => (Brush)Application.Current.Resources[Model.Style switch
+    {
+        "primary" => "OnAccent",
+        "danger" => "BadText",
+        _ => "Text",
+    }];
+
+    public Brush ButtonBorder => (Brush)Application.Current.Resources[Model.Style switch
+    {
+        "primary" => "Accent",
+        "danger" => "Bad",
+        _ => "Line",
+    }];
+}
+
+public sealed class ChatWidgetFieldVm : Observable
+{
+    private string _value;
+
+    public ChatWidgetFieldVm(ChatWidgetVm parent, ChatWidgetField model)
+    {
+        Parent = parent;
+        Model = model;
+        ChoiceOptions = model.Options?.ToList() ?? new List<string>();
+        _value = model.DefaultValue;
+        if (IsChoice && string.IsNullOrEmpty(_value) && ChoiceOptions.Count > 0)
+            _value = ChoiceOptions[0];
+    }
+
+    public ChatWidgetVm Parent { get; }
+    public ChatWidgetField Model { get; }
+    public string Label => Model.Label;
+    public string DisplayLabel => Model.Required ? Model.Label + " *" : Model.Label;
+    public string Placeholder => Model.Placeholder;
+    public bool IsSingleLine => Model.Kind == "text";
+    public bool IsMultiLine => Model.Kind == "multiline";
+    public bool IsChoice => Model.Kind == "choice";
+    public List<string> ChoiceOptions { get; }
+
+    public string Value
+    {
+        get => _value;
+        set
+        {
+            var next = value ?? "";
+            if (_value == next) return;
+            _value = next;
+            Parent.ValidationError = "";
+            Changed();
+        }
+    }
 }
