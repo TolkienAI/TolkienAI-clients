@@ -245,6 +245,7 @@ suspend fun ApiClient.routines(token: String, bot: String? = null): RoutineList 
 }
 
 internal fun scheduleJson(s: Schedule): JsonObject = when (s.kind) {
+    "cron" -> o("kind" to JsonPrimitive("cron"), "cron" to JsonPrimitive(ai.tolkien.client.settings.CronSchedule.normalize(s.cron)))
     "hourly" -> o("kind" to JsonPrimitive("hourly"), "hours" to JsonPrimitive(s.hours))
     "weekly" -> o("kind" to JsonPrimitive("weekly"), "at" to JsonPrimitive(s.at), "days" to strs(s.days))
     else -> o("kind" to JsonPrimitive("daily"), "at" to JsonPrimitive(s.at))
@@ -264,6 +265,27 @@ suspend fun ApiClient.setRoutineEnabled(token: String, id: String, enabled: Bool
 
 suspend fun ApiClient.deleteRoutine(token: String, id: String) {
     call("DELETE", "/api/v1/routines/${enc(id)}", token, null)
+}
+
+/**
+ * Trigger one routine right now (POST /api/v1/routines/{id}/run).
+ * Returns unsupportedEndpoint=true cleanly on 404/405/501 so callers can fall back to assigning the task directly.
+ */
+suspend fun ApiClient.runRoutine(token: String, id: String): ai.tolkien.client.settings.RunRoutineResult = try {
+    val r = call("POST", "/api/v1/routines/${enc(id)}/run", token, EMPTY)
+    val taskId = r.str("task_id").ifBlank { r.obj("task")?.str("id") ?: "" }
+    val msg = r.str("message").ifBlank { "Routine started now." }
+    ai.tolkien.client.settings.RunRoutineResult(started = true, message = msg, taskId = taskId, unsupportedEndpoint = false)
+} catch (e: ApiException) {
+    if (e.httpCode in setOf(404, 405, 501)) {
+        ai.tolkien.client.settings.RunRoutineResult(
+            started = false,
+            message = "Service does not expose /routines/{id}/run yet.",
+            unsupportedEndpoint = true,
+        )
+    } else {
+        throw e
+    }
 }
 
 /** The paired devices (for Access → devices). */

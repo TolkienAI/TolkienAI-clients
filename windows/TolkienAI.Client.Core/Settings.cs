@@ -392,15 +392,21 @@ public sealed class LibraryText
 
 public sealed class Schedule
 {
-    /// <summary>daily | weekly | hourly</summary>
+    /// <summary>daily | weekly | hourly | cron</summary>
     [JsonPropertyName("kind")] public string Kind { get; set; } = "daily";
     [JsonPropertyName("at")] public string? At { get; set; }
     [JsonPropertyName("days")] public List<string>? Days { get; set; }
     [JsonPropertyName("hours")] public int? Hours { get; set; }
+    [JsonPropertyName("cron")] public string? Cron { get; set; }
 
     public Dictionary<string, object?> ToBody()
     {
         var body = new Dictionary<string, object?> { ["kind"] = Kind };
+        if (Kind == "cron")
+        {
+            body["cron"] = CronSchedule.Normalize(Cron);
+            return body;
+        }
         if (Kind == "hourly") body["hours"] = Hours ?? 1;
         else body["at"] = At ?? "08:00";
         if (Kind == "weekly") body["days"] = (Days ?? new List<string>()).ToArray();

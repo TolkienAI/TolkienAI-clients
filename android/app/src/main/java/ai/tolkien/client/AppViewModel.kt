@@ -946,6 +946,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         sctl().setRoutine(r.id, on)
     }
     fun deleteRoutine(r: Routine) = act("Routine deleted.") { sctl().deleteRoutine(r.id) }
+    fun runRoutineNow(r: Routine) {
+        if (working) return
+        working = true
+        run(onDone = { working = false }) {
+            val res = sctl().runRoutineNow(r, sessionId)
+            notice = res.message
+        }
+    }
     fun reloadLibrary() = run { sctl().loadLibrary() }
     fun loadDevices() = run(quiet = true) { sctl().loadDevices() }
     fun reloadSection() = section?.let { openSection(it) }

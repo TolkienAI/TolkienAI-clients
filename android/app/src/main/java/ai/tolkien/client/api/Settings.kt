@@ -298,11 +298,17 @@ data class Library(val files: List<LibraryFile>, val truncated: Boolean, val how
 /** GET /api/v1/library/file: [text] is null for a file that is not UTF-8 text; [note] says why. */
 data class LibraryText(val path: String, val size: Long, val readable: Boolean, val truncated: Boolean, val text: String?, val note: String)
 
-/** When a routine runs: daily at [at], weekly at [at] on [days], or every [hours] hours. */
-data class Schedule(val kind: String, val at: String = "", val days: List<String> = emptyList(), val hours: Int = 0) {
+/** When a routine runs: daily at [at], weekly at [at] on [days], every [hours] hours, or 5-field [cron]. */
+data class Schedule(val kind: String, val at: String = "", val days: List<String> = emptyList(), val hours: Int = 0, val cron: String = "") {
     companion object {
         val DAYS = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-        fun from(o: JsonObject?) = Schedule(o?.str("kind") ?: "", o?.str("at") ?: "", o?.strList("days") ?: emptyList(), (o?.long("hours") ?: 0).toInt())
+        fun from(o: JsonObject?) = Schedule(
+            o?.str("kind") ?: "",
+            o?.str("at") ?: "",
+            o?.strList("days") ?: emptyList(),
+            (o?.long("hours") ?: 0).toInt(),
+            o?.anyStr("cron", "expression") ?: "",
+        )
     }
 }
 

@@ -718,6 +718,8 @@ public sealed class RoutineRow : Observable
 {
     private bool _enabled;
     public string Id { get; init; } = "";
+    public string BotId { get; init; } = "";
+    public string Text { get; init; } = "";
     public string Title { get; init; } = "";
     public string When { get; init; } = "";
     public string Next { get; init; } = "";
@@ -730,6 +732,7 @@ public sealed class RoutineRow : Observable
         set { if (_enabled == value) return; _enabled = value; Changed(); }
     }
     public string SwitchName => $"Routine {Title} on";
+    public string RunName => $"Run routine {Title} now";
     public string DeleteName => $"Delete routine {Title}";
 }
 

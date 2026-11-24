@@ -2537,6 +2537,8 @@
                                                     <Border Background="{StaticResource Bg}" CornerRadius="4" Padding="12,10" Margin="0,0,0,8">
                                                         <DockPanel>
                                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+                                                                <Button Style="{StaticResource Ghost}" Content="Run now" Click="OnRunRoutineNow" Padding="8,3" Margin="0,0,6,0" FontSize="11.5"
+                                                                        ToolTip="Run this routine right now" AutomationProperties.Name="{Binding RunName}" />
                                                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding Enabled, Mode=TwoWay}" Click="OnRoutineToggled" VerticalAlignment="Center"
                                                                           AutomationProperties.Name="{Binding SwitchName}" />
                                                                 <Button Style="{StaticResource Ghost}" Click="OnDeleteRoutine" Padding="5" Margin="4,0,0,0" ToolTip="Delete this routine"
@@ -2562,7 +2564,21 @@
                                             <RadioButton x:Name="RoutineDaily" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Every day" IsChecked="True" Checked="OnRoutineKind" />
                                             <RadioButton x:Name="RoutineWeekly" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Some days" Checked="OnRoutineKind" />
                                             <RadioButton x:Name="RoutineHourly" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Every few hours" Checked="OnRoutineKind" />
+                                            <RadioButton x:Name="RoutineCron" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Cron" Checked="OnRoutineKind" AutomationProperties.Name="Cron schedule" />
                                         </WrapPanel>
+                                        <StackPanel x:Name="RoutineCronPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                            <TextBlock Text="5-field cron (minute hour day month weekday)" FontSize="11.5" Foreground="{StaticResource TextDim}" Margin="0,0,0,4" />
+                                            <TextBox x:Name="RoutineCronInput" Text="0 9 * * 1-5" Background="{StaticResource Bg}" FontFamily="Consolas"
+                                                     TextChanged="OnRoutineFormChanged" AutomationProperties.Name="Cron expression" />
+                                            <TextBlock x:Name="RoutineCronPreview" Text="Weekdays (Mon?Fri) at 09:00" Foreground="{StaticResource AccentHi}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                            <WrapPanel Margin="0,6,0,0">
+                                                <Button Style="{StaticResource Ghost}" Content="Weekdays 9:00" Tag="0 9 * * 1-5" Click="OnCronPreset" Padding="7,2" Margin="0,0,6,4" FontSize="11" />
+                                                <Button Style="{StaticResource Ghost}" Content="Every 15m" Tag="*/15 * * * *" Click="OnCronPreset" Padding="7,2" Margin="0,0,6,4" FontSize="11" />
+                                                <Button Style="{StaticResource Ghost}" Content="Hourly" Tag="0 * * * *" Click="OnCronPreset" Padding="7,2" Margin="0,0,6,4" FontSize="11" />
+                                                <Button Style="{StaticResource Ghost}" Content="Daily 8:30" Tag="30 8 * * *" Click="OnCronPreset" Padding="7,2" Margin="0,0,6,4" FontSize="11" />
+                                                <Button Style="{StaticResource Ghost}" Content="Mon 9:00" Tag="0 9 * * 1" Click="OnCronPreset" Padding="7,2" Margin="0,0,6,4" FontSize="11" />
+                                            </WrapPanel>
+                                        </StackPanel>
                                         <ItemsControl x:Name="RoutineDays" Focusable="False" Margin="0,6,0,0" Visibility="Collapsed">
                                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>

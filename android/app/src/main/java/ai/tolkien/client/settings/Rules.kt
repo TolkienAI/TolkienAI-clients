@@ -207,6 +207,7 @@ object Routines {
     fun problem(r: ai.tolkien.client.api.Routine): String? = when {
         r.bot.isBlank() -> "Pick the bot that runs it."
         r.text.isBlank() -> "Say what the bot should do."
+        r.schedule.kind == "cron" -> CronSchedule.validate(r.schedule.cron)
         r.schedule.kind == "hourly" && r.schedule.hours !in 1..24 -> "Every 1 to 24 hours."
         r.schedule.kind != "hourly" && !TIME.matches(r.schedule.at) -> "Give the time as HH:MM on a 24-hour clock, e.g. 08:30."
         r.schedule.kind == "weekly" && r.schedule.days.isEmpty() -> "Pick at least one day."
@@ -215,6 +216,7 @@ object Routines {
 
     /** The schedule in words, for the form's preview. */
     fun describe(s: ai.tolkien.client.api.Schedule): String = when (s.kind) {
+        "cron" -> CronSchedule.describe(s.cron)
         "hourly" -> if (s.hours == 1) "every hour" else "every ${s.hours} hours"
         "weekly" -> "every ${s.days.joinToString(", ") { it.replaceFirstChar { c -> c.titlecase(Locale.ROOT) } }} at ${s.at}"
         else -> "every day at ${s.at}"

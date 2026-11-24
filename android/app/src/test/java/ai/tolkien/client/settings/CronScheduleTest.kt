@@ -1,0 +1,71 @@
+package ai.tolkien.client.settings
+
+import ai.tolkien.client.api.FakeServer
+import ai.tolkien.client.api.JvmApiClient
+import ai.tolkien.client.api.Routine
+import ai.tolkien.client.api.Schedule
+import ai.tolkien.client.api.runRoutine
+import ai.tolkien.client.api.scheduleJson
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CronScheduleTest {
+    @Test
+    fun validates5FieldCronExpressions() {
+        assertNull(CronSchedule.validate("0 9 * * 1-5"))
+        assertNull(CronSchedule.validate("*/15 * * * *"))
+        assertNull(CronSchedule.validate("30 8 * * mon-fri"))
+        assertNotNull(CronSchedule.validate(""))
+        assertNotNull(CronSchedule.validate("0 9 * *"))
+        assertNotNull(CronSchedule.validate("0 0 9 * * 1-5"))
+        assertNotNull(CronSchedule.validate("0 25 * * *"))
+        assertNotNull(CronSchedule.validate("0 9 * * 5-1"))
+        assertNotNull(CronSchedule.validate("*/0 * * * *"))
+    }
+
+    @Test
+    fun describesCommonCronPatternsInPlainEnglish() {
+        val wk = CronSchedule.describe("0 9 * * 1-5")
+        assertTrue(wk.contains("Weekdays") && wk.contains("09:00"))
+        assertEquals("Every 15 minutes", CronSchedule.describe("*/15 * * * *"))
+        assertEquals("Every hour on the hour", CronSchedule.describe("0 * * * *"))
+        assertEquals("Every day at 08:30", CronSchedule.describe("30 8 * * *"))
+        assertEquals("Every Mon at 09:00", CronSchedule.describe("0 9 * * 1"))
+    }
+
+    @Test
+    fun routinesProblemAndScheduleJsonSupportCron() {
+        val good = Routine("", "wren", "Digest", "Summarize PRs", Schedule(kind = "cron", cron = " 0  9 * * 1-5 "), "", true)
+        assertNull(Routines.problem(good))
+        val bad = good.copy(schedule = Schedule(kind = "cron", cron = "bad"))
+        assertNotNull(Routines.problem(bad))
+        val json = scheduleJson(good.schedule)
+        assertEquals("cron", json["kind"]?.jsonPrimitive?.content)
+        assertEquals("0 9 * * 1-5", json["cron"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun runRoutineHandles200And404Fallback() = runBlocking {
+        FakeServer().use { srv ->
+            srv.on("POST /api/v1/routines/r-1/run", 200, """{"ok":true,"task_id":"t-42","message":"Started now"}""")
+            srv.on("POST /api/v1/routines/r-old/run", 404, """{"ok":false,"error":"not found"}""")
+            val api = JvmApiClient(srv.url)
+
+            val ok = api.runRoutine("tok", "r-1")
+            assertTrue(ok.started)
+            assertFalse(ok.unsupportedEndpoint)
+            assertEquals("t-42", ok.taskId)
+            assertEquals("Started now", ok.message)
+
+            val missing = api.runRoutine("tok", "r-old")
+            assertFalse(missing.started)
+            assertTrue(missing.unsupportedEndpoint)
+        }
+    }
+}

@@ -27,6 +27,7 @@ import ai.tolkien.client.api.createTopic
 import ai.tolkien.client.api.dailyLogs
 import ai.tolkien.client.api.deleteCommand
 import ai.tolkien.client.api.deleteRoutine
+import ai.tolkien.client.api.runRoutine
 import ai.tolkien.client.api.deleteSkill
 import ai.tolkien.client.api.deleteTopic
 import ai.tolkien.client.api.importSkills
@@ -290,6 +291,26 @@ class SettingsController(
     suspend fun setRoutine(id: String, enabled: Boolean) { api.setRoutineEnabled(token(), id, enabled); loadRoutines() }
 
     suspend fun deleteRoutine(id: String) { api.deleteRoutine(token(), id); loadRoutines() }
+
+    suspend fun runRoutineNow(r: Routine, fallbackSessionId: String): RunRoutineResult {
+        val res = api.runRoutine(token(), r.id)
+        if (res.started) {
+            loadRoutines()
+            return res
+        }
+        if (res.unsupportedEndpoint && r.text.isNotBlank()) {
+            val botId = r.bot.ifBlank { "chief" }
+            val assigned = api.assignTask(token(), botId, r.text, sessionId = fallbackSessionId.ifBlank { null })
+            loadRoutines()
+            return RunRoutineResult(
+                started = true,
+                message = assigned.chief.ifBlank { "Started \"${r.title.ifBlank { "routine" }}\" as a one-off task." },
+                taskId = assigned.task.id,
+                unsupportedEndpoint = true,
+            )
+        }
+        return res
+    }
 
     suspend fun loadDevices() = set(state.copy(devices = Load.of("/api/v1/nodes") { api.nodes(token()) }))
 

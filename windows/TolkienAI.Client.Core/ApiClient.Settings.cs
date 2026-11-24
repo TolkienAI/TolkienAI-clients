@@ -169,6 +169,43 @@ public sealed partial class ApiClient
     public Task DeleteRoutineAsync(string token, string routineId, CancellationToken ct = default) =>
         SendAsync<System.Text.Json.JsonElement>(HttpMethod.Delete, "/api/v1/routines/" + Uri.EscapeDataString(routineId), token, null, DefaultTimeout, ct);
 
+    /// <summary>
+    /// Trigger one routine right now (POST /api/v1/routines/{id}/run).
+    /// Returns UnsupportedEndpoint=true cleanly on 404/405/501 so callers can fall back to assigning the task directly.
+    /// </summary>
+    public async Task<RunRoutineResult> RunRoutineAsync(string token, string routineId, CancellationToken ct = default)
+    {
+        try
+        {
+            var raw = await SendAsync<System.Text.Json.JsonElement>(
+                HttpMethod.Post,
+                "/api/v1/routines/" + Uri.EscapeDataString(routineId) + "/run",
+                token,
+                new Dictionary<string, object>(),
+                DefaultTimeout,
+                ct);
+            string? taskId = null;
+            if (raw.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                if (raw.TryGetProperty("task_id", out var tid) && tid.ValueKind == System.Text.Json.JsonValueKind.String)
+                    taskId = tid.GetString();
+                else if (raw.TryGetProperty("task", out var tObj) && tObj.ValueKind == System.Text.Json.JsonValueKind.Object
+                         && tObj.TryGetProperty("id", out var nestedId) && nestedId.ValueKind == System.Text.Json.JsonValueKind.String)
+                    taskId = nestedId.GetString();
+            }
+            var msg = raw.ValueKind == System.Text.Json.JsonValueKind.Object
+                      && raw.TryGetProperty("message", out var m) && m.ValueKind == System.Text.Json.JsonValueKind.String
+                      && !string.IsNullOrWhiteSpace(m.GetString())
+                ? m.GetString()!
+                : "Routine started now.";
+            return new RunRoutineResult(true, msg, taskId, false);
+        }
+        catch (ApiException e) when (e.HttpCode is 404 or 405 or 501)
+        {
+            return new RunRoutineResult(false, "Service does not expose /routines/{id}/run yet.", null, true);
+        }
+    }
+
     // -- the audit log (the "Activity" menu) --
 
     /// <summary>GET /api/v1/audit (needs the status capability): the latest records, oldest first.</summary>

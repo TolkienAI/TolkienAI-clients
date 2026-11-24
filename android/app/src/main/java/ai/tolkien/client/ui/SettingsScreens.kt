@@ -29,6 +29,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -54,6 +55,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -434,6 +436,11 @@ fun RoutinesBody(vm: AppViewModel, botId: String) {
                         if (meta.isNotEmpty()) Faint(meta.joinToString(" · "))
                         if (r.lastError.isNotBlank()) Text("Last time: ${r.lastError}", color = cs.error, style = MaterialTheme.typography.bodySmall)
                     }
+                    TextButton({ vm.runRoutineNow(r) }, enabled = !vm.working,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.semantics { contentDescription = "Run routine ${r.title.ifBlank { r.id }} now" }) {
+                        Text("Run now", maxLines = 1)
+                    }
                     Switch(r.enabled, { on -> vm.setRoutine(r, on) }, enabled = !vm.working,
                         modifier = Modifier.semantics { contentDescription = "routine on or off" })
                     IconButton({ deleting = r }, Modifier.semantics { contentDescription = "Delete routine" }) { Icon(Ico.Trash, null, tint = cs.onSurfaceVariant) }
@@ -453,8 +460,9 @@ private fun NewRoutine(vm: AppViewModel, fixedBot: String) {
     var at by rememberSaveable { mutableStateOf("08:30") }
     var days by rememberSaveable { mutableStateOf(listOf("mon")) }
     var hours by rememberSaveable { mutableStateOf("3") }
+    var cron by rememberSaveable { mutableStateOf("0 9 * * 1-5") }
     var bot by rememberSaveable { mutableStateOf(fixedBot) }
-    val schedule = Schedule(kind, at.trim(), if (kind == "weekly") days else emptyList(), hours.toIntOrNull() ?: 0)
+    val schedule = Schedule(kind, at.trim(), if (kind == "weekly") days else emptyList(), hours.toIntOrNull() ?: 0, if (kind == "cron") cron.trim() else "")
     val draft = Routine("", bot, title.trim(), text.trim(), schedule, "", true)
     val problem = Routines.problem(draft)
     SettingCard("New routine") {
@@ -469,14 +477,34 @@ private fun NewRoutine(vm: AppViewModel, fixedBot: String) {
         OutlinedTextField(title, { if (it.length <= 60) title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title (optional)") })
         Caps("When")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("daily" to "Every day", "weekly" to "Weekly", "hourly" to "Every N hours").forEachIndexed { i, (id, label) ->
-                SegmentedButton(kind == id, { kind = id }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(label, maxLines = 1) }
+            listOf("daily" to "Daily", "weekly" to "Weekly", "hourly" to "Hourly", "cron" to "Cron").forEachIndexed { i, (id, label) ->
+                SegmentedButton(kind == id, { kind = id }, SegmentedButtonDefaults.itemShape(i, 4)) { Text(label, maxLines = 1) }
             }
         }
-        if (kind == "hourly") OutlinedTextField(hours, { hours = it.filter(Char::isDigit).take(2) }, Modifier.width(160.dp), singleLine = true,
-            label = { Text("Every … hours") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-        else OutlinedTextField(at, { at = it.take(5) }, Modifier.width(160.dp), singleLine = true, label = { Text("At (24-hour)") },
-            placeholder = { Text("08:30") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        when (kind) {
+            "cron" -> {
+                OutlinedTextField(
+                    cron,
+                    { cron = it.take(64) },
+                    Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("5-field cron (min hour day month weekday)") },
+                    placeholder = { Text("0 9 * * 1-5") },
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ai.tolkien.client.settings.CronSchedule.PRESETS.forEach { preset ->
+                        AssistChip(
+                            onClick = { cron = preset.expression },
+                            label = { Text(preset.label) },
+                        )
+                    }
+                }
+            }
+            "hourly" -> OutlinedTextField(hours, { hours = it.filter(Char::isDigit).take(2) }, Modifier.width(160.dp), singleLine = true,
+                label = { Text("Every … hours") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            else -> OutlinedTextField(at, { at = it.take(5) }, Modifier.width(160.dp), singleLine = true, label = { Text("At (24-hour)") },
+                placeholder = { Text("08:30") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        }
         if (kind == "weekly") FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Schedule.DAYS.forEach { d ->
                 FilterChip(d in days, { days = if (d in days) days - d else Schedule.DAYS.filter { it in days + d } },

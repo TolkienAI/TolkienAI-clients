@@ -842,7 +842,9 @@ public partial class MainWindow
         RoutineEngine.Text = list.Engine.How;
         RoutineList.ItemsSource = list.Routines.Select(r => new RoutineRow
         {
-            Id = r.Id, Title = r.Title, When = r.When, Enabled = r.Enabled,
+            Id = r.Id, BotId = r.Bot, Text = r.Text, Title = r.Title,
+            When = !string.IsNullOrWhiteSpace(r.When) ? r.When : (r.Schedule.Kind == "cron" ? CronSchedule.Describe(r.Schedule.Cron) : ""),
+            Enabled = r.Enabled,
             Next = r.Enabled ? $"next: {Times.Short(r.NextRunAt)}" : "switched off — it will not run",
             Last = Words.LastRun(r), LastIsError = !string.IsNullOrEmpty(r.LastError),
         }).ToList();
@@ -864,9 +866,24 @@ public partial class MainWindow
 
     private void OnRoutineFormChanged(object sender, TextChangedEventArgs e) => UpdateRoutineForm();
 
+    private void OnCronPreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string expr } || RoutineCronInput is null) return;
+        RoutineCron.IsChecked = true;
+        RoutineCronInput.Text = expr;
+        UpdateRoutineForm();
+    }
+
     private Schedule? RoutineSchedule(out string problem)
     {
         problem = "";
+        if (RoutineCron?.IsChecked == true)
+        {
+            var expr = RoutineCronInput?.Text ?? "";
+            var err = CronSchedule.Validate(expr);
+            if (err is not null) { problem = err; return null; }
+            return new Schedule { Kind = "cron", Cron = CronSchedule.Normalize(expr) };
+        }
         if (RoutineHourly?.IsChecked == true)
         {
             if (int.TryParse(RoutineHours.Text.Trim(), out var hours) && hours is >= 1 and <= 24) return new Schedule { Kind = "hourly", Hours = hours };
@@ -888,13 +905,48 @@ public partial class MainWindow
     {
         if (AddRoutine is null || RoutineDays is null) return;
         var hourly = RoutineHourly.IsChecked == true;
+        var cron = RoutineCron?.IsChecked == true;
         RoutineDays.Visibility = RoutineWeekly.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var el in new FrameworkElement[] { RoutineAtLabel, RoutineAt }) el.Visibility = hourly ? Visibility.Collapsed : Visibility.Visible;
+        if (RoutineCronPanel is not null) RoutineCronPanel.Visibility = cron ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var el in new FrameworkElement[] { RoutineAtLabel, RoutineAt }) el.Visibility = (hourly || cron) ? Visibility.Collapsed : Visibility.Visible;
         foreach (var el in new FrameworkElement[] { RoutineHoursLabel, RoutineHours, RoutineHoursUnit }) el.Visibility = hourly ? Visibility.Visible : Visibility.Collapsed;
+        if (cron && RoutineCronPreview is not null)
+        {
+            var expr = RoutineCronInput?.Text ?? "";
+            var cronErr = CronSchedule.Validate(expr);
+            RoutineCronPreview.Text = cronErr is null ? CronSchedule.Describe(expr) : cronErr;
+        }
         var ok = RoutineSchedule(out var problem) is not null && RoutineText.Text.Trim().Length > 0;
         AddRoutine.IsEnabled = ok && !_working;
-        RoutineError.Visibility = problem.Length > 0 && RoutineText.Text.Trim().Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RoutineError.Visibility = problem.Length > 0 && (RoutineText.Text.Trim().Length > 0 || cron) ? Visibility.Visible : Visibility.Collapsed;
         RoutineError.Text = problem;
+    }
+
+    private async void OnRunRoutineNow(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: RoutineRow row } || _client is null) return;
+        try
+        {
+            var res = await _client.RunRoutineAsync(Token, row.Id);
+            if (res.Started)
+            {
+                ShowNotice(string.IsNullOrWhiteSpace(res.Message) ? $"Started routine ?{row.Title}?." : res.Message);
+            }
+            else if (res.UnsupportedEndpoint && !string.IsNullOrWhiteSpace(row.Text))
+            {
+                var targetBot = !string.IsNullOrWhiteSpace(row.BotId) ? row.BotId : (PanelBot?.Id ?? "chief");
+                var assigned = await _client.AssignTaskAsync(Token, targetBot, row.Text, sessionId: _crew?.ChiefSession);
+                ShowNotice(string.IsNullOrWhiteSpace(assigned.Chief)
+                    ? $"Started ?{row.Title}? as a one-off task."
+                    : assigned.Chief);
+            }
+            else
+            {
+                ShowNotice(res.Message);
+            }
+            await ReloadRoutinesAsync();
+        }
+        catch (ApiException ex) { ShowError(ex); }
     }
 
     private async void OnAddRoutine(object sender, RoutedEventArgs e)
