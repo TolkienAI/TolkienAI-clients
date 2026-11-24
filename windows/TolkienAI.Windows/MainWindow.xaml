@@ -1458,6 +1458,19 @@
                                                        TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"
                                                        MaxWidth="560" Margin="0,8" />
                                         </DataTemplate>
+                                        <DataTemplate DataType="{x:Type local:DeliverableCard}">
+                                            <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="44,4,0,4"
+                                                    HorizontalAlignment="Left" MaxWidth="420">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#x1F4C4;" FontSize="18" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                    <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                                        <TextBlock Text="{Binding FileName}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                        <TextBlock Text="Deliverable from the library" Foreground="{StaticResource TextFaint}" FontSize="11" />
+                                                    </StackPanel>
+                                                    <Button Content="Open" Style="{StaticResource Ghost}" Click="OnOpenDeliverable" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
                                         <DataTemplate DataType="{x:Type local:ApprovalCard}">
                                             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ApprovalInline}" Focusable="False" />
                                         </DataTemplate>

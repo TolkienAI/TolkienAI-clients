@@ -32,6 +32,7 @@ await AttachmentsTests.RunAsync(t);
 NotificationsTests.Run(t);
 await CronTests.RunAsync(t);
 await ConsultTests.RunAsync(t);
+await DeliverablesTests.RunAsync(t);
 await NeverRelearnTopicsTests.RunAsync(t);
 await PauseBotTests.RunAsync(t);
 ChatWidgetsTests.Run(t);

@@ -886,6 +886,7 @@ public partial class MainWindow
         LibraryNote.Text = $"{listing.Files.Count} file(s) in {listing.Folders.Count + 1} folder(s)" + (listing.Truncated ? " — more than shown; the list stops at 500" : "") + ". Click one to read it.";
         LibraryList.ItemsSource = listing.Files.Select(f => new FileRow { Key = f.Path, Name = f.Path, Line = $"{Words.Bytes(f.Bytes)} · {Words.Ago(f.UpdatedAt)}" }).ToList();
         LibraryEmpty.Visibility = listing.Files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_crew is not null) _crew.LibraryPaths = listing.Files.Select(f => f.Path).ToList();
     }
 
     private async void OnRefreshLibrary(object sender, RoutedEventArgs e)
@@ -901,6 +902,19 @@ public partial class MainWindow
         try
         {
             var file = await _client.LibraryFileAsync(Token, row.Key);
+            ShowViewer(file.Path, $"{Words.Bytes(file.Bytes)} · workspace" + (file.Truncated ? " · showing the first part only" : ""),
+                file.Readable ? file.Text ?? "" : (file.Note.Length > 0 ? file.Note : "This file is not plain text, so it is not shown."));
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    /// <summary>The same open-and-read mechanism as the Library panel, reached from a deliverable card in chat.</summary>
+    private async void OnOpenDeliverable(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: DeliverableCard d } || _client is null) return;
+        try
+        {
+            var file = await _client.LibraryFileAsync(Token, d.Path);
             ShowViewer(file.Path, $"{Words.Bytes(file.Bytes)} · workspace" + (file.Truncated ? " · showing the first part only" : ""),
                 file.Readable ? file.Text ?? "" : (file.Note.Length > 0 ? file.Note : "This file is not plain text, so it is not shown."));
         }

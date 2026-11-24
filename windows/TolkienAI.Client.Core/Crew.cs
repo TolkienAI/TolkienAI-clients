@@ -185,7 +185,7 @@ public static class Times
     }
 }
 
-public enum ChatItemKind { Message, Working, Ask, Note, VoiceNote }
+public enum ChatItemKind { Message, Working, Ask, Note, VoiceNote, Deliverable }
 
 /// <summary>One thing in a chat pane, top to bottom.</summary>
 public sealed record ChatItem(ChatItemKind Kind, string Key)
@@ -208,6 +208,8 @@ public sealed record ChatItem(ChatItemKind Kind, string Key)
     public string VoiceNotePath { get; init; } = "";
     /// <summary>VoiceNote: how long the recording runs, in seconds.</summary>
     public int VoiceNoteDurationSeconds { get; init; }
+    /// <summary>Deliverable: the library path a finished task's own words named.</summary>
+    public string DeliverablePath { get; init; } = "";
 }
 
 /// <summary>
@@ -247,7 +249,7 @@ public static class Transcript
     /// the task list no longer carries come from the thread's history.
     /// </summary>
     public static List<ChatItem> ForThread(string threadId, string botName, IEnumerable<CrewTask> tasks,
-        IEnumerable<HistoryMessage> history, IEnumerable<Approval> approvals)
+        IEnumerable<HistoryMessage> history, IEnumerable<Approval> approvals, IEnumerable<string>? libraryPaths = null)
     {
         // The service sends tasks newest first; two made in the same second keep the order they were made in.
         var mine = tasks.Where(t => t.Thread == threadId).Reverse().OrderBy(t => Times.Epoch(t.CreatedAt)).ToList();
@@ -286,6 +288,9 @@ public static class Transcript
                     Status = t.Status, Text = t.Progress?.LastOrDefault()?.Note ?? "", Speaker = botName,
                 },
             });
+            if (t.Status == "done")
+                foreach (var path in Deliverables.Named(t.Result, libraryPaths))
+                    items.Add(new ChatItem(ChatItemKind.Deliverable, $"t-{t.Id}-file-{path}") { DeliverablePath = path, At = t.FinishedAt ?? "" });
         }
         return items;
     }

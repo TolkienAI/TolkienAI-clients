@@ -165,6 +165,13 @@ public sealed class VoiceNoteRow : Observable
     public string PlayTooltip => IsPlaying ? "Pause voice note" : "Play voice note";
 }
 
+/// <summary>A finished task's own words naming a library file: a card with an Open button, not just text.</summary>
+public sealed class DeliverableCard
+{
+    public string Path { get; init; } = "";
+    public string FileName => Path.Contains('/') ? Path[(Path.LastIndexOf('/') + 1)..] : Path;
+}
+
 /// <summary>
 /// One approval request. The same object is shown inline in the thread where it was asked
 /// and, while pending, pinned above the composer.

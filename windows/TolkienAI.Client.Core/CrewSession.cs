@@ -296,8 +296,12 @@ public sealed class CrewSession
     public List<ChatItem> ChiefItems => Transcript.ForChief(ChiefSession, ChiefHistory, Approvals, _chiefLocal,
         Bots.ToDictionary(b => b.Id, b => b.Name), _footers);
 
+    /// <summary>The library's file paths, last read by whoever loaded the Library panel; empty until then
+    /// (a finished task naming a file just reads as plain text until the library has been read once).</summary>
+    public List<string> LibraryPaths { get; set; } = new();
+
     public List<ChatItem> ThreadItems => OpenBot is { } open && OpenThreadId is { } thread
-        ? Transcript.ForThread(thread, open.Bot.Name, open.Tasks, ThreadHistory, Approvals)
+        ? Transcript.ForThread(thread, open.Bot.Name, open.Tasks, ThreadHistory, Approvals, LibraryPaths)
         : new List<ChatItem>();
 
     /// <summary>

@@ -593,6 +593,7 @@ public partial class MainWindow : Window
         {
             ChatItemKind.Ask => Card(i.Approval!),
             ChatItemKind.Note => new ChatNote { Text = i.Text },
+            ChatItemKind.Deliverable => new DeliverableCard { Path = i.DeliverablePath },
             ChatItemKind.Working => new WorkingRow { Avatar = avatar, Status = Transcript.StatusWord(i.Status), Note = i.Text },
             ChatItemKind.VoiceNote => new VoiceNoteRow
             {
