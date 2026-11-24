@@ -65,6 +65,7 @@ import ai.tolkien.client.relay.registerRelayPairingCode
 import ai.tolkien.client.relay.revokeRelayCredential
 import ai.tolkien.client.settings.AlertKind
 import ai.tolkien.client.settings.AlertWatcher
+import ai.tolkien.client.settings.ConsultResult
 import ai.tolkien.client.settings.DevicePrefs
 import ai.tolkien.client.settings.Load
 import ai.tolkien.client.settings.Notifier
@@ -160,6 +161,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var confirm by mutableStateOf<PendingConfirm?>(null); private set
     var status by mutableStateOf<ServiceStatus?>(null); private set
     var statusError by mutableStateOf<String?>(null); private set
+    /** "Ask for advice": the bot being consulted, whether the call is in flight, and the answer once it lands. */
+    var consultTarget by mutableStateOf<Bot?>(null); private set
+    var consultBusy by mutableStateOf(false); private set
+    var consultResult by mutableStateOf<ConsultResult?>(null); private set
     var reachable by mutableStateOf<Boolean?>(null); private set
 
     /** A bot's settings, and the owner's commands, library and routines. */
@@ -1102,6 +1107,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         run(onDone = { working = false }) {
             val res = sctl().runRoutineNow(r, sessionId)
             notice = res.message
+        }
+    }
+    fun openConsult(bot: Bot) { consultTarget = bot; consultResult = null }
+    fun closeConsult() { consultTarget = null; consultResult = null; consultBusy = false }
+    fun askForAdvice(question: String) {
+        val bot = consultTarget ?: return
+        if (consultBusy || question.isBlank()) return
+        consultBusy = true
+        run(onDone = { consultBusy = false }) {
+            consultResult = sctl().consult(bot.id, question)
         }
     }
     fun reloadLibrary() = run { sctl().loadLibrary() }

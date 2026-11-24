@@ -301,6 +301,26 @@ suspend fun ApiClient.saveVaultKey(token: String, providerId: String, key: Strin
     call("PUT", "/api/v1/settings/keys", token, body)
 }
 
+/**
+ * Ask a bot for advice (POST /api/v1/bots/{id}/consult): one question, one answer in the response —
+ * consult-only, no task is created and nothing is polled. Falls back cleanly on 404/405/501, same as [runRoutine].
+ */
+suspend fun ApiClient.consultBot(token: String, id: String, question: String): ai.tolkien.client.settings.ConsultResult = try {
+    val r = call("POST", "${bot(id)}/consult", token, o("question" to JsonPrimitive(question)))
+    val answer = r.str("answer").ifBlank { r.str("message") }
+    ai.tolkien.client.settings.ConsultResult(answered = true, answer = answer, unsupportedEndpoint = false)
+} catch (e: ApiException) {
+    if (e.httpCode in setOf(404, 405, 501)) {
+        ai.tolkien.client.settings.ConsultResult(
+            answered = false,
+            answer = "",
+            unsupportedEndpoint = true,
+        )
+    } else {
+        throw e
+    }
+}
+
 /** The paired devices (for Access → devices). */
 suspend fun ApiClient.nodes(token: String): List<NodeInfo> =
     call("GET", "/api/v1/nodes", token, null).objs("nodes").map { NodeInfo(it.str("id"), it.str("name"), it.str("platform"), it.strList("capabilities")) }

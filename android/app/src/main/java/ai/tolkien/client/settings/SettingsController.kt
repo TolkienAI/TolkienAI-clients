@@ -22,6 +22,7 @@ import ai.tolkien.client.api.botHistory
 import ai.tolkien.client.api.botSettings
 import ai.tolkien.client.api.botUsage
 import ai.tolkien.client.api.commands
+import ai.tolkien.client.api.consultBot
 import ai.tolkien.client.api.createRoutine
 import ai.tolkien.client.api.createTopic
 import ai.tolkien.client.api.dailyLogs
@@ -313,6 +314,9 @@ class SettingsController(
     }
 
     suspend fun loadDevices() = set(state.copy(devices = Load.of("/api/v1/nodes") { api.nodes(token()) }))
+
+    /** Ask [botId] for advice. Consult-only: no task, no polling — the answer comes back in this one call. */
+    suspend fun consult(botId: String, question: String): ConsultResult = api.consultBot(token(), botId, question)
 
     companion object {
         /** A conversation as plain text: who said what, in order. */

@@ -37,8 +37,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -178,6 +180,7 @@ fun TeamMapScreen(vm: AppViewModel) {
             subtitle = b.role.ifBlank { if (b.isChief) "Chief of Staff" else "Bot" },
             actions = listOf(
                 SheetAction("Open chat") { if (b.isChief) vm.openChief() else vm.openBot(b.id) },
+                SheetAction("Ask for advice") { vm.openConsult(b) },
                 SheetAction("Bot settings") { vm.openSettings(b.id) },
                 SheetAction("New task") { vm.showNew(NewSheet.NewTask(b.id)) },
                 SheetAction("Copy bot name", b.name) { clipboard.setText(AnnotatedString(b.name)) },
@@ -185,6 +188,7 @@ fun TeamMapScreen(vm: AppViewModel) {
             onDismiss = { menuBot = null },
         )
     }
+    vm.consultTarget?.let { ConsultDialog(vm, it) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -306,4 +310,50 @@ fun ApprovalsHistoryScreen(vm: AppViewModel) {
                     .filter { it.isNotBlank() }.joinToString(" · "))
         }
     }
+}
+
+// ---------------------------------------------------------------- consult: ask a bot for advice
+
+/**
+ * "Ask for advice": a question in, an answer back — no task, no polling. The answer is shown here
+ * only, never dropped into the bot's chat, since this is explicitly not a chat/task flow.
+ */
+@Composable
+private fun ConsultDialog(vm: AppViewModel, bot: Bot) {
+    val cs = MaterialTheme.colorScheme
+    var question by rememberSaveable { mutableStateOf("") }
+    val busy = vm.consultBusy
+    val result = vm.consultResult
+    AlertDialog(
+        onDismissRequest = { if (!busy) vm.closeConsult() },
+        title = { Text("Ask ${bot.name} for advice") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    result != null && result.unsupportedEndpoint ->
+                        Text("Advice isn't available from the service yet.", color = cs.onSurfaceVariant)
+                    result != null && result.answered ->
+                        Text(result.answer.ifBlank { "${bot.name} didn't say anything back." })
+                    else -> {
+                        Text("This just asks — it starts no task and won't come back as a message.", color = cs.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth(), enabled = !busy,
+                            label = { Text("Your question") }, minLines = 2, maxLines = 5)
+                        if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Asking ${bot.name}…", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (result == null) {
+                TextButton(onClick = { vm.askForAdvice(question) }, enabled = !busy && question.isNotBlank()) { Text("Ask") }
+            } else {
+                TextButton(onClick = { vm.closeConsult() }) { Text("Done") }
+            }
+        },
+        dismissButton = { if (result == null) TextButton(onClick = { vm.closeConsult() }, enabled = !busy) { Text("Cancel") } },
+    )
 }

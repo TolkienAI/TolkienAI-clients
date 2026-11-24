@@ -4,6 +4,7 @@ import ai.tolkien.client.api.FakeServer
 import ai.tolkien.client.api.JvmApiClient
 import ai.tolkien.client.api.Routine
 import ai.tolkien.client.api.Schedule
+import ai.tolkien.client.api.consultBot
 import ai.tolkien.client.api.runRoutine
 import ai.tolkien.client.api.scheduleJson
 import kotlinx.coroutines.runBlocking
@@ -65,6 +66,24 @@ class CronScheduleTest {
 
             val missing = api.runRoutine("tok", "r-old")
             assertFalse(missing.started)
+            assertTrue(missing.unsupportedEndpoint)
+        }
+    }
+
+    @Test
+    fun consultBotHandles200And404Fallback() = runBlocking {
+        FakeServer().use { srv ->
+            srv.on("POST /api/v1/bots/wren/consult", 200, """{"ok":true,"answer":"Try the smaller branch first."}""")
+            srv.on("POST /api/v1/bots/old-bot/consult", 404, """{"ok":false,"error":"not found"}""")
+            val api = JvmApiClient(srv.url)
+
+            val ok = api.consultBot("tok", "wren", "Which branch should I merge first?")
+            assertTrue(ok.answered)
+            assertFalse(ok.unsupportedEndpoint)
+            assertEquals("Try the smaller branch first.", ok.answer)
+
+            val missing = api.consultBot("tok", "old-bot", "Any advice?")
+            assertFalse(missing.answered)
             assertTrue(missing.unsupportedEndpoint)
         }
     }
