@@ -123,6 +123,7 @@ fun ChatPane(
     onSubmitCredential: (suspend (ai.tolkien.client.crew.ChatWidget, String) -> Result<Pair<String, String>>)? = null,
     /** Chief-only: the service has no audio endpoint, so bot threads don't offer this (null here hides the control). */
     onRecordVoiceNote: ((String, Int) -> Unit)? = null,
+    onOpenDeliverable: (String) -> Unit = {},
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
@@ -351,6 +352,7 @@ fun ChatPane(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                                 textAlign = TextAlign.Center)
                             is ChatItem.VoiceNote -> VoiceNoteBubble(item)
+                            is ChatItem.Deliverable -> DeliverableCard(item.path, onOpen = { onOpenDeliverable(item.path) })
                         }
                     }
                     if (thinking) item(key = "thinking") {
@@ -660,6 +662,26 @@ private fun Thinking(speaker: Speaker, status: String, note: String) {
                         style = MaterialTheme.typography.labelMedium)
                     if (note.isNotBlank()) Text(note, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 3)
                 }
+            }
+        }
+    }
+}
+
+/** A file the bot's own answer named, that is really in the workspace library: a card to open it, not just a path in text. */
+@Composable
+private fun DeliverableCard(path: String, onOpen: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, cs.outlineVariant),
+            modifier = Modifier.widthIn(max = 320.dp).clickable(onClick = onOpen)) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ico.Shelf, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Deliverable", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                    Text(path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = onOpen) { Text("Open") }
             }
         }
     }

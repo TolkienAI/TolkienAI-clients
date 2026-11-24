@@ -182,6 +182,9 @@ sealed class ChatItem {
      * session, same as [Note]. [filePath] is a file in the app's own cache.
      */
     data class VoiceNote(override val key: String, val filePath: String, val durationSeconds: Int, val epoch: Double) : ChatItem()
+
+    /** A file in the workspace library that a finished task's own answer named: shown as a card to open, not just text. */
+    data class Deliverable(override val key: String, val path: String) : ChatItem()
 }
 
 /**
@@ -217,6 +220,7 @@ object Transcript {
      */
     fun forThread(
         threadId: String, botName: String, tasks: List<CrewTask>, history: List<HistoryMessage>, approvals: List<Approval>,
+        libraryPaths: List<String> = emptyList(),
     ): List<ChatItem> {
         // The service sends tasks newest first; two made in the same second keep the order they were made in.
         val mine = tasks.filter { it.thread == threadId }.reversed().sortedBy { Times.epoch(it.createdAt) }
@@ -231,8 +235,13 @@ object Transcript {
             approvals.filter { it.session == threadId && (it.turnId == "task-${t.id}" || it.taskId == t.id) }
                 .sortedBy { it.createdEpoch }.forEach { out += ChatItem.Ask("a-${it.id}", it) }
             when {
-                t.status == "done" -> out += ChatItem.Message("t-${t.id}-result", false, t.result.ifBlank { "(no answer text)" },
-                    Times.epoch(t.finishedAt), footer = taskFooter(t), speaker = botName)
+                t.status == "done" -> {
+                    out += ChatItem.Message("t-${t.id}-result", false, t.result.ifBlank { "(no answer text)" },
+                        Times.epoch(t.finishedAt), footer = taskFooter(t), speaker = botName)
+                    Deliverables.named(t.result, libraryPaths).forEach { path ->
+                        out += ChatItem.Deliverable("t-${t.id}-file-$path", path)
+                    }
+                }
                 t.status == "failed" -> out += ChatItem.Message("t-${t.id}-result", false, t.error.ifBlank { "It failed." },
                     Times.epoch(t.finishedAt), footer = "Nothing more ran.", speaker = botName, isError = true)
                 else -> out += ChatItem.Working("t-${t.id}-working", t.id, t.status, t.progress.lastOrNull()?.note ?: "")

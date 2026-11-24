@@ -35,6 +35,7 @@ import ai.tolkien.client.ui.TeamsScreen
 import ai.tolkien.client.ui.ThreadStrip
 import ai.tolkien.client.ui.TolkienTheme
 import ai.tolkien.client.ui.Tone
+import ai.tolkien.client.ui.ViewerSheet
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -357,6 +358,9 @@ private fun ThreadChat(vm: AppViewModel) {
         val convKey = "bot:${bot.id}:${vm.crew.openThreadId ?: "open"}"
         vm.checkAutoSpeak(convKey, bot.id, bot.name, vm.threadItems)
     }
+    // So a finished task's own file mentions can resolve to an "Open" deliverable without the
+    // owner having visited Settings > Library first.
+    LaunchedEffect(bot.id, vm.crew.openThreadId) { vm.reloadLibrary() }
     ChatPane(
         items = vm.threadItems, pinned = vm.pinned(chief = false),
         speaker = Speaker(bot.name, bot.avatar.color, bot.avatar.glyph, isChief = false, avatar = bot.avatar),
@@ -394,5 +398,7 @@ private fun ThreadChat(vm: AppViewModel) {
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         },
+        onOpenDeliverable = { path -> vm.viewFile(path) },
     )
+    ViewerSheet(vm)
 }

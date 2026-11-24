@@ -231,12 +231,11 @@ class CrewController(
         get() = Transcript.forChief(chiefSession, state.chiefHistory, state.approvals, state.chiefLocal,
             state.bots.associate { it.id to it.name }, state.footers)
 
-    val threadItems: List<ChatItem>
-        get() {
-            val open = state.openBot ?: return emptyList()
-            val thread = state.openThreadId ?: return emptyList()
-            return Transcript.forThread(thread, open.bot.name, open.tasks, state.threadHistory, state.approvals)
-        }
+    fun threadItems(libraryPaths: List<String> = emptyList()): List<ChatItem> {
+        val open = state.openBot ?: return emptyList()
+        val thread = state.openThreadId ?: return emptyList()
+        return Transcript.forThread(thread, open.bot.name, open.tasks, state.threadHistory, state.approvals, libraryPaths)
+    }
 
     /** Pending approvals of the chat on screen: pinned above the composer until answered. */
     fun pinned(chief: Boolean): List<Approval> =

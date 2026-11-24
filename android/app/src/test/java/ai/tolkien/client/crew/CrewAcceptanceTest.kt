@@ -101,7 +101,7 @@ class CrewAcceptanceTest {
         assertEquals("Dry wit. Short sentences.", open.bot.personality)
 
         crew.openThread(thread.id)
-        val items = crew.threadItems
+        val items = crew.threadItems()
         items.forEach { m -> m as ChatItem.Message; say("chat  ${if (m.fromOwner) "you ▸" else "${m.speaker} ▸"} ${m.text}   (${Times.short(m.epoch)}${if (m.footer.isBlank()) "" else " · " + m.footer})") }
         assertEquals(2, items.size)
         val (mine, theirs) = items.map { it as ChatItem.Message }
@@ -121,12 +121,12 @@ class CrewAcceptanceTest {
         assertTrue(sent.chief.startsWith("Handing this to Wren. Task ${sent.task.id}."))
         assertEquals(crew.state.openThreadId, sent.task.thread, "it continued the open thread")
         until("the bot is seen working") { crew.refreshOpenBot(); crew.state.openBot!!.tasks.first { it.id == sent.task.id }.status == "running" }
-        val working = assertIs<ChatItem.Working>(crew.threadItems.last())
+        val working = assertIs<ChatItem.Working>(crew.threadItems().last())
         say("while it runs the chat shows: [${Transcript.statusWord(working.status)}] ${working.note}")
         until("the task is done") { crew.refreshOpenBot(); crew.state.openBot!!.tasks.first { it.id == sent.task.id }.status == "done" }
-        crew.threadItems.forEach { m -> m as ChatItem.Message; say("chat  ${if (m.fromOwner) "you ▸" else "${m.speaker} ▸"} ${m.text}") }
+        crew.threadItems().forEach { m -> m as ChatItem.Message; say("chat  ${if (m.fromOwner) "you ▸" else "${m.speaker} ▸"} ${m.text}") }
         assertEquals(listOf("draft a post about owls", "Wren here. You said: draft a post about owls", "now tighten the first paragraph [slow]",
-            "Wren here. You said: now tighten the first paragraph [slow]"), crew.threadItems.map { (it as ChatItem.Message).text })
+            "Wren here. You said: now tighten the first paragraph [slow]"), crew.threadItems().map { (it as ChatItem.Message).text })
         val done = crew.state.openBot!!.tasks.first { it.id == sent.task.id }
         say("task ${done.id}: ${done.status} · ${done.brain} · ${done.totalTokens} tokens · report: \"${done.report.lines().first()}\"")
         assertEquals(110, done.totalTokens); assertTrue(done.report.startsWith("Wren (drafts blog posts) finished task ${done.id}"))
@@ -139,7 +139,7 @@ class CrewAcceptanceTest {
         say("+ New → task, chief picks → \"${picked.chief}\"")
         assertEquals("quill", picked.task.bot); assertEquals("quill", crew.state.openBot!!.bot.id, "the app opens the bot the chief picked")
         until("Quill's task is done") { crew.refreshOpenBot(); crew.state.openBot!!.tasks.first().status == "done" }
-        assertEquals("Quill here. You said: proofreads this page please", (crew.threadItems.last() as ChatItem.Message).text)
+        assertEquals("Quill here. You said: proofreads this page please", (crew.threadItems().last() as ChatItem.Message).text)
 
         // (c) in the chief's chat: @one bot, then a department — reports come back into that chat
         crew.closeBot(); crew.loadChiefHistory()
@@ -181,9 +181,9 @@ class CrewAcceptanceTest {
         assertEquals("waiting-review", crew.state.bot("ada")!!.status); assertTrue(crew.state.teamCards.first { it.id == "ada" }.needsYou)
         val pinned = crew.pinned(chief = false)
         assertEquals(listOf(item.approval.id), pinned.map { it.id }, "pinned above the composer of the chat where it was asked")
-        val inline = crew.threadItems.filterIsInstance<ChatItem.Ask>().single()
+        val inline = crew.threadItems().filterIsInstance<ChatItem.Ask>().single()
         assertEquals(item.approval.id, inline.approval.id)
-        say("inline in Ada's chat, in order: " + crew.threadItems.joinToString(" → ") { it::class.simpleName!! } + " · pinned: ${pinned.map { it.id }}")
+        say("inline in Ada's chat, in order: " + crew.threadItems().joinToString(" → ") { it::class.simpleName!! } + " · pinned: ${pinned.map { it.id }}")
         assertFalse(controlGet("/state").getValue("workspace").jsonArray.any { it.jsonPrimitive.content == "app-approved.txt" }, "nothing ran while it waited")
 
         val yes = crew.decide(item.approval.id, approve = true)
@@ -193,7 +193,7 @@ class CrewAcceptanceTest {
         crew.refreshTeam(forceApprovals = true)
         assertTrue(controlGet("/state").getValue("workspace").jsonArray.any { it.jsonPrimitive.content == "app-approved.txt" }, "it ran — once")
         assertEquals(0, crew.state.reviewCount); assertTrue(crew.pinned(chief = false).isEmpty())
-        val after = crew.threadItems.filterIsInstance<ChatItem.Ask>().single().approval
+        val after = crew.threadItems().filterIsInstance<ChatItem.Ask>().single().approval
         say("To review pill: ${crew.state.reviewCount} · the file exists on the service · the inline card now reads: ${Transcript.outcome(after).substringBefore(" · 2")}")
         assertTrue(after.wasApproved)
         assertEquals(409, assertFailsWith<ApiException> { crew.decide(item.approval.id, approve = true) }.httpCode, "one yes, one action, once")

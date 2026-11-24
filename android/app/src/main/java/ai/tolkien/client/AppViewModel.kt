@@ -238,7 +238,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // Each of these reads [crew] first, so a screen that draws them is redrawn when the team changes.
     val chiefItems: List<ChatItem> get() = crew.let { controller?.chiefItems ?: emptyList() }
-    val threadItems: List<ChatItem> get() = crew.let { controller?.threadItems ?: emptyList() }
+    val threadItems: List<ChatItem> get() = crew.let {
+        controller?.threadItems(settings.library.valueOrNull?.files?.map { f -> f.path } ?: emptyList()) ?: emptyList()
+    }
     fun pinned(chief: Boolean): List<Approval> = crew.let { controller?.pinned(chief) ?: emptyList() }
 
     /** Tokens of this phone's conversation with the chief: the last reply's count, else the service's own. */
