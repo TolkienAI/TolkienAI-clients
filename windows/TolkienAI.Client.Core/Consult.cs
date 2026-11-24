@@ -6,28 +6,29 @@ namespace TolkienAI.Client;
 public sealed record ConsultResult(string Advice, string? BotName = null);
 
 /// <summary>
-/// Pulls the advice text out of POST /api/v1/bots/{id}/consult's response. The service response shape for
-/// this new endpoint isn't in docs/API-CONTRACT.md yet (Lin built it in parallel), so this reads whichever
-/// of a few likely field names ("advice", "reply", "answer", "message") the service actually used, the same
-/// tolerant style RunRoutineAsync already uses for /routines/{id}/run.
+/// Pulls the advice text out of POST /api/v1/bots/{id}/consult's response:
+/// {"ok":true,"consulted":{"name":"...","answer":"..."}}.
 /// </summary>
 public static class Consult
 {
-    private static readonly string[] AdviceFields = { "advice", "reply", "answer", "message", "text" };
+    private static readonly string[] AdviceFields = { "answer", "advice", "reply", "message", "text" };
 
     public static ConsultResult FromResponse(JsonElement raw)
     {
         if (raw.ValueKind != JsonValueKind.Object)
             return new ConsultResult("The bot sent no advice.");
 
+        var consulted = raw.TryGetProperty("consulted", out var c) && c.ValueKind == JsonValueKind.Object ? c : raw;
+
         foreach (var field in AdviceFields)
         {
-            if (raw.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()))
-                return new ConsultResult(v.GetString()!.Trim(), BotNameFrom(raw));
+            if (consulted.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()))
+                return new ConsultResult(v.GetString()!.Trim(), BotNameFrom(consulted));
         }
-        return new ConsultResult("The bot sent no advice.", BotNameFrom(raw));
+        return new ConsultResult("The bot sent no advice.", BotNameFrom(consulted));
     }
 
-    private static string? BotNameFrom(JsonElement raw) =>
-        raw.TryGetProperty("bot", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() : null;
+    private static string? BotNameFrom(JsonElement obj) =>
+        obj.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() :
+        obj.TryGetProperty("bot", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() : null;
 }

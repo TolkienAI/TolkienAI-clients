@@ -71,20 +71,31 @@ class CronScheduleTest {
     }
 
     @Test
-    fun consultBotHandles200And404Fallback() = runBlocking {
+    fun consultBotHandles200And404And501() = runBlocking {
         FakeServer().use { srv ->
-            srv.on("POST /api/v1/bots/wren/consult", 200, """{"ok":true,"answer":"Try the smaller branch first."}""")
+            srv.on("POST /api/v1/bots/wren/consult", 200, """{"ok":true,"consulted":{"name":"Wren","answer":"Try the smaller branch first."}}""")
             srv.on("POST /api/v1/bots/old-bot/consult", 404, """{"ok":false,"error":"not found"}""")
+            srv.on("POST /api/v1/bots/legacy/consult", 501, """{"ok":false,"error":"not implemented"}""")
             val api = JvmApiClient(srv.url)
 
             val ok = api.consultBot("tok", "wren", "Which branch should I merge first?")
             assertTrue(ok.answered)
             assertFalse(ok.unsupportedEndpoint)
+            assertFalse(ok.botNotFound)
             assertEquals("Try the smaller branch first.", ok.answer)
+            assertEquals("Wren", ok.botName)
 
+            // 404 means the bot doesn't exist, not that the endpoint is unsupported.
             val missing = api.consultBot("tok", "old-bot", "Any advice?")
             assertFalse(missing.answered)
-            assertTrue(missing.unsupportedEndpoint)
+            assertFalse(missing.unsupportedEndpoint)
+            assertTrue(missing.botNotFound)
+
+            // 501 means the service doesn't support consult at all.
+            val unsupported = api.consultBot("tok", "legacy", "Any advice?")
+            assertFalse(unsupported.answered)
+            assertTrue(unsupported.unsupportedEndpoint)
+            assertFalse(unsupported.botNotFound)
         }
     }
 }

@@ -332,6 +332,8 @@ private fun ConsultDialog(vm: AppViewModel, bot: Bot) {
                 when {
                     result != null && result.unsupportedEndpoint ->
                         Text("Advice isn't available from the service yet.", color = cs.onSurfaceVariant)
+                    result != null && result.botNotFound ->
+                        Text("${bot.name} isn't available to ask.", color = cs.onSurfaceVariant)
                     result != null && result.answered ->
                         Text(result.answer.ifBlank { "${bot.name} didn't say anything back." })
                     else -> {

@@ -4,5 +4,7 @@ package ai.tolkien.client.settings
 data class ConsultResult(
     val answered: Boolean,
     val answer: String,
+    val botName: String? = null,
     val unsupportedEndpoint: Boolean = false,
+    val botNotFound: Boolean = false,
 )

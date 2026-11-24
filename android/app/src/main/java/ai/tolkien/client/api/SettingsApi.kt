@@ -303,21 +303,21 @@ suspend fun ApiClient.saveVaultKey(token: String, providerId: String, key: Strin
 
 /**
  * Ask a bot for advice (POST /api/v1/bots/{id}/consult): one question, one answer in the response —
- * consult-only, no task is created and nothing is polled. Falls back cleanly on 404/405/501, same as [runRoutine].
+ * consult-only, no task is created and nothing is polled. The service replies
+ * {"ok":true,"consulted":{"name":...,"answer":...}}. 405/501 mean the endpoint isn't supported yet;
+ * 404 means the bot doesn't exist, not that the endpoint is missing.
  */
 suspend fun ApiClient.consultBot(token: String, id: String, question: String): ai.tolkien.client.settings.ConsultResult = try {
     val r = call("POST", "${bot(id)}/consult", token, o("question" to JsonPrimitive(question)))
-    val answer = r.str("answer").ifBlank { r.str("message") }
-    ai.tolkien.client.settings.ConsultResult(answered = true, answer = answer, unsupportedEndpoint = false)
+    val consulted = r.obj("consulted") ?: r
+    val answer = consulted.str("answer").ifBlank { consulted.str("message") }
+    val botName = consulted.str("name").ifBlank { null }
+    ai.tolkien.client.settings.ConsultResult(answered = true, answer = answer, botName = botName, unsupportedEndpoint = false)
 } catch (e: ApiException) {
-    if (e.httpCode in setOf(404, 405, 501)) {
-        ai.tolkien.client.settings.ConsultResult(
-            answered = false,
-            answer = "",
-            unsupportedEndpoint = true,
-        )
-    } else {
-        throw e
+    when (e.httpCode) {
+        404 -> ai.tolkien.client.settings.ConsultResult(answered = false, answer = "", botNotFound = true)
+        405, 501 -> ai.tolkien.client.settings.ConsultResult(answered = false, answer = "", unsupportedEndpoint = true)
+        else -> throw e
     }
 }
 
