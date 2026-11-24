@@ -944,8 +944,8 @@ public static class UiTest
             Button Row(string name) => Named<Button>("bot " + name)[0];    // rows are regenerated whenever the list re-renders
             var wrenRow = Row("Wren");
             var chiefRow = Row("TolkienAI");
-            Check("a bot's row: Open settings panel, New thread, Pop out live output, Stop work, Delete bot",
-                Headers(wrenRow).SequenceEqual(new[] { "Open settings panel", "New thread", "Pop out live output", "Stop work", "Delete bot" }), string.Join(", ", Headers(wrenRow)));
+            Check("a bot's row: Open settings panel, New thread, Pop out live output, Pause / Resume bot, Stop work, Delete bot",
+                Headers(wrenRow).SequenceEqual(new[] { "Open settings panel", "New thread", "Pop out live output", "Pause / Resume bot", "Stop work", "Delete bot" }), string.Join(", ", Headers(wrenRow)));
             Check("the chief's row: Open settings panel, New conversation", Headers(chiefRow).SequenceEqual(new[] { "Open settings panel", "New conversation" }), string.Join(", ", Headers(chiefRow)));
             await ClickItemAsync(Row("Wren"), "Open settings panel");
             await UntilAsync("Wren's panel opens from the menu", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
@@ -1276,9 +1276,10 @@ public static class UiTest
             await SettleAsync();
 
             // §2 Voice UI: active free Mic button, desktop attach stays honest, free engine picker & ReadAloud enabled
-            Check("§2 composer Voice input (free) button is enabled while desktop Attach remains honestly disabled",
+            Check("§2 composer Voice input (free) and desktop Attach file/image buttons are enabled",
                 El<Button>("MicButton").IsEnabled &&
-                Named<Button>("Attach a file (coming soon)").All(b => !b.IsEnabled));
+                El<Button>("AttachButton").IsEnabled &&
+                Named<Button>("Attach a file (coming soon)").Count == 0);
             await ClickAsync("Settings for TolkienAI");
             await UntilAsync("chief panel opens for §2 voice check", () => El<Border>("DetailPanel").Visibility == Visibility.Visible);
             El<ToggleButton>("SecVoice").IsChecked = true;

@@ -1161,8 +1161,8 @@ public partial class MainWindow
     private void OnBrainPicked(object sender, RoutedEventArgs e)
     {
         if (_filling) return;
-        SavedModel.Visibility = Visibility.Collapsed;
         UpdateModelSave();
+        if (SaveModel.IsEnabled) SavedModel.Visibility = Visibility.Collapsed;
     }
 
     private async void OnSaveModel(object sender, RoutedEventArgs e)
