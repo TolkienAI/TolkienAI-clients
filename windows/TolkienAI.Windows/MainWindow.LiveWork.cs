@@ -143,6 +143,11 @@ public partial class MainWindow
             try { win.Close(); } catch { }
         }
         _popOuts.Clear();
+        foreach (var win in _consultWindows.Values.ToList())
+        {
+            try { win.Close(); } catch { }
+        }
+        _consultWindows.Clear();
     }
 
     private async void OnOpenLiveWork(object sender, RoutedEventArgs e)
@@ -237,6 +242,26 @@ public partial class MainWindow
     private void OnMenuPopOutLiveOutput(object sender, RoutedEventArgs e)
     {
         if (BotIdOf(MenuTarget(sender).Data) is { } id) OpenPopOutLiveOutput(id);
+    }
+
+    private readonly Dictionary<string, ConsultWindow> _consultWindows = new(StringComparer.OrdinalIgnoreCase);
+
+    private void OnMenuConsultBot(object sender, RoutedEventArgs e)
+    {
+        var data = MenuTarget(sender).Data;
+        if (BotIdOf(data) is not { } id || _client is null) return;
+        var name = BotNameOf(data) ?? id;
+        if (_consultWindows.TryGetValue(id, out var existing))
+        {
+            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            return;
+        }
+        var win = new ConsultWindow(id, name, question => _client.ConsultBotAsync(Token, id, question));
+        if (IsLoaded && IsVisible) win.Owner = this;
+        win.Closed += (_, _) => _consultWindows.Remove(id);
+        _consultWindows[id] = win;
+        win.Show();
     }
 
     private async void OnMenuStopBot(object sender, RoutedEventArgs e)

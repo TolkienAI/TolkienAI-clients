@@ -31,6 +31,7 @@ await ConnectorAuthTests.RunAsync(t);
 await AttachmentsTests.RunAsync(t);
 NotificationsTests.Run(t);
 await CronTests.RunAsync(t);
+await ConsultTests.RunAsync(t);
 await PauseBotTests.RunAsync(t);
 ChatWidgetsTests.Run(t);
 WorkBoardTests.Run(t);

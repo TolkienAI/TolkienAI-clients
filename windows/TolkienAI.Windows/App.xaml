@@ -161,6 +161,7 @@
         <Geometry x:Key="IcoDot">M6,12 A6,6 0 1 1 18,12 A6,6 0 1 1 6,12</Geometry>
         <Geometry x:Key="IcoPlay">M7,4 L19,12 L7,20 Z</Geometry>
         <Geometry x:Key="IcoPause">M8,5 V19 M14,5 V19</Geometry>
+        <Geometry x:Key="IcoAdvice">M4,5 H20 V16 H9 L5,20 V16 H4 Z M12,8 A2,2 0 1 1 13.8,11 C13,11.5 12,12 12,13 M12,15.5 H12.01</Geometry>
         <Geometry x:Key="IcoAdvanced">M4,4 H20 V9 H4 Z M4,12 H20 V20 H4 Z M8,15.5 H16</Geometry>
 
         <Style x:Key="Icon" TargetType="Path">

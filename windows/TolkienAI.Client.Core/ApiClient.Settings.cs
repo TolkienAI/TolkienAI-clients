@@ -206,6 +206,16 @@ public sealed partial class ApiClient
         }
     }
 
+    // -- consult (ask for advice; no task, no polling) --
+
+    /// <summary>POST /api/v1/bots/{id}/consult: one question, one answer, nothing queued.</summary>
+    public async Task<ConsultResult> ConsultBotAsync(string token, string id, string question, CancellationToken ct = default)
+    {
+        var raw = await SendAsync<System.Text.Json.JsonElement>(HttpMethod.Post, BotPath(id) + "/consult", token,
+            new Dictionary<string, object> { ["question"] = question }, DefaultTimeout, ct);
+        return Consult.FromResponse(raw);
+    }
+
     // -- the audit log (the "Activity" menu) --
 
     /// <summary>GET /api/v1/audit (needs the status capability): the latest records, oldest first.</summary>

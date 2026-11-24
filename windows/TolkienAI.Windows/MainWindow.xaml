@@ -21,6 +21,9 @@
             <MenuItem Header="Pop out live output" Click="OnMenuPopOutLiveOutput" AutomationProperties.Name="Menu: pop out live output">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoStatus}" /></MenuItem.Icon>
             </MenuItem>
+            <MenuItem Header="Ask for advice" Click="OnMenuConsultBot" AutomationProperties.Name="Menu: ask for advice">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoAdvice}" /></MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="Pause / Resume bot" Click="OnMenuTogglePauseBot" AutomationProperties.Name="Menu: pause or resume bot">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoHistory}" /></MenuItem.Icon>
             </MenuItem>
@@ -34,6 +37,9 @@
         <ContextMenu x:Key="LiveWorkRowMenu" x:Shared="False">
             <MenuItem Header="Pop out live output" Click="OnMenuPopOutLiveOutput" AutomationProperties.Name="Menu: pop out live output">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoStatus}" /></MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="Ask for advice" Click="OnMenuConsultBot" AutomationProperties.Name="Menu: ask for advice">
+                <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoAdvice}" /></MenuItem.Icon>
             </MenuItem>
             <MenuItem Header="Pause / Resume bot" Click="OnMenuTogglePauseBot" AutomationProperties.Name="Menu: pause or resume bot">
                 <MenuItem.Icon><Path Style="{StaticResource Icon}" Data="{StaticResource IcoHistory}" /></MenuItem.Icon>

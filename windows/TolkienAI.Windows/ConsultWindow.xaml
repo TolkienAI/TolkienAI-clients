@@ -1,0 +1,44 @@
+<Window x:Class="TolkienAI.Windows.ConsultWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Ask for advice" Width="440" MinWidth="380" SizeToContent="Height" MinHeight="220"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        FontFamily="Segoe UI" FontSize="13.5" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
+        AutomationProperties.Name="Ask for advice">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
+    </Window.Resources>
+    <DockPanel Margin="18,16">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock x:Name="HeaderText" Text="Ask for advice" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,2" />
+            <TextBlock Foreground="{StaticResource TextFaint}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,12"
+                       Text="This asks the bot for advice only — nothing is queued as a task, and the client does not poll for a result." />
+
+            <TextBlock x:Name="QuestionLabel" Text="YOUR QUESTION" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,4" />
+            <TextBox x:Name="QuestionBox" AcceptsReturn="True" TextWrapping="Wrap" MinLines="2" MaxLines="5"
+                     Padding="8,6" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                     AutomationProperties.Name="Question for the bot" TextChanged="OnQuestionChanged" />
+
+            <Border x:Name="ErrorBar" Background="{StaticResource BadSurface}" BorderBrush="{StaticResource Bad}" BorderThickness="1"
+                    CornerRadius="6" Padding="10,6" Margin="0,10,0,0" Visibility="Collapsed">
+                <TextBlock x:Name="ErrorText" Foreground="{StaticResource Bad}" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                <TextBlock x:Name="AskingText" Text="Asking…" Foreground="{StaticResource TextDim}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"
+                           Visibility="Collapsed" />
+                <Button x:Name="AskBtn" Style="{StaticResource Primary}" Content="Ask" Click="OnAsk" Padding="14,6" IsEnabled="False"
+                        AutomationProperties.Name="Ask for advice: submit" />
+            </StackPanel>
+
+            <Border x:Name="AdviceCard" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    CornerRadius="10" Padding="14,10" Margin="0,14,0,0" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="AdviceLabel" Text="ADVICE" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <TextBox x:Name="AdviceBox" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                             Foreground="{StaticResource Text}" TextWrapping="Wrap" Padding="0" AutomationProperties.Name="Advice received" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </DockPanel>
+</Window>
