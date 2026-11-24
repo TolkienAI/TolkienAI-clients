@@ -439,11 +439,21 @@ fun ChatPane(
 }
 
 @Composable
-private fun SpeakerMark(speaker: Speaker, modifier: Modifier = Modifier, spinning: Boolean = false) {
+private fun SpeakerMark(
+    speaker: Speaker,
+    modifier: Modifier = Modifier,
+    spinning: Boolean = false,
+    reaction: ai.tolkien.client.crew.MascotReactionKind = ai.tolkien.client.crew.MascotReactionKind.Idle,
+) {
+    val effectiveReaction = if (spinning && reaction == ai.tolkien.client.crew.MascotReactionKind.Idle) {
+        ai.tolkien.client.crew.MascotReactionKind.Working
+    } else {
+        reaction
+    }
     val own = speaker.avatar?.takeIf { it.isMascot || it.hasImage }
-    if (own != null) BotAvatar(own, 28.dp, modifier)
+    if (own != null) AnimatedBotAvatar(own, 28.dp, effectiveReaction, modifier)
     else if (speaker.isChief) BrandMark(28.dp, modifier, spinning = spinning)
-    else if (speaker.avatar != null) BotAvatar(speaker.avatar, 28.dp, modifier)
+    else if (speaker.avatar != null) AnimatedBotAvatar(speaker.avatar, 28.dp, effectiveReaction, modifier)
     else BotAvatar(speaker.color, speaker.glyph, 28.dp, modifier)
 }
 
@@ -470,7 +480,11 @@ private fun Bubble(
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top) {
-        if (!mine) SpeakerMark(speaker, Modifier.padding(top = 4.dp, end = 8.dp))
+        if (!mine) SpeakerMark(
+            speaker,
+            Modifier.padding(top = 4.dp, end = 8.dp),
+            reaction = if (m.isError) ai.tolkien.client.crew.MascotReactionKind.Problem else ai.tolkien.client.crew.MascotReactionKind.Idle,
+        )
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 320.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = if (isPinned || (!mine && m.isReport)) 4.dp else 0.dp)) {
                 if (!mine && m.isReport) Pill(m.speaker.substringAfter("\u00b7 ").ifBlank { "report" }, Tone.Accent)

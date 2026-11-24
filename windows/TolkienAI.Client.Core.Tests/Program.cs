@@ -36,8 +36,10 @@ ChatWidgetsTests.Run(t);
 WorkBoardTests.Run(t);
 FileReferencesTests.Run(t);
 
-CredentialCardTests.Run(t);
-SignInHandoffTests.Run(t);
+CredentialCardTests.Run(t);
+
+SignInHandoffTests.Run(t);
+MascotReactionsTests.Run(t);
 Console.WriteLine(t.Failures == 0 ? $"ALL PASS ({t.Passed} checks)" : $"{t.Failures} FAILED of {t.Passed + t.Failures}");
 return t.Failures == 0 ? 0 : 1;
 

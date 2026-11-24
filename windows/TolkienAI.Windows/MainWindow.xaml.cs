@@ -166,6 +166,7 @@ public partial class MainWindow : Window
         _client = client;
         _pairing = pairing;
         await StartAsync();
+        StopMascotReactions();
         _poll.Stop();
         _clock.Stop();
     }
@@ -555,6 +556,18 @@ public partial class MainWindow : Window
             PinnedList.ItemsSource = _pinned;
         }
         UpdateChiefLine();
+        var activeFace = (_crew.Sending && chief) || (_crew.SendingPrivate && isPrivate)
+            ? AvatarState.Working
+            : pinned.Count > 0 || string.Equals(bot?.Status, "waiting-review", StringComparison.OrdinalIgnoreCase)
+                ? AvatarState.NeedsYou
+                : string.Equals(bot?.Status, "working", StringComparison.OrdinalIgnoreCase)
+                    ? AvatarState.Working
+                    : string.Equals(bot?.Status, "failed", StringComparison.OrdinalIgnoreCase)
+                        ? AvatarState.Failed
+                        : (items.Count > 0 && items[^1].Kind == ChatItemKind.Message && !items[^1].FromOwner && items[^1].IsError)
+                            ? AvatarState.Failed
+                            : AvatarState.Idle;
+        UpdateMascotReactions(activeFace, isStuck: false, hasError: activeFace == AvatarState.Failed);
         if (isPrivate)
         {
             TokenText.Text = $"{_crew.SessionTokens:N0} " + (_crew.SessionTokens == 1 ? "token" : "tokens") + (_crew.LastTurnTokens > 0 ? $" · last {_crew.LastTurnTokens:N0}" : "");

@@ -19,6 +19,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import ai.tolkien.client.crew.MascotReactionEngine
+import ai.tolkien.client.crew.MascotReactionKind
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** "#rrggbb" from the service as a colour; sage if it cannot be read. */
@@ -87,5 +102,58 @@ fun BotAvatar(color: String, glyph: String, size: Dp, modifier: Modifier = Modif
         }
         Text(glyph.ifBlank { "?" }, color = tint, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1,
             fontSize = (size.value * (if (glyph.length > 1 && glyph.all { it.code < 0x2000 }) 0.30f else 0.40f)).sp)
+    }
+}
+
+/**
+ * Silent animated wrapper around [BotAvatar] for live mascot reactions.
+ * Performs zero animation work when [reaction] is [MascotReactionKind.Idle].
+ */
+@Composable
+fun AnimatedBotAvatar(
+    avatar: ai.tolkien.client.api.Avatar,
+    size: Dp,
+    reaction: MascotReactionKind,
+    modifier: Modifier = Modifier,
+    status: String? = null,
+) {
+    val spec = MascotReactionEngine.specFor(reaction)
+    if (!spec.shouldAnimate) {
+        BotAvatar(avatar, size, modifier, status)
+        return
+    }
+    if (spec.isLooping) {
+        val transition = rememberInfiniteTransition(label = "mascot_loop_${reaction.name}")
+        val half = (spec.durationMs / 2).coerceAtLeast(180)
+        val scale by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = spec.scalePeak,
+            animationSpec = infiniteRepeatable(tween(half, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "mascot_scale",
+        )
+        val dy by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = spec.offsetYDp,
+            animationSpec = infiniteRepeatable(tween(half, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "mascot_dy",
+        )
+        BotAvatar(avatar, size, modifier.scale(scale).offset(y = dy.dp), status)
+    } else {
+        val scale = remember(reaction) { Animatable(1f) }
+        val dx = remember(reaction) { Animatable(0f) }
+        LaunchedEffect(reaction) {
+            if (reaction == MascotReactionKind.Problem) {
+                val amp = spec.shakeXDp
+                dx.animateTo(-amp, tween(70))
+                dx.animateTo(amp, tween(90))
+                dx.animateTo(-amp * 0.5f, tween(80))
+                dx.animateTo(0f, tween(70))
+            } else {
+                val half = (spec.durationMs / 2).coerceAtLeast(150)
+                scale.animateTo(spec.scalePeak, tween(half, easing = FastOutSlowInEasing))
+                scale.animateTo(1f, tween(half, easing = FastOutSlowInEasing))
+            }
+        }
+        BotAvatar(avatar, size, modifier.scale(scale.value).offset(x = dx.value.dp), status)
     }
 }
