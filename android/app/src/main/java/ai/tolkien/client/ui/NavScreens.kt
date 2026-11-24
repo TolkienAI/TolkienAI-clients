@@ -113,8 +113,9 @@ private fun CountBadge(n: Int, what: String = "waiting for your yes") {
 }
 
 @Composable
-private fun StatusPill(status: String, needsYou: Boolean) {
+private fun StatusPill(status: String, needsYou: Boolean, paused: Boolean = false) {
     when {
+        paused -> Pill("paused", Tone.Warn, dot = true)
         needsYou -> Pill("needs you", Tone.Warn, dot = true)
         status == "working" || status == "running" -> Pill("working", Tone.Ok, dot = true)
         status == "queued" -> Pill("queued", Tone.Neutral, dot = true)
@@ -160,6 +161,10 @@ fun BotsScreen(vm: AppViewModel) {
                 SheetAction("Open chat", if (b.isChief) "Go to the chief's inbox" else "View threads and tasks") {
                     if (b.isChief) vm.openChief() else vm.openBot(b.id)
                 },
+                SheetAction(
+                    if (vm.isBotPaused(b.id)) "Resume ${b.name}" else "Pause ${b.name}",
+                    if (vm.isBotPaused(b.id)) "Allow ${b.name} to accept new tasks" else "Hold new tasks until resumed",
+                ) { vm.togglePauseBot(b) },
                 SheetAction("Bot settings", "Name, soul, model, permissions") { vm.openSettings(b.id) },
                 SheetAction("New task", "Assign work directly") { vm.showNew(NewSheet.NewTask(b.id)) },
                 SheetAction("Copy bot name", b.name) { clipboard.setText(AnnotatedString(b.name)) },
@@ -188,7 +193,7 @@ fun BotsScreen(vm: AppViewModel) {
             }
         }
         if (!crew.loaded && crew.bots.isEmpty()) item { Text("Reading the team…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(rows, key = { it.bot.id }) { row -> ContactCard(row, onClick = { vm.openBot(row.bot.id) }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuBot = row.bot }) }
+        items(rows, key = { it.bot.id }) { row -> ContactCard(row, paused = vm.isBotPaused(row.bot.id), onClick = { vm.openBot(row.bot.id) }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuBot = row.bot }) }
         if (crew.loaded && rows.isEmpty() && query.isNotBlank()) item {
             Text("No bot matches that search.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
@@ -205,7 +210,7 @@ fun BotsScreen(vm: AppViewModel) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContactCard(row: ContactRow, onClick: () -> Unit, onLongClick: () -> Unit = {}) {
+private fun ContactCard(row: ContactRow, paused: Boolean = false, onClick: () -> Unit, onLongClick: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val bot = row.bot
     Surface(
@@ -232,7 +237,7 @@ private fun ContactCard(row: ContactRow, onClick: () -> Unit, onLongClick: () ->
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (row.lastWhen.isNotBlank()) Text(row.lastWhen, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(bot.status, needsYou = bot.status == "waiting-review")
+                    StatusPill(bot.status, needsYou = bot.status == "waiting-review", paused = paused)
                     if (row.pending > 0) CountBadge(row.pending)
                 }
             }

@@ -194,8 +194,10 @@ data class Bot(
     val createdAt: String, val updatedAt: String,
     val reasoningLevel: String? = null,
     val fastMode: Boolean? = null,
+    val paused: Boolean = false,
 ) {
     val effectiveReasoningLevel: String get() = ReasoningLevels.normalizeOrDefault(reasoningLevel)
+    val isPaused: Boolean get() = paused || status.equals("paused", ignoreCase = true)
 
     companion object {
         fun from(o: JsonObject): Bot {
@@ -212,6 +214,7 @@ data class Bot(
                 createdAt = o.str("created_at"), updatedAt = o.str("updated_at"),
                 reasoningLevel = ReasoningLevels.fromJson(o),
                 fastMode = o.optBool("fast_mode"),
+                paused = o.bool("paused") || o.str("status").equals("paused", ignoreCase = true),
             )
         }
 

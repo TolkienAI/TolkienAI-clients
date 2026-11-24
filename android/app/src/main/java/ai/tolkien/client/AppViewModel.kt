@@ -1,6 +1,7 @@
 package ai.tolkien.client
 
 import ai.tolkien.client.api.ApiClient
+import ai.tolkien.client.api.Bot
 import ai.tolkien.client.api.ApiException
 import ai.tolkien.client.api.Approval
 import ai.tolkien.client.api.Avatar
@@ -24,6 +25,8 @@ import ai.tolkien.client.api.isUndoConflict
 import ai.tolkien.client.auth.TokenStore
 import ai.tolkien.client.crew.ChatItem
 import ai.tolkien.client.crew.CrewController
+import ai.tolkien.client.crew.setBotPaused
+import ai.tolkien.client.crew.stopAll
 import ai.tolkien.client.crew.CrewState
 import ai.tolkien.client.crew.NeedsConfirmation
 import ai.tolkien.client.relay.AndroidCallDispatcher
@@ -131,6 +134,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var newSheet by mutableStateOf<NewSheet?>(null); private set
     /** The chief's words about the last task handed over ("Handing this to Wren…"), shown once. */
     var notice by mutableStateOf<String?>(null); private set
+    var stoppingAll by mutableStateOf(false); private set
+    private var localPausedBots by mutableStateOf<Set<String>>(emptySet())
     /** A short "Saved." / "Deleted." line after an action in the settings. */
     var flash by mutableStateOf<String?>(null); private set
     /** A save or an assignment is on its way. */
@@ -946,6 +951,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         sctl().setRoutine(r.id, on)
     }
     fun deleteRoutine(r: Routine) = act("Routine deleted.") { sctl().deleteRoutine(r.id) }
+
+    // ---- pause / resume bot & STOP ALL ----
+
+    fun isBotPaused(botId: String): Boolean =
+        botId in localPausedBots || (crew.bot(botId)?.isPaused == true)
+
+    fun togglePauseBot(bot: Bot) {
+        if (working) return
+        val nextPaused = !isBotPaused(bot.id)
+        working = true
+        run(onDone = { working = false }) {
+            val c = requireNotNull(client) { "Not paired." }
+            val tok = requireNotNull(store.token()) { "Not paired." }
+            val res = c.setBotPaused(tok, bot.id, nextPaused)
+            localPausedBots = if (nextPaused) localPausedBots + bot.id else localPausedBots - bot.id
+            if (res.supportedByService) {
+                runCatching { ctl().refreshTeam() }
+                if (crew.bot(bot.id)?.isPaused == nextPaused) {
+                    localPausedBots = localPausedBots - bot.id
+                }
+            }
+            notice = res.message
+        }
+    }
+
+    fun stopAll() {
+        if (stoppingAll) return
+        stoppingAll = true
+        run(onDone = { stoppingAll = false }) {
+            val c = requireNotNull(client) { "Not paired." }
+            val tok = requireNotNull(store.token()) { "Not paired." }
+            val outcome = c.stopAll(tok, sessionId, crew.review.map { it.approval }, crew.bots)
+            runCatching { ctl().refreshTeam() }
+            runCatching { ctl().refreshApprovals() }
+            notice = outcome.summary
+        }
+    }
     fun runRoutineNow(r: Routine) {
         if (working) return
         working = true

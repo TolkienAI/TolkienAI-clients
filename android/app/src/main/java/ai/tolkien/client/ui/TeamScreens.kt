@@ -106,9 +106,22 @@ fun BotPage(vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Threads", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Pill("${bot.tasks.open} open · ${bot.tasks.done} done" + if (bot.tasks.failed > 0) " · ${bot.tasks.failed} failed" else "", Tone.Neutral)
+                val paused = vm.isBotPaused(bot.id)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Threads", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        Pill("${bot.tasks.open} open · ${bot.tasks.done} done" + if (bot.tasks.failed > 0) " · ${bot.tasks.failed} failed" else "", Tone.Neutral)
+                        TextButton(
+                            onClick = { vm.togglePauseBot(bot) },
+                            enabled = !vm.working,
+                            modifier = Modifier.semantics { contentDescription = if (paused) "Resume ${bot.name}" else "Pause ${bot.name}" },
+                        ) {
+                            Text(if (paused) "Resume" else "Pause", color = if (paused) cs.primary else cs.tertiary)
+                        }
+                    }
+                    if (paused) {
+                        Notice("${bot.name} is paused", "Tap Resume when you want ${bot.name} to accept new work again.")
+                    }
                 }
             }
             if (detail.threads.isEmpty()) item {

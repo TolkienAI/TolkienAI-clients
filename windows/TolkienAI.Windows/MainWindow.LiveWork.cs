@@ -70,7 +70,7 @@ public partial class MainWindow
         {
             var bot = _crew.Bot(s.BotId);
             var avatar = bot is not null ? AvatarsFor.Bot(bot) : Avatars.Chief;
-            return new LiveBotRow(s, avatar);
+            return new LiveBotRow(s, avatar, _crew.IsBotPaused(s.BotId));
         }).ToList();
 
         // Only replace ItemsSource when data changes (so expanded step lists stay open across 1-second ticks)
@@ -199,6 +199,31 @@ public partial class MainWindow
         {
             var outcome = await _crew.StopBotAsync(id);
             ShowToast(outcome.Summary);
+            Render();
+        }
+        catch (ApiException ex) { ShowError(ex); }
+    }
+
+    private async void OnTogglePauseBot(object sender, RoutedEventArgs e)
+    {
+        if (_crew is null || BotIdOf((sender as FrameworkElement)?.DataContext) is not { } id) return;
+        await TogglePauseBotAsync(id);
+    }
+
+    private async void OnMenuTogglePauseBot(object sender, RoutedEventArgs e)
+    {
+        if (_crew is null || BotIdOf(MenuTarget(sender).Data) is not { } id) return;
+        await TogglePauseBotAsync(id);
+    }
+
+    private async Task TogglePauseBotAsync(string id)
+    {
+        if (_crew is null) return;
+        var nextPaused = !_crew.IsBotPaused(id);
+        try
+        {
+            var res = await _crew.SetBotPausedAsync(id, nextPaused);
+            ShowToast(res.Message);
             Render();
         }
         catch (ApiException ex) { ShowError(ex); }

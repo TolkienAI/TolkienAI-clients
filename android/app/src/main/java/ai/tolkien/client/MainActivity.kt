@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
 private fun AppShell(vm: AppViewModel) {
     val cs = MaterialTheme.colorScheme
     var confirmUnpair by remember { mutableStateOf(false) }
+    var confirmStopAll by remember { mutableStateOf(false) }
     val keyboard = WindowInsets.isImeVisible
     val screen = vm.screen
     val snack = remember { SnackbarHostState() }
@@ -147,6 +148,13 @@ private fun AppShell(vm: AppViewModel) {
         confirmButton = { TextButton({ confirmUnpair = false; vm.unpair() }) { Text("Unpair", color = cs.error) } },
         dismissButton = { TextButton({ confirmUnpair = false }) { Text("Cancel") } },
     )
+    if (confirmStopAll) AlertDialog(
+        onDismissRequest = { confirmStopAll = false },
+        title = { Text("STOP ALL active work?") },
+        text = { Text("Stops all running background jobs, denies pending approvals so waiting bots stop waiting, and cancels queued crew tasks where supported.") },
+        confirmButton = { TextButton({ confirmStopAll = false; vm.stopAll() }) { Text("STOP ALL", color = cs.error) } },
+        dismissButton = { TextButton({ confirmStopAll = false }) { Text("Cancel") } },
+    )
     vm.confirm?.let { c ->
         AlertDialog(
             onDismissRequest = { vm.answerConfirm(false) },
@@ -161,7 +169,7 @@ private fun AppShell(vm: AppViewModel) {
     Scaffold(
         modifier = Modifier.imePadding(),
         containerColor = cs.background,
-        topBar = { Header(vm) },
+        topBar = { Header(vm, onStopAll = { confirmStopAll = true }) },
         // The tabs are always there; only the keyboard (typing in a composer) takes their place.
         bottomBar = { if (!keyboard) BottomNav(vm) },
         snackbarHost = { SnackbarHost(snack) },
@@ -206,7 +214,7 @@ private fun AppShell(vm: AppViewModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Header(vm: AppViewModel) {
+private fun Header(vm: AppViewModel, onStopAll: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val screen = vm.screen
     val bot = when (screen) {
@@ -274,6 +282,13 @@ private fun Header(vm: AppViewModel) {
             val n = vm.crew.reviewCount
             if ((screen == Screen.Chief || screen == Screen.Thread) && n > 0) {
                 Pill("To review · $n", Tone.Warn, Modifier.clickable { vm.showReview(true) }, dot = true)
+            }
+            TextButton(
+                onClick = onStopAll,
+                enabled = !vm.stoppingAll,
+                modifier = Modifier.semantics { contentDescription = "STOP ALL" },
+            ) {
+                Text("STOP ALL", color = cs.error, style = MaterialTheme.typography.labelLarge)
             }
             if (aboutBot && bot != null && screen != Screen.Settings) IconButton({ vm.openSettings(bot.id) },
                 Modifier.semantics { contentDescription = "${bot.name} settings" }) { Icon(Ico.Gear, null) }

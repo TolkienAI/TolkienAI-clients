@@ -167,6 +167,43 @@ public sealed partial class ApiClient : IDisposable
         SendAsync<JsonElement>(HttpMethod.Delete, $"/api/v1/bots/{Uri.EscapeDataString(id)}", token, null, DefaultTimeout, ct);
 
     /// <summary>
+    /// Pause or resume one bot (POST /api/v1/bots/{id}/pause or /resume, with graceful PATCH /api/v1/bots/{id} fallback).
+    /// Returns SupportedByService=false on 404/405/501 so clients can apply a local pause guard cleanly.
+    /// </summary>
+    public async Task<BotPauseResult> SetBotPausedAsync(string token, string botId, bool paused, CancellationToken ct = default)
+    {
+        var action = paused ? "pause" : "resume";
+        try
+        {
+            var raw = await SendAsync<JsonElement>(HttpMethod.Post, $"/api/v1/bots/{Uri.EscapeDataString(botId)}/{action}",
+                token, new Dictionary<string, object>(), DefaultTimeout, ct);
+            var msg = raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(m.GetString())
+                ? m.GetString()!
+                : (paused ? "Bot paused." : "Bot resumed.");
+            return new BotPauseResult(paused, msg, true);
+        }
+        catch (ApiException e) when (e.HttpCode is 404 or 405 or 501)
+        {
+            try
+            {
+                await SendAsync<JsonElement>(HttpMethod.Patch, $"/api/v1/bots/{Uri.EscapeDataString(botId)}",
+                    token, new Dictionary<string, object> { ["paused"] = paused }, DefaultTimeout, ct);
+                return new BotPauseResult(paused, paused ? "Bot paused." : "Bot resumed.", true);
+            }
+            catch (ApiException e2) when (e2.HttpCode is 400 or 404 or 405 or 501)
+            {
+                return new BotPauseResult(
+                    paused,
+                    paused
+                        ? "Paused on this device (service does not persist bot pause yet)."
+                        : "Resumed on this device.",
+                    false);
+            }
+        }
+    }
+
+    /// <summary>
     /// Give a bot a task. <paramref name="sessionId"/> is the conversation the chief's report is written
     /// into; <paramref name="thread"/> continues one of that bot's threads; <paramref name="delegateToChief"/>
     /// (the chief only) lets the chief pick the bot by role match. The reply comes at once, before any brain is called.

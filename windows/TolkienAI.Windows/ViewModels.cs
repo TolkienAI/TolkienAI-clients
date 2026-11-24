@@ -359,23 +359,24 @@ public sealed class CounterTile
 /// <summary>A bot in the sidebar inbox: avatar, name, role tag, last-activity preview, thread count.</summary>
 public sealed class BotRow
 {
-    public BotRow(TeamCard card, bool selected, ImageSource? avatar = null, LiveBotSnapshot? live = null) : this(card, selected, live) => Avatar = avatar ?? Avatar;
+    public BotRow(TeamCard card, bool selected, ImageSource? avatar = null, LiveBotSnapshot? live = null, bool paused = false) : this(card, selected, live, paused) => Avatar = avatar ?? Avatar;
 
-    public BotRow(TeamCard card, bool selected, LiveBotSnapshot? live = null)
+    public BotRow(TeamCard card, bool selected, LiveBotSnapshot? live = null, bool paused = false)
     {
         Id = card.Id;
         Name = card.Name;
         RoleTag = card.RoleTag;
+        IsPaused = paused;
         LiveState = live?.State ?? (card.NeedsYou ? LiveBotState.WaitingReview : card.Status == "working" ? LiveBotState.Working : card.Status == "queued" ? LiveBotState.Queued : LiveBotState.Idle);
-        StatusBadge = live?.StateLabel ?? (LiveState switch
+        StatusBadge = paused ? "PAUSED" : (live?.StateLabel ?? (LiveState switch
         {
             LiveBotState.Stuck => "STUCK",
             LiveBotState.Working => "working",
             LiveBotState.WaitingReview => "waiting",
             LiveBotState.Queued => "queued",
             _ => "idle",
-        });
-        LiveLine = live is not null ? LiveWork.SummaryLine(live) : StatusBadge;
+        }));
+        LiveLine = paused ? "Paused — resume to accept tasks" : (live is not null ? LiveWork.SummaryLine(live) : StatusBadge);
         Preview = LiveState == LiveBotState.Stuck ? LiveLine
             : card.NeedsYou ? "waiting for your yes"
             : LiveState == LiveBotState.Working ? LiveLine
@@ -389,6 +390,7 @@ public sealed class BotRow
     }
 
     public string Id { get; }
+    public bool IsPaused { get; }
     public string Name { get; }
     public string RoleTag { get; }
     public string Preview { get; }
@@ -810,14 +812,15 @@ public sealed class LiveStepRow
 /// <summary>One bot card in the Live work screen (and the backing model for LiveOutputWindow).</summary>
 public sealed class LiveBotRow
 {
-    public LiveBotRow(LiveBotSnapshot snap, ImageSource avatar)
+    public LiveBotRow(LiveBotSnapshot snap, ImageSource avatar, bool paused = false)
     {
         BotId = snap.BotId;
         BotName = snap.BotName;
         IsChief = snap.IsChief;
+        IsPaused = paused;
         Avatar = avatar;
         State = snap.State;
-        StateLabel = snap.StateLabel;
+        StateLabel = paused ? "PAUSED" : snap.StateLabel;
         TaskId = snap.TaskId ?? "";
         TaskTitle = snap.TaskTitle;
         ElapsedText = snap.ElapsedText;
@@ -853,6 +856,9 @@ public sealed class LiveBotRow
     public bool HasResultOrError => ResultOrError.Length > 0;
     public bool IsErrorResult { get; }
     public bool CanStop { get; }
+    public bool IsPaused { get; }
+    public string PauseLabel => IsPaused ? "Resume" : "Pause";
+    public string PauseName => IsPaused ? $"Resume {BotName}" : $"Pause {BotName}";
     public string StopName => $"Stop {BotName}";
     public string PopOutName => $"Pop out live output for {BotName}";
     public Brush StateBack => (Brush)Application.Current.Resources[State switch

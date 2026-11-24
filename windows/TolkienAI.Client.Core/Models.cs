@@ -274,6 +274,8 @@ public sealed class Bot
     [JsonPropertyName("look")] public Look? LookRaw { get; set; }
     /// <summary>idle | queued | working | waiting-review</summary>
     [JsonPropertyName("status")] public string Status { get; set; } = "idle";
+    [JsonPropertyName("paused")] public bool Paused { get; set; }
+    [JsonIgnore] public bool IsPaused => Paused || string.Equals(Status, "paused", StringComparison.OrdinalIgnoreCase);
     /// <summary>The bot's own preference; null means the chief's default brain.</summary>
     [JsonPropertyName("brain")] public string? Brain { get; set; }
     [JsonPropertyName("brain_effective")] public string? BrainEffective { get; set; }
@@ -482,3 +484,5 @@ public sealed class PairCodeResult
     [JsonPropertyName("ttl_s")] public int TtlSeconds { get; set; } = 600;
     [JsonPropertyName("name")] public string Name { get; set; } = "";
 }
+
+public sealed record BotPauseResult(bool Paused, string Message, bool SupportedByService);

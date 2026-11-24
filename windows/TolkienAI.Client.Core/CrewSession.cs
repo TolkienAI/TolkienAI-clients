@@ -22,6 +22,7 @@ public sealed class CrewSession
     private readonly HashSet<string> _awaited = new();   // tasks handed over in the chief's chat whose report has not arrived
     private readonly List<LocalLine> _chiefLocal = new();
     private readonly Dictionary<string, string> _footers = new();
+    private readonly HashSet<string> _localPausedBots = new(StringComparer.OrdinalIgnoreCase);
     private string? _pendingOwnerKey;                    // the owner's line of the turn in flight, until its turn id is known
     // The private tab's own transcript: never merged with the chief's chat, never written to history, cleared on close.
     private readonly List<LocalLine> _privateLocal = new();
@@ -696,9 +697,36 @@ public sealed class CrewSession
     public async Task<TaskAssigned> NewTaskAsync(string? botId, string text, bool confirmWarning = false) =>
         (await AssignAsync(botId ?? "chief", text.Trim(), null, botId is null, confirmWarning))!;
 
+    public bool IsBotPaused(string botId)
+    {
+        if (string.IsNullOrWhiteSpace(botId)) return false;
+        if (_localPausedBots.Contains(botId)) return true;
+        return Bot(botId)?.IsPaused == true;
+    }
+
+    public async Task<BotPauseResult> SetBotPausedAsync(string botId, bool paused)
+    {
+        var res = await _api.SetBotPausedAsync(_token(), botId, paused);
+        if (paused) _localPausedBots.Add(botId);
+        else _localPausedBots.Remove(botId);
+        if (res.SupportedByService)
+        {
+            try { await RefreshTeamAsync(); } catch (ApiException) { }
+            // Keep local override cleared once service confirms state
+            if (Bot(botId)?.IsPaused == paused) _localPausedBots.Remove(botId);
+        }
+        Raise();
+        return res;
+    }
+
     private async Task<TaskAssigned?> AssignAsync(string botId, string text, string? thread, bool delegateToChief, bool confirmWarning,
         IReadOnlyList<ChatAttachment>? attachments = null)
     {
+        if (!delegateToChief && IsBotPaused(botId))
+        {
+            var who = Bot(botId)?.Name ?? botId;
+            throw new ApiException(0, "bot_paused", $"{who} is paused — resume it before sending new tasks.");
+        }
         var hasAttachments = attachments is { Count: > 0 };
         TaskAssigned sent;
         try
