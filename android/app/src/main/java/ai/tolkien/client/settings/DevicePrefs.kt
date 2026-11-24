@@ -92,6 +92,23 @@ class DevicePrefs(context: Context) {
         ed.apply()
     }
 
+    /**
+     * Topics marked "don't relearn" on this device, per bot (normalized names, NeverRelearnTopics).
+     * The service has no relearn-prevention flag yet, so this is a device-only reminder, never
+     * enforced server-side: it does not stop the bot from saving the same fact again elsewhere.
+     */
+    fun neverRelearn(botId: String, name: String): Boolean =
+        neverRelearnTopics(botId).contains(NeverRelearnTopics.normalize(name))
+
+    fun neverRelearnTopics(botId: String): Set<String> =
+        prefs.getStringSet("never_relearn.$botId", emptySet()) ?: emptySet()
+
+    fun setNeverRelearn(botId: String, name: String, on: Boolean) {
+        val current = neverRelearnTopics(botId).toMutableSet()
+        if (on) current.add(NeverRelearnTopics.normalize(name)) else current.remove(NeverRelearnTopics.normalize(name))
+        prefs.edit().putStringSet("never_relearn.$botId", current).apply()
+    }
+
     fun clear() = prefs.edit().clear().apply()
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,8 +51,12 @@ fun MemorySection(vm: AppViewModel) {
     if (topic !is Load.Idle) return TopicEditor(vm, topic)
     var deleting by remember { mutableStateOf<String?>(null) }
     var undoing by remember { mutableStateOf<MemoryChange?>(null) }
-    deleting?.let { n -> ConfirmDialog("Delete $n?", "The bot will no longer find these notes. The deletion shows under Changes, where Undo brings the file back.",
-        "Delete", onYes = { vm.deleteTopic(n) }, onNo = { deleting = null }) }
+    deleting?.let { n ->
+        var neverRelearn by remember(n) { mutableStateOf(false) }
+        ConfirmDialog("Delete $n?", "The bot will no longer find these notes. The deletion shows under Changes, where Undo brings the file back.",
+            "Delete", onYes = { vm.deleteTopic(n, neverRelearn) }, onNo = { deleting = null },
+            extra = { NeverRelearnCheck(neverRelearn) { neverRelearn = it } })
+    }
     vm.undoConflict?.let { (id, said) ->
         ConfirmDialog("Undo anyway?", "${said.substringBefore(" Undo the later").trim()}\n\nUndoing it now also loses the changes made to that file after it. They stay listed under Changes, " +
             "so they can be put back by undoing this undo.", "Undo anyway", onYes = { vm.undoChange(id, force = true) }, onNo = { vm.clearUndoConflict() })
@@ -71,6 +76,7 @@ fun MemorySection(vm: AppViewModel) {
                     NewTopic(vm, topics)
                 }
             }
+            NeverRelearnList(vm)
             SettingCard("Daily logs", subtitle = "What the bot did each day, one line a turn. Never loaded into a conversation.") {
                 Loaded(st.logs, "Daily logs", { vm.reloadSection() }) { logs ->
                     if (logs.how.isNotBlank()) Faint(logs.how)
@@ -85,6 +91,35 @@ fun MemorySection(vm: AppViewModel) {
                     if (changes.size > 50) Faint("Showing the latest 50 of ${changes.size}.")
                 }
             }
+        }
+    }
+}
+
+/** Topics marked "don't relearn" on this device, with a way to undo the mark. */
+@Composable
+private fun NeverRelearnList(vm: AppViewModel) {
+    var version by remember { mutableStateOf(0) }
+    val marked = remember(vm.settings.botId, version) { vm.prefs.neverRelearnTopics(vm.settings.botId) }
+    if (marked.isEmpty()) return
+    SettingCard("Won't relearn (this device)", subtitle = "Marked at delete time, as a reminder for you — the service doesn't block relearning yet.") {
+        marked.sorted().forEach { name ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(name, fontFamily = Mono, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                TextButton({ vm.prefs.setNeverRelearn(vm.settings.botId, name, false); version++ }) { Text("Allow relearning") }
+            }
+        }
+    }
+}
+
+/** The delete dialog's opt-in: device-only, since the service has no relearn-prevention flag yet. */
+@Composable
+private fun NeverRelearnCheck(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.clickable { onChange(!checked) }) {
+        Checkbox(checked, onChange)
+        Column {
+            Text("Also don't relearn this topic", style = MaterialTheme.typography.bodySmall)
+            Faint("Device-only reminder — the service doesn't block relearning yet.")
         }
     }
 }
@@ -168,13 +203,15 @@ private fun ChangeRow(c: MemoryChange, busy: Boolean, onUndo: () -> Unit) {
 private fun TopicEditor(vm: AppViewModel, load: Load<MemoryFile>) {
     val cs = MaterialTheme.colorScheme
     var deleting by remember { mutableStateOf(false) }
+    var neverRelearn by remember { mutableStateOf(false) }
     val file = load.valueOrNull
     if (file == null) return SectionPage { Loaded(load, "This topic file", { vm.closeTopic() }) {} }
     val saved = file.text ?: ""
     val max = file.maxChars.takeIf { it > 0 } ?: Int.MAX_VALUE
     var text by rememberSaveable(file.name, saved) { mutableStateOf(saved) }
     if (deleting) ConfirmDialog("Delete ${file.name}?", "The bot will no longer find these notes.", "Delete",
-        onYes = { vm.deleteTopic(file.name) }, onNo = { deleting = false })
+        onYes = { vm.deleteTopic(file.name, neverRelearn) }, onNo = { deleting = false },
+        extra = { NeverRelearnCheck(neverRelearn) { neverRelearn = it } })
     SectionPage(action = {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton({ deleting = true }, enabled = !vm.working) { Icon(Ico.Trash, null, tint = cs.error, modifier = Modifier.size(18.dp)) }

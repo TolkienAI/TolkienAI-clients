@@ -130,9 +130,10 @@ fun Honest(title: String, why: String, icon: ImageVector = Ico.Lock) {
 
 /** "Are you sure?" for anything that deletes or undoes. */
 @Composable
-fun ConfirmDialog(title: String, body: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) {
+fun ConfirmDialog(title: String, body: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, extra: (@Composable () -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
-    AlertDialog(onDismissRequest = onNo, title = { Text(title) }, text = { Text(body) },
+    AlertDialog(onDismissRequest = onNo, title = { Text(title) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text(body); extra?.invoke() } },
         confirmButton = { TextButton({ onNo(); onYes() }) { Text(yes, color = cs.error) } },
         dismissButton = { TextButton(onNo) { Text("Cancel") } })
 }

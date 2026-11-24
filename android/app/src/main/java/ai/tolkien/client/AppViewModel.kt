@@ -1031,7 +1031,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun closeTopic() { settingsCtl?.closeTopic() }
     fun saveTopic(name: String, text: String) = act("$name saved.") { sctl().saveTopic(name, text) }
     fun createTopic(name: String) = act("Topic made.") { sctl().createTopic(name) }
-    fun deleteTopic(name: String) = act("$name deleted.") { sctl().deleteTopic(name) }
+    fun deleteTopic(name: String, neverRelearn: Boolean = false) = act("$name deleted.") {
+        if (neverRelearn) prefs.setNeverRelearn(settings.botId, name, true)
+        sctl().deleteTopic(name)
+    }
     /** An undo the service refused because the file changed again since: (change id, the service's words). */
     var undoConflict by mutableStateOf<Pair<String, String>?>(null); private set
     fun clearUndoConflict() { undoConflict = null }
