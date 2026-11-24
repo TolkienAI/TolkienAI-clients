@@ -1033,7 +1033,21 @@ public sealed class ChatWidgetVm : Observable
     public bool IsButtons => Model.Kind == ChatWidgetKind.Buttons;
     public bool IsPicker => Model.Kind == ChatWidgetKind.Picker;
     public bool IsForm => Model.Kind == ChatWidgetKind.Form;
+    public bool IsCredentialRequest => Model.Kind == ChatWidgetKind.CredentialRequest;
+    public string AskingBotLine => string.IsNullOrWhiteSpace(Model.BotName) ? "" : $"Requested by {Model.BotName}";
+    public bool HasAskingBot => AskingBotLine.Length > 0;
+    public string PurposeText => string.IsNullOrWhiteSpace(Model.Purpose) ? "" : $"Purpose: {Model.Purpose}";
+    public bool HasPurpose => PurposeText.Length > 0;
+    public string CredentialFieldLabel => string.IsNullOrWhiteSpace(Model.FieldLabel)
+        ? $"Secret ({Model.SecretKeyName})"
+        : $"{Model.FieldLabel} ({Model.SecretKeyName})";
+    public string CredentialPlaceholder => string.IsNullOrWhiteSpace(Model.Placeholder)
+        ? "Enter secret (never shown in chat)"
+        : Model.Placeholder;
+    public string CredentialCancelLabel => string.IsNullOrWhiteSpace(Model.CancelLabel) ? "Decline" : Model.CancelLabel;
+    public string CredentialInputName => $"Secure credential input for {Model.SecretKeyName}";
     public string SubmitLabel => Model.SubmitLabel.Length > 0 ? Model.SubmitLabel : "Submit";
+    public override string ToString() => $"ChatWidgetVm({Model.Kind}, {Model.Id})";
     public List<ChatWidgetOptionVm> Options { get; }
     public List<ChatWidgetFieldVm> Fields { get; }
 

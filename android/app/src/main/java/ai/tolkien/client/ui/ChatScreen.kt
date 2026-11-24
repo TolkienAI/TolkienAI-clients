@@ -112,6 +112,7 @@ fun ChatPane(
     onStopSpeaking: () -> Unit = {},
     fileRefCandidates: (String) -> List<ai.tolkien.client.crew.FileRefCandidate> = { emptyList() },
     onSelectWorkspaceFile: (suspend (String, List<ChatAttachment>) -> Pair<ChatAttachment?, String?>)? = null,
+    onSubmitCredential: (suspend (ai.tolkien.client.crew.ChatWidget, String) -> Result<Pair<String, String>>)? = null,
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
@@ -255,6 +256,7 @@ fun ChatPane(
                                     submittedWidgets = submittedWidgets + (stateKey to summary)
                                     onSend(replyText)
                                 },
+                                onSubmitCredential = onSubmitCredential,
                                 onLongPress = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     activeMenuMessage = item
@@ -455,6 +457,7 @@ private fun Bubble(
     submittedWidgets: Map<String, String> = emptyMap(),
     widgetsEnabled: Boolean = true,
     onWidgetSubmit: (String, String, String) -> Unit = { _, _, _ -> },
+    onSubmitCredential: (suspend (ai.tolkien.client.crew.ChatWidget, String) -> Result<Pair<String, String>>)? = null,
     onLongPress: () -> Unit = {},
     onToggleEmoji: (String) -> Unit = {},
 ) {
@@ -509,6 +512,7 @@ private fun Bubble(
                             submittedSummary = submittedWidgets[wKey],
                             enabled = widgetsEnabled,
                             onSubmitReply = onWidgetSubmit,
+                            onSubmitCredential = onSubmitCredential,
                         )
                     }
                 }

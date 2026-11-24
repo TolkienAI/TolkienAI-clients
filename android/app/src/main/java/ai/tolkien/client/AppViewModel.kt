@@ -844,6 +844,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Saves a requested secret directly to the service vault (PUT /api/v1/settings/keys)
+     * or falls back to Android Keystore (AES-256-GCM). Secret is NEVER written to chat,
+     * logs, notifications, or preferences.
+     */
+    suspend fun submitCredentialRequest(
+        widget: ai.tolkien.client.crew.ChatWidget,
+        secret: String,
+    ): Result<Pair<String, String>> {
+        val keyName = ai.tolkien.client.crew.ChatWidgetParser.sanitizeSecretKeyName(widget.secretKeyName)
+        if (keyName.isEmpty() || secret.isBlank()) {
+            return Result.failure(IllegalArgumentException("Missing credential key or value."))
+        }
+        var storedInVault = false
+        val c = client
+        val tok = store.token()
+        if (c != null && !tok.isNullOrBlank()) {
+            storedInVault = try {
+                val useProvider = widget.providerId.isNotBlank() &&
+                    widget.providerId.equals(keyName, ignoreCase = true)
+                c.saveVaultKey(
+                    token = tok,
+                    providerId = if (useProvider) widget.providerId else "",
+                    key = secret,
+                    secretName = if (useProvider) null else keyName,
+                )
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        if (!storedInVault) {
+            try {
+                val account = widget.botName.ifBlank { keyName }
+                connectorSecretStore.save(
+                    ConnectorSecret("vault_$keyName", account, secret),
+                )
+            } catch (_: Throwable) {
+                return Result.failure(IllegalStateException("Secure storage failed."))
+            }
+        }
+        val reply = ai.tolkien.client.crew.ChatWidgetParser.formatCredentialSavedReply(widget, storedInVault)
+        val summary = if (storedInVault) {
+            "Saved $keyName securely in your vault (never shown in chat)."
+        } else {
+            "Saved $keyName securely in Android Keystore (never shown in chat)."
+        }
+        return Result.success(reply to summary)
+    }
+
     fun refreshWorkBoard() = run {
         ctl().refreshTeam(forceApprovals = true)
         ctl().refreshAllTasks()

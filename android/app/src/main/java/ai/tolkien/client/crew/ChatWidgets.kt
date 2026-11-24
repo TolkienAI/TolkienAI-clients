@@ -12,6 +12,7 @@ enum class ChatWidgetKind {
     Buttons,
     Picker,
     Form,
+    CredentialRequest,
 }
 
 data class ChatWidgetOption(
@@ -40,6 +41,13 @@ data class ChatWidget(
     val multiSelect: Boolean = false,
     val fields: List<ChatWidgetField> = emptyList(),
     val submitLabel: String = "",
+    val botName: String = "",
+    val purpose: String = "",
+    val secretKeyName: String = "",
+    val providerId: String = "",
+    val fieldLabel: String = "",
+    val placeholder: String = "",
+    val cancelLabel: String = "",
 )
 
 data class ParsedChatWidgets(
@@ -55,11 +63,12 @@ sealed class FormFormatResult {
 /**
  * Strict, safe parser and formatter for native interactive chat widgets.
  * Security invariants:
- * - Only native buttons, pickers, and forms are accepted; html, script, webview,
- *   iframe, url, and unknown widget types are rejected silently.
+ * - Only native buttons, pickers, forms, and secure credential request cards are accepted;
+ *   html, script, webview, iframe, url, and unknown widget types are rejected silently.
  * - Strict caps on widget count, options, fields, byte size, and string lengths.
  * - Owner messages are never parsed for widgets.
- * - No action ever auto-fires; user tap sends a visible plain-text chat reply.
+ * - No action ever auto-fires; user tap sends a visible plain-text chat reply
+ *   (and for CredentialRequest, the secret goes straight to the vault / Keystore and never enters chat).
  */
 object ChatWidgetParser {
     const val MAX_WIDGETS_PER_MESSAGE = 3
@@ -73,6 +82,7 @@ object ChatWidgetParser {
     const val MAX_PLACEHOLDER_LENGTH = 120
     const val MAX_SUBMIT_LABEL_LENGTH = 40
     const val MAX_USER_INPUT_LENGTH = 500
+    const val MAX_SECRET_KEY_LENGTH = 64
 
     private val jsonParser = Json {
         ignoreUnknownKeys = true
@@ -163,6 +173,7 @@ object ChatWidgetParser {
             "buttons", "button", "actions" -> ChatWidgetKind.Buttons
             "picker", "select", "choices" -> ChatWidgetKind.Picker
             "form" -> ChatWidgetKind.Form
+            "credential_request", "credential", "secret_request" -> ChatWidgetKind.CredentialRequest
             else -> return null
         }
 
@@ -208,7 +219,63 @@ object ChatWidgetParser {
                     submitLabel = submitLabel.ifEmpty { "Submit" },
                 )
             }
+            ChatWidgetKind.CredentialRequest -> {
+                val botName = cleanSingleLine(firstString(obj, "bot_name", "botName", "bot", "requester"), MAX_LABEL_LENGTH)
+                val purpose = cleanMultiLine(firstString(obj, "purpose", "reason", "why", "description"), MAX_DESCRIPTION_LENGTH)
+                val secretKey = sanitizeSecretKeyName(
+                    firstString(obj, "secret_name", "secretName", "key_name", "keyName", "name", "provider", "id"),
+                )
+                if (secretKey.isEmpty()) return null
+                val providerId = sanitizeSecretKeyName(firstString(obj, "provider_id", "providerId", "provider")).lowercase()
+                val fieldLabel = cleanSingleLine(firstString(obj, "field_label", "fieldLabel", "label"), MAX_LABEL_LENGTH)
+                    .ifEmpty { "Secret or API key" }
+                val placeholder = cleanSingleLine(firstString(obj, "placeholder", "hint"), MAX_PLACEHOLDER_LENGTH)
+                    .ifEmpty { "Enter secret (never shown in chat)" }
+                val cancelLabel = cleanSingleLine(firstString(obj, "cancel_label", "cancelLabel", "decline_label"), MAX_SUBMIT_LABEL_LENGTH)
+                    .ifEmpty { "Decline" }
+                ChatWidget(
+                    id = id,
+                    kind = kind,
+                    title = title.ifEmpty { "Save credential ($secretKey)" },
+                    description = description,
+                    submitLabel = submitLabel.ifEmpty { "Save securely" },
+                    botName = botName,
+                    purpose = purpose,
+                    secretKeyName = secretKey,
+                    providerId = providerId,
+                    fieldLabel = fieldLabel,
+                    placeholder = placeholder,
+                    cancelLabel = cancelLabel,
+                )
+            }
         }
+    }
+
+    fun sanitizeSecretKeyName(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val sb = StringBuilder(minOf(raw.length, MAX_SECRET_KEY_LENGTH))
+        for (ch in raw.trim()) {
+            if ((ch in 'a'..'z') || (ch in 'A'..'Z') || (ch in '0'..'9') || ch == '_' || ch == '-') {
+                sb.append(ch)
+                if (sb.length >= MAX_SECRET_KEY_LENGTH) break
+            }
+        }
+        return sb.toString().trim('_', '-')
+    }
+
+    /**
+     * Secret-free confirmation message sent to chat after saving directly to vault or Android Keystore.
+     */
+    fun formatCredentialSavedReply(widget: ChatWidget, storedInVault: Boolean): String {
+        val key = sanitizeSecretKeyName(widget.secretKeyName).ifEmpty { "credential" }
+        val where = if (storedInVault) "your TolkienAI vault" else "this device's secure store"
+        return "Saved $key securely in $where. You can continue."
+    }
+
+    fun formatCredentialDeclinedReply(widget: ChatWidget): String {
+        val key = sanitizeSecretKeyName(widget.secretKeyName)
+        return if (key.isEmpty()) "Declined credential request. Nothing was saved."
+        else "Declined credential request for $key. Nothing was saved."
     }
 
     private fun parseOptions(obj: JsonObject, vararg keys: String): List<ChatWidgetOption> {

@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -27,15 +29,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /**
- * Native Jetpack Compose cards for interactive chat widgets (Buttons, Pickers, Forms).
+ * Native Jetpack Compose cards for interactive chat widgets
+ * (Buttons, Pickers, Forms, and Secure Credential Requests).
  * Security invariants:
  * - Native Compose controls only (no WebView, no HTML, no JavaScript).
- * - Every action fires ONLY on an explicit user tap and emits a visible plain-text chat reply.
+ * - Every action fires ONLY on an explicit user tap.
+ * - Credential requests use masked password input with autocorrect and IME personalized learning
+ *   disabled, save directly to vault or Android Keystore, clear the field immediately, and NEVER
+ *   write the secret to chat history, logs, notifications, or preferences.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -45,11 +57,14 @@ fun ChatWidgetCard(
     submittedSummary: String?,
     enabled: Boolean,
     onSubmitReply: (widgetStateKey: String, replyText: String, summary: String) -> Unit,
+    onSubmitCredential: (suspend (ChatWidget, String) -> Result<Pair<String, String>>)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val stateKey = "$messageKey::${widget.id}"
     val interactive = enabled && submittedSummary == null
     var validationError by remember(stateKey) { mutableStateOf("") }
+    var busy by remember(stateKey) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Surface(
         color = cs.surfaceContainer,
@@ -213,6 +228,96 @@ fun ChatWidgetCard(
                         },
                     ) {
                         Text(widget.submitLabel.ifBlank { "Submit" })
+                    }
+                }
+
+                ChatWidgetKind.CredentialRequest -> {
+                    // Secret stays in local transient memory only, never saved in ViewModel or chat history.
+                    var secretInput by remember(stateKey) { mutableStateOf("") }
+                    if (widget.botName.isNotBlank()) {
+                        Text(
+                            text = "Requested by ${widget.botName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.primary,
+                        )
+                    }
+                    if (widget.purpose.isNotBlank()) {
+                        Text(
+                            text = "Purpose: ${widget.purpose}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "${widget.fieldLabel.ifBlank { "Secret" }} (${widget.secretKeyName})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = secretInput,
+                        onValueChange = { next ->
+                            validationError = ""
+                            secretInput = next.take(512)
+                        },
+                        enabled = interactive && !busy,
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Done,
+                            platformImeOptions = PlatformImeOptions(privateImeOptions = "nm"),
+                        ),
+                        placeholder = {
+                            Text(widget.placeholder.ifBlank { "Enter secret (never sent to chat)" })
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Saved directly to your vault or Android Keystore. Never shown in chat history or logs.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = interactive && !busy && onSubmitCredential != null,
+                            onClick = {
+                                val raw = secretInput
+                                secretInput = ""
+                                if (raw.isBlank()) {
+                                    validationError = "Enter a value first, or tap Decline."
+                                    return@Button
+                                }
+                                validationError = ""
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        val res = onSubmitCredential?.invoke(widget, raw)
+                                        if (res != null && res.isSuccess) {
+                                            val (reply, summary) = res.getOrThrow()
+                                            onSubmitReply(stateKey, reply, summary)
+                                        } else {
+                                            validationError = "Could not save securely. Check vault status and try again."
+                                        }
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(if (busy) "Saving..." else widget.submitLabel.ifBlank { "Save securely" })
+                        }
+                        OutlinedButton(
+                            enabled = interactive && !busy,
+                            onClick = {
+                                secretInput = ""
+                                validationError = ""
+                                val reply = ChatWidgetParser.formatCredentialDeclinedReply(widget)
+                                onSubmitReply(stateKey, reply, "Declined — nothing was saved.")
+                            },
+                        ) {
+                            Text(widget.cancelLabel.ifBlank { "Decline" })
+                        }
                     }
                 }
             }

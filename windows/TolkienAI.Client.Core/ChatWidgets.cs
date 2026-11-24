@@ -9,6 +9,7 @@ public enum ChatWidgetKind
     Buttons,
     Picker,
     Form,
+    CredentialRequest,
 }
 
 public sealed record ChatWidgetOption(
@@ -34,7 +35,14 @@ public sealed record ChatWidget(
     IReadOnlyList<ChatWidgetOption> Options,
     bool MultiSelect,
     IReadOnlyList<ChatWidgetField> Fields,
-    string SubmitLabel);
+    string SubmitLabel,
+    string BotName = "",
+    string Purpose = "",
+    string SecretKeyName = "",
+    string ProviderId = "",
+    string FieldLabel = "",
+    string Placeholder = "",
+    string CancelLabel = "");
 
 public sealed record ParsedChatWidgets(
     string DisplayText,
@@ -42,8 +50,8 @@ public sealed record ParsedChatWidgets(
 
 /// <summary>
 /// Strict, safe parser and reply formatter for native interactive chat widgets.
-/// Only native buttons, pickers, and forms are accepted; HTML, script, WebView,
-/// URLs, or unknown widget types are rejected. No actions ever auto-fire.
+/// Only native buttons, pickers, forms, and secure credential request cards are accepted;
+/// HTML, script, WebView, URLs, or unknown widget types are rejected. No actions ever auto-fire.
 /// </summary>
 public static class ChatWidgetParser
 {
@@ -58,6 +66,7 @@ public static class ChatWidgetParser
     public const int MaxPlaceholderLength = 120;
     public const int MaxSubmitLabelLength = 40;
     public const int MaxUserInputLength = 500;
+    public const int MaxSecretKeyLength = 64;
 
     private static readonly Regex FencePattern = new(
         @"```[ \t]*(?:tolkien-widget|widget)[ \t]*\r?\n([\s\S]*?)\r?\n?```",
@@ -189,6 +198,11 @@ public static class ChatWidgetParser
             case "form":
                 kind = ChatWidgetKind.Form;
                 break;
+            case "credential_request":
+            case "credential":
+            case "secret_request":
+                kind = ChatWidgetKind.CredentialRequest;
+                break;
             default:
                 // Reject html, script, webview, iframe, link, exec, and all unknown types.
                 return null;
@@ -216,10 +230,86 @@ public static class ChatWidgetParser
             return new ChatWidget(id, kind, title, description, options, multi, Array.Empty<ChatWidgetField>(), submitLabel);
         }
 
+        if (kind == ChatWidgetKind.CredentialRequest)
+        {
+            var botName = CleanSingleLine(GetString(el, "bot_name", "botName", "bot", "requester"), MaxLabelLength);
+            var purpose = CleanMultiLine(GetString(el, "purpose", "reason", "why", "description"), MaxDescriptionLength);
+            var secretRaw = GetString(el, "secret_name", "secretName", "key_name", "keyName", "name", "provider", "id");
+            var secretKey = SanitizeSecretKeyName(secretRaw);
+            if (secretKey.Length == 0) return null;
+            var providerId = SanitizeSecretKeyName(GetString(el, "provider_id", "providerId", "provider")).ToLowerInvariant();
+            var fieldLabel = CleanSingleLine(GetString(el, "field_label", "fieldLabel", "label"), MaxLabelLength);
+            if (fieldLabel.Length == 0) fieldLabel = "Secret or API key";
+            var placeholder = CleanSingleLine(GetString(el, "placeholder", "hint"), MaxPlaceholderLength);
+            if (placeholder.Length == 0) placeholder = "Enter secret (never shown in chat)";
+            var cancelLabel = CleanSingleLine(GetString(el, "cancel_label", "cancelLabel", "decline_label"), MaxSubmitLabelLength);
+            if (cancelLabel.Length == 0) cancelLabel = "Decline";
+            if (submitLabel.Length == 0) submitLabel = "Save securely";
+            if (title.Length == 0) title = $"Save credential ({secretKey})";
+
+            return new ChatWidget(
+                id,
+                kind,
+                title,
+                description,
+                Array.Empty<ChatWidgetOption>(),
+                false,
+                Array.Empty<ChatWidgetField>(),
+                submitLabel,
+                BotName: botName,
+                Purpose: purpose,
+                SecretKeyName: secretKey,
+                ProviderId: providerId,
+                FieldLabel: fieldLabel,
+                Placeholder: placeholder,
+                CancelLabel: cancelLabel);
+        }
+
         var fields = ParseFields(el);
         if (fields.Count == 0) return null;
         if (submitLabel.Length == 0) submitLabel = "Submit";
         return new ChatWidget(id, kind, title, description, Array.Empty<ChatWidgetOption>(), false, fields, submitLabel);
+    }
+
+    /// <summary>
+    /// Restricts secret key names to safe ASCII letters, digits, underscores, and hyphens.
+    /// </summary>
+    public static string SanitizeSecretKeyName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var sb = new StringBuilder(Math.Min(raw.Length, MaxSecretKeyLength));
+        foreach (var ch in raw.Trim())
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch == '_' || ch == '-')
+            {
+                sb.Append(ch);
+                if (sb.Length >= MaxSecretKeyLength) break;
+            }
+        }
+        return sb.ToString().Trim('_', '-');
+    }
+
+    /// <summary>
+    /// Secret-free confirmation message sent to chat after saving a credential directly to the vault or OS secure store.
+    /// The secret value itself is NEVER passed here and NEVER appears in chat history.
+    /// </summary>
+    public static string FormatCredentialSavedReply(ChatWidget widget, bool storedInVault)
+    {
+        var key = SanitizeSecretKeyName(widget.SecretKeyName);
+        if (key.Length == 0) key = "credential";
+        var where = storedInVault ? "your TolkienAI vault" : "this device's secure store";
+        return $"Saved {key} securely in {where}. You can continue.";
+    }
+
+    /// <summary>
+    /// Secret-free decline reply sent to chat when the owner declines a credential request.
+    /// </summary>
+    public static string FormatCredentialDeclinedReply(ChatWidget widget)
+    {
+        var key = SanitizeSecretKeyName(widget.SecretKeyName);
+        return key.Length == 0
+            ? "Declined credential request. Nothing was saved."
+            : $"Declined credential request for {key}. Nothing was saved.";
     }
 
     private static List<ChatWidgetOption> ParseOptions(JsonElement obj, params string[] keys)

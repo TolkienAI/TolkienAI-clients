@@ -333,6 +333,7 @@ private fun ChiefChat(vm: AppViewModel) {
             }
         },
         onSelectWorkspaceFile = { rel, existing -> vm.loadWorkspaceFileAttachment(rel, existing) },
+        onSubmitCredential = { widget, secret -> vm.submitCredentialRequest(widget, secret) },
         empty = {
             EmptyState(Illustration.Chat, "Ask TolkienAI anything",
                 "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.")
@@ -373,6 +374,7 @@ private fun ThreadChat(vm: AppViewModel) {
             }
         },
         onSelectWorkspaceFile = { rel, existing -> vm.loadWorkspaceFileAttachment(rel, existing) },
+        onSubmitCredential = { widget, secret -> vm.submitCredentialRequest(widget, secret) },
         empty = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(32.dp)) {

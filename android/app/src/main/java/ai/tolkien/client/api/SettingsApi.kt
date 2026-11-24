@@ -288,6 +288,19 @@ suspend fun ApiClient.runRoutine(token: String, id: String): ai.tolkien.client.s
     }
 }
 
+/**
+ * Saves one secret directly to the TolkienAI vault (PUT /api/v1/settings/keys).
+ * Sends { provider, key } for registered providers or { name, key } for named secrets.
+ */
+suspend fun ApiClient.saveVaultKey(token: String, providerId: String, key: String, secretName: String? = null) {
+    val body = if (!secretName.isNullOrBlank()) {
+        o("name" to JsonPrimitive(secretName), "key" to JsonPrimitive(key))
+    } else {
+        o("provider" to JsonPrimitive(providerId), "key" to JsonPrimitive(key))
+    }
+    call("PUT", "/api/v1/settings/keys", token, body)
+}
+
 /** The paired devices (for Access → devices). */
 suspend fun ApiClient.nodes(token: String): List<NodeInfo> =
     call("GET", "/api/v1/nodes", token, null).objs("nodes").map { NodeInfo(it.str("id"), it.str("name"), it.str("platform"), it.strList("capabilities")) }

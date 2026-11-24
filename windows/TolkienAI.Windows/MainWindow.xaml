@@ -1229,6 +1229,34 @@
                                                                                         IsEnabled="{Binding IsInteractive}"
                                                                                         HorizontalAlignment="Left" Padding="12,5" Margin="0,2,0,0" />
                                                                             </StackPanel>
+                                                                            <!-- Secure credential request card (native PasswordBox, never stored in VM/chat/logs) -->
+                                                                            <StackPanel Visibility="{Binding IsCredentialRequest, Converter={StaticResource Show}}">
+                                                                                <TextBlock Text="{Binding AskingBotLine}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Gold}"
+                                                                                           Margin="0,0,0,2" Visibility="{Binding HasAskingBot, Converter={StaticResource Show}}" />
+                                                                                <TextBlock Text="{Binding PurposeText}" FontSize="12" Foreground="{StaticResource TextDim}"
+                                                                                           TextWrapping="Wrap" Margin="0,0,0,6" Visibility="{Binding HasPurpose, Converter={StaticResource Show}}" />
+                                                                                <TextBlock Text="{Binding CredentialFieldLabel}" FontSize="12" Foreground="{StaticResource TextDim}" Margin="0,0,0,3" />
+                                                                                <PasswordBox x:Name="CredSecretBox"
+                                                                                             IsEnabled="{Binding IsInteractive}"
+                                                                                             MaxLength="512"
+                                                                                             SpellCheck.IsEnabled="False"
+                                                                                             Tag="{Binding CredentialPlaceholder}"
+                                                                                             AutomationProperties.Name="{Binding CredentialInputName}" />
+                                                                                <TextBlock Text="Saved directly to your vault or Windows Credential Manager. Never shown in chat history or logs."
+                                                                                           FontSize="11" Foreground="{StaticResource TextFaint}" TextWrapping="Wrap" Margin="0,4,0,6" />
+                                                                                <StackPanel Orientation="Horizontal">
+                                                                                    <Button Style="{StaticResource Primary}" Content="{Binding SubmitLabel}"
+                                                                                            Click="OnWidgetCredentialSubmit"
+                                                                                            Tag="{Binding ElementName=CredSecretBox}"
+                                                                                            IsEnabled="{Binding IsInteractive}"
+                                                                                            Padding="12,5" Margin="0,0,8,0" />
+                                                                                    <Button Style="{StaticResource Ghost}" Content="{Binding CredentialCancelLabel}"
+                                                                                            Click="OnWidgetCredentialDecline"
+                                                                                            Tag="{Binding ElementName=CredSecretBox}"
+                                                                                            IsEnabled="{Binding IsInteractive}"
+                                                                                            Padding="10,5" />
+                                                                                </StackPanel>
+                                                                            </StackPanel>
                                                                             <TextBlock Text="{Binding ValidationError}" FontSize="11.5" Foreground="{StaticResource Bad}"
                                                                                        TextWrapping="Wrap" Margin="0,6,0,0"
                                                                                        Visibility="{Binding HasValidationError, Converter={StaticResource Show}}" />
