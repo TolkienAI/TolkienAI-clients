@@ -878,8 +878,8 @@ public partial class MainWindow : Window
                 Name = b.Key,
                 Label = $"{b.Value.Label} · {b.Value.Model}",
                 State = b.Value.State,
-                Detail = b.Value.Detail ?? "",
-                OwnerAction = b.Value.OwnerAction ?? "",
+                Detail = BrainStatusSanitizer.Sanitize(b.Value.Detail ?? ""),
+                OwnerAction = BrainStatusSanitizer.Sanitize(b.Value.OwnerAction ?? ""),
                 IsDefault = b.Key == s.DefaultBrain,
             }).ToList();
 
@@ -951,14 +951,14 @@ public partial class MainWindow
             {
                 Name = c.Name, On = picked == c.Name, Enabled = c.Available,
                 Title = c.Label.Length > 0 && c.Label != c.Name ? $"{c.Name} — {c.Label}" : c.Name,
-                Detail = c.Model, Warn = c.Available ? "" : (c.Configured ? "Not ready: " : "Unavailable: ") + c.Missing,
+                Detail = c.Model, Warn = c.Available ? "" : (c.Configured ? "Not ready: " : "Unavailable: ") + BrainStatusSanitizer.Sanitize(c.Missing),
             }));
         else
             options.AddRange((_lastStatus?.Brains ?? new Dictionary<string, BrainStatus>()).Select(b => new Choice
             {
                 Name = b.Key, On = picked == b.Key, Enabled = b.Value.State == "ready",
                 Title = $"{b.Key} — {b.Value.Label}", Detail = b.Value.Model,
-                Warn = b.Value.State == "ready" ? "" : $"Not ready: {b.Value.OwnerAction ?? b.Value.Detail ?? b.Value.State}",
+                Warn = b.Value.State == "ready" ? "" : $"Not ready: {BrainStatusSanitizer.Sanitize(b.Value.OwnerAction ?? b.Value.Detail ?? b.Value.State)}",
             }));
         BrainOptions.ItemsSource = options;
         BrainMenu.IsOpen = true;

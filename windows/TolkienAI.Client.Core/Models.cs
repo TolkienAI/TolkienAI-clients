@@ -84,10 +84,34 @@ public sealed class ServiceStatus
 /// </summary>
 public sealed class WalkthroughState
 {
-    [JsonPropertyName("completed")] public bool Completed { get; set; }
-    [JsonPropertyName("tools_enabled")] public bool ToolsEnabled { get; set; }
+    private bool _completed;
+    private bool _toolsEnabled;
+    private List<string> _defaultTools = new();
+
+    [JsonPropertyName("completed")]
+    public bool Completed
+    {
+        get => _completed || (Nested?.Completed ?? false);
+        set => _completed = value;
+    }
+
+    [JsonPropertyName("tools_enabled")]
+    public bool ToolsEnabled
+    {
+        get => _toolsEnabled || (Nested?.ToolsEnabled ?? false);
+        set => _toolsEnabled = value;
+    }
+
     /// <summary>Service #53 optional default interactive tool ids enabled after walkthrough completion.</summary>
-    [JsonPropertyName("default_tools")] public List<string> DefaultTools { get; set; } = new();
+    [JsonPropertyName("default_tools")]
+    public List<string> DefaultTools
+    {
+        get => _defaultTools.Count > 0 ? _defaultTools : (Nested?.DefaultTools ?? _defaultTools);
+        set => _defaultTools = value;
+    }
+
+    [JsonPropertyName("walkthrough")]
+    public WalkthroughState? Nested { get; set; }
 }
 
 public sealed class Approval

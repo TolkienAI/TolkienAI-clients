@@ -520,13 +520,18 @@ public partial class MainWindow
     private void FillSoul(BotDetail detail)
     {
         var chief = detail.Bot.IsChief;
-        PanelSoul.Text = detail.Soul?.Text ?? detail.Bot.Personality ?? "";
-        PanelSoul.MaxLength = detail.Soul?.MaxChars ?? (chief ? 0 : 2000);
+        var existing = (detail.Soul?.Text ?? detail.Bot.Personality ?? "").Trim();
+        var soulText = existing.Length > 0
+            ? existing
+            : (detail.Soul?.DefaultText is { Length: > 0 } def ? def : (chief ? DefaultSoul.ChiefText : ""));
+        PanelSoul.Text = soulText;
+        PanelSoul.MaxLength = detail.Soul?.MaxChars ?? (chief ? 20000 : 2000);
         PanelSoul.IsReadOnly = chief && !detail.HasSettings;
         PanelSoulWhere.Text = chief && !detail.HasSettings
             ? "The chief's soul needs the updated service (see the note at the top)."
             : "Standing instructions in your own words: how it should sound and work — "
               + (detail.Soul?.Where is { Length: > 0 } where ? where : "added to this bot's prompt on every task") + ". They never override its rules.";
+        UpdateSoulSave();
     }
 
     private void UpdateSoulSave()
@@ -559,8 +564,13 @@ public partial class MainWindow
     private void OnRestoreDefaultSoul(object sender, RoutedEventArgs e)
     {
         if (PanelSoul.IsReadOnly) return;
-        PanelSoul.Text = DefaultSoul.Text;
+        var chief = PanelBot?.IsChief == true;
+        var def = PanelDetail?.Soul?.DefaultText;
+        PanelSoul.Text = !string.IsNullOrWhiteSpace(def)
+            ? def
+            : (chief ? DefaultSoul.ChiefText : DefaultSoul.Text);
         PanelSoul.CaretIndex = PanelSoul.Text.Length;
+        UpdateSoulSave();
     }
 
     // ================================================================== Skills
@@ -1218,7 +1228,7 @@ public partial class MainWindow
                     Name = c.Name, On = stored ? bot.Brain == c.Name : c.Name == bot.BrainEffective,
                     Title = c.Label.Length > 0 && c.Label != c.Name ? $"{c.Name} — {c.Label}" : c.Name,
                     Detail = string.Join(" · ", new[] { c.Model, c.Kind == "standard" ? "" : c.Kind, c.Available ? "ready" : "" }.Where(x => x.Length > 0)),
-                    Warn = c.Available ? "" : (c.Configured ? "Not ready: " : "Unavailable: ") + c.Missing,
+                    Warn = c.Available ? "" : (c.Configured ? "Not ready: " : "Unavailable: ") + BrainStatusSanitizer.Sanitize(c.Missing),
                     Enabled = editable && (c.Available || bot.Brain == c.Name),
                 });
         }
@@ -1229,7 +1239,7 @@ public partial class MainWindow
                 {
                     Name = name, Title = name, On = stored && bot.Brain == name, Enabled = editable,
                     Detail = string.Join(" · ", new[] { b.Label, b.Model, b.Kind == "standard" ? "" : b.Kind }.Where(x => !string.IsNullOrEmpty(x))),
-                    Warn = b.State == "ready" ? "" : $"Not ready: {b.OwnerAction ?? b.Detail ?? b.State}",
+                    Warn = b.State == "ready" ? "" : $"Not ready: {BrainStatusSanitizer.Sanitize(b.OwnerAction ?? b.Detail ?? b.State)}",
                 });
         }
         PanelBrains.ItemsSource = choices;

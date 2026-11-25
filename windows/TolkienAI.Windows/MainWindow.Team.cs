@@ -388,7 +388,7 @@ public partial class MainWindow
             var bot = await _crew.CreateBotAsync(new BotFields(Name: NewBotName.Text.Trim(), Role: Given(NewBotRole.Text),
                 AvatarColor: Departments.FreeColor(_crew.Bots.Select(b => b.Avatar.Color)), AvatarGlyph: Given(NewBotGlyph.Text),
                 Personality: Given(NewBotSoul.Text), Group: Given(NewBotGroup.Text),
-                Tools: selectedAbilities.Count > 0 ? selectedAbilities : null));
+                Tools: selectedAbilities.Count > 0 ? selectedAbilities : new List<string>()));
             RememberPick(bot.Id, AvatarDraw.Template, _newPick);
             NewOverlay.Visibility = Visibility.Collapsed;
             _working = false;

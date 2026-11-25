@@ -78,8 +78,17 @@ public partial class MainWindow
         }
         catch (ApiException ex)
         {
-            _vault = null;
-            _vaultProblem = VaultErrorSanitizer.Clean(ex.Message);
+            var clean = VaultErrorSanitizer.Clean(ex.Message);
+            if (clean.Contains("No vault has been set up yet", StringComparison.OrdinalIgnoreCase))
+            {
+                _vault = new VaultKeysResponse { VaultExists = false, VaultLocked = true };
+                _vaultProblem = null;
+            }
+            else
+            {
+                _vault = null;
+                _vaultProblem = clean;
+            }
         }
         await RefreshVaultLoginsAsync();
         RenderVault();
@@ -88,12 +97,14 @@ public partial class MainWindow
     private void RenderVault()
     {
         if (VaultView is null) return;
-        VaultEmpty.Text = VaultErrorSanitizer.Clean(_vaultProblem);
-        VaultEmpty.Visibility = string.IsNullOrEmpty(_vaultProblem) ? Visibility.Collapsed : Visibility.Visible;
 
         var needsCreate = _vault is not null && !_vault.Exists;
         var locked = _vault is not null && _vault.Exists && _vault.VaultLocked;
         var unlocked = _vault is not null && _vault.Exists && !_vault.VaultLocked;
+
+        // When creating a vault on first run, do not show any error/banner above it.
+        VaultEmpty.Text = needsCreate ? "" : VaultErrorSanitizer.Clean(_vaultProblem);
+        VaultEmpty.Visibility = string.IsNullOrEmpty(VaultEmpty.Text) ? Visibility.Collapsed : Visibility.Visible;
 
         VaultCreatePane.Visibility = needsCreate ? Visibility.Visible : Visibility.Collapsed;
         VaultLockedPane.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
@@ -115,7 +126,7 @@ public partial class MainWindow
             {
                 Id = p.Id,
                 Label = p.Label.Length > 0 ? p.Label : guide.Label,
-                SecretName = guide.SaveBySecretName ? guide.SecretName : null,
+                SecretName = guide.SecretName,
                 Configured = p.Configured,
                 Masked = p.Masked,
                 Source = p.Source ?? "",
@@ -201,6 +212,11 @@ public partial class MainWindow
     {
         if (_client is null || ((FrameworkElement)sender).Tag is not VaultRow row || _working) return;
         _vaultIdleSeconds = 0;
+        if (_vault is not null && _vault.VaultLocked)
+        {
+            ShowToast("Your vault is locked. Unlock your vault before saving keys.");
+            return;
+        }
         _transientKeyInputs.TryGetValue(row.Id, out var rawKey);
         var key = (rawKey ?? "").Trim();
         _transientKeyInputs.Remove(row.Id);
@@ -209,10 +225,16 @@ public partial class MainWindow
         ClearError();
         try
         {
-            await _client.SaveVaultKeyAsync(Token, row.Id, key, row.SecretName);
+            var secretName = !string.IsNullOrWhiteSpace(row.SecretName)
+                ? row.SecretName
+                : ProviderGuides.For(row.Id, row.Label).SecretName;
+            await _client.SaveVaultKeyAsync(Token, row.Id, key, secretName);
             row.Editing = false;
             await RefreshVaultAsync();
+            try { await _client.CheckProvidersAsync(Token); } catch (ApiException) { }
             await RefreshChiefAsync();
+            if (DetailPanel.Visibility == Visibility.Visible && _panelBotId is not null)
+                RenderPanel(refill: true);
             ShowToast($"{row.Label} key saved to your vault.");
         }
         catch (Exception ex) { ShowError(new InvalidOperationException(VaultErrorSanitizer.Clean(Describe(ex)))); }
@@ -309,6 +331,23 @@ public partial class MainWindow
             else ShowError(new InvalidOperationException(msg));
         }
         finally { VaultUnlockPassphrase.Password = ""; _working = false; }
+    }
+
+    private void OnVaultCreatePassphraseChanged(object sender, RoutedEventArgs e)
+    {
+        var pass = VaultCreatePassphrase?.Password ?? "";
+        var confirm = VaultCreateConfirm?.Password ?? "";
+        if (VaultCreateError is null) return;
+        if (confirm.Length > 0 && !string.Equals(pass, confirm, StringComparison.Ordinal))
+        {
+            VaultCreateError.Text = "Passphrases do not match yet.";
+            VaultCreateError.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            VaultCreateError.Text = "";
+            VaultCreateError.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void OnVaultUnlockPassphraseChanged(object sender, RoutedEventArgs e) { }

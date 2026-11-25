@@ -13,11 +13,25 @@ public sealed partial class ApiClient
     /// </summary>
     public Task SaveVaultKeyAsync(string token, string providerId, string key, string? secretName = null, CancellationToken ct = default)
     {
-        object body = !string.IsNullOrWhiteSpace(secretName)
-            ? new { name = secretName, key }
-            : new { provider = providerId, key };
+        object body;
+        if (!string.IsNullOrWhiteSpace(secretName) && (string.IsNullOrWhiteSpace(providerId) || secretName.StartsWith("ELEVENLABS") || secretName.StartsWith("FISHAUDIO")))
+        {
+            body = new { name = secretName, key };
+        }
+        else if (!string.IsNullOrWhiteSpace(secretName) && !string.IsNullOrWhiteSpace(providerId))
+        {
+            body = new { provider = providerId, name = secretName, secret_name = secretName, key };
+        }
+        else
+        {
+            body = new { provider = providerId, key };
+        }
         return SendAsync<System.Text.Json.JsonElement>(HttpMethod.Put, VaultPath, token, body, DefaultTimeout, ct);
     }
+
+    /// <summary>Pings the service to re-check and publish newly available provider brains.</summary>
+    public Task CheckProvidersAsync(string token, CancellationToken ct = default) =>
+        SendAsync<System.Text.Json.JsonElement>(HttpMethod.Post, "/api/v1/providers/check", token, new { }, DefaultTimeout, ct);
 
     public Task DeleteVaultKeyAsync(string token, string providerId, string? secretName = null, CancellationToken ct = default)
     {

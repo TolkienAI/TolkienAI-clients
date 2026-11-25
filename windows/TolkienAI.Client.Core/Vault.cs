@@ -11,13 +11,30 @@ namespace TolkienAI.Client;
 public sealed class VaultKeysResponse
 {
     [JsonPropertyName("vault_exists")] public bool? VaultExists { get; set; }
+    [JsonPropertyName("exists")] public bool? ExistsProp { get; set; }
+    [JsonPropertyName("initialized")] public bool? InitializedProp { get; set; }
     [JsonPropertyName("vault_locked")] public bool VaultLocked { get; set; }
+    [JsonPropertyName("locked")] public bool? LockedProp { get; set; }
+    [JsonPropertyName("message")] public string? Message { get; set; }
     [JsonPropertyName("keys")] public List<VaultProviderKey> Keys { get; set; } = new();
     [JsonPropertyName("providers")] public List<VaultProviderKey> Providers { get; set; } = new();
     [JsonPropertyName("other_secrets")] public List<VaultOtherSecret> OtherSecrets { get; set; } = new();
 
-    /// <summary>False only when the service explicitly reports no vault has been created yet.</summary>
-    [JsonIgnore] public bool Exists => VaultExists ?? true;
+    /// <summary>False when the service explicitly reports no vault has been created yet.</summary>
+    [JsonIgnore]
+    public bool Exists
+    {
+        get
+        {
+            if (VaultExists == false || ExistsProp == false || InitializedProp == false) return false;
+            if (!string.IsNullOrWhiteSpace(Message) && (Message.Contains("no vault", StringComparison.OrdinalIgnoreCase) || Message.Contains("create=true", StringComparison.OrdinalIgnoreCase)))
+                return false;
+            return VaultExists ?? ExistsProp ?? InitializedProp ?? true;
+        }
+    }
+
+    /// <summary>True when the vault is reported locked.</summary>
+    [JsonIgnore] public bool IsLocked => LockedProp ?? VaultLocked;
 
     /// <summary>Unified provider key list from either "keys" (current service) or "providers" (legacy/mock).</summary>
     [JsonIgnore] public IReadOnlyList<VaultProviderKey> EffectiveProviders => Keys.Count > 0 ? Keys : Providers;
@@ -90,6 +107,27 @@ public static class ProviderGuides
         ["deepseek"] = new("deepseek", "DeepSeek", "DEEPSEEK_API_KEY",
             "https://platform.deepseek.com/api_keys", "Open DeepSeek Platform", "sk-...",
             new[] { "Sign in at platform.deepseek.com and open API keys.", "Create a new API key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["groq"] = new("groq", "Groq", "GROQ_API_KEY",
+            "https://console.groq.com/keys", "Open Groq Console", "gsk_...",
+            new[] { "Sign in at console.groq.com and open API Keys.", "Create a new API key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["cerebras"] = new("cerebras", "Cerebras", "CEREBRAS_API_KEY",
+            "https://cloud.cerebras.ai/", "Open Cerebras Cloud", "csk-...",
+            new[] { "Sign in at cloud.cerebras.ai and open API Keys.", "Create an API key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["muse"] = new("muse", "Meta Muse (Meta Model API)", "MODEL_API_KEY",
+            "https://llama.meta.com/", "Open Meta Platform", "sk-...",
+            new[] { "Sign in at your Meta Model API dashboard and locate your API key.", "Copy your key.", "Paste it below to store it encrypted in your vault." }),
+        ["ollama"] = new("ollama", "Ollama (local)", "OLLAMA_API_KEY",
+            "http://localhost:11434", "Open Ollama Docs", "ollama-...",
+            new[] { "Open your Ollama configuration or environment.", "If an API key is required, copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["kimi"] = new("kimi", "Kimi (Moonshot)", "MOONSHOT_API_KEY",
+            "https://platform.moonshot.cn/console/api-keys", "Open Moonshot Platform", "sk-...",
+            new[] { "Sign in at platform.moonshot.cn and open API Keys.", "Create an API key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["moonshot"] = new("moonshot", "Kimi (Moonshot)", "MOONSHOT_API_KEY",
+            "https://platform.moonshot.cn/console/api-keys", "Open Moonshot Platform", "sk-...",
+            new[] { "Sign in at platform.moonshot.cn and open API Keys.", "Create an API key and copy it.", "Paste it below to store it encrypted in your vault." }),
+        ["codex_direct"] = new("codex_direct", "Codex (direct API)", "CODEX_DIRECT_API_KEY",
+            "", "", "sk-...",
+            new[] { "Locate your direct OpenAI/Codex API key.", "Copy your key.", "Paste it below to store it encrypted in your vault." }),
         ["elevenlabs"] = new("elevenlabs", "ElevenLabs (voice)", "ELEVENLABS_API_KEY",
             "https://elevenlabs.io/app/settings/api-keys", "Open ElevenLabs Keys", "sk_...",
             new[] { "Sign in at elevenlabs.io and open Profile -> API Keys.", "Create a key with Text-to-Speech access and copy it.", "Paste it below to enable ElevenLabs voices (Windows local voices remain free without a key)." },
@@ -111,7 +149,12 @@ public static class ProviderGuides
             };
         var cleanId = (id ?? "").Trim();
         var display = string.IsNullOrWhiteSpace(label) ? (cleanId.Length > 0 ? cleanId : "Provider") : label!;
-        var envName = string.IsNullOrWhiteSpace(secretName) ? cleanId.ToUpperInvariant().Replace('-', '_') + "_API_KEY" : secretName!;
+        var envName = string.IsNullOrWhiteSpace(secretName)
+            ? (cleanId.Equals("muse", StringComparison.OrdinalIgnoreCase) ? "MODEL_API_KEY" :
+               cleanId.Equals("kimi", StringComparison.OrdinalIgnoreCase) || cleanId.Equals("moonshot", StringComparison.OrdinalIgnoreCase) ? "MOONSHOT_API_KEY" :
+               cleanId.Equals("grok", StringComparison.OrdinalIgnoreCase) || cleanId.Equals("xai", StringComparison.OrdinalIgnoreCase) ? "XAI_API_KEY" :
+               cleanId.ToUpperInvariant().Replace('-', '_') + "_API_KEY")
+            : secretName!;
         return new ProviderGuide(
             cleanId, display, envName, "", "", "Paste your API key",
             new[]
@@ -127,13 +170,32 @@ public static class ProviderGuides
 public static class VaultErrorSanitizer
 {
     private static readonly Regex CreateParam = new(@"create\s*=\s*true", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NoVaultRegex = new(@"there\s+is\s+no\s+vault\s+yet|no\s+vault\s+exists|pass\s+create=true", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static string Clean(string? message)
     {
         if (string.IsNullOrWhiteSpace(message)) return "";
-        if (CreateParam.IsMatch(message))
+        if (CreateParam.IsMatch(message) || NoVaultRegex.IsMatch(message))
             return "No vault has been set up yet. Choose a passphrase below to create your vault.";
         return message.Trim();
+    }
+}
+
+/// <summary>Translates raw internal secrets-file errors into friendly plain-words guidance.</summary>
+public static class BrainStatusSanitizer
+{
+    private static readonly Regex SecretsFileRegex = new(@"(?:is\s+not\s+in\s+the\s+secrets\s+file|not\s+in\s+the\s+secrets\s+file)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex Mode600Regex = new(@"(?:Add\s+\S+\s+to\s+\S+\s*\(mode\s+600\)|mode\s+600)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public static string Sanitize(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var t = text.Trim();
+        if (SecretsFileRegex.IsMatch(t))
+            return "Key not set yet — add in API keys (vault)";
+        if (Mode600Regex.IsMatch(t))
+            return "Open API keys (vault) to save your key.";
+        return t;
     }
 }
 
