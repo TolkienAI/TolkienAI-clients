@@ -14,8 +14,8 @@ android {
         applicationId = "ai.tolkien.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.5.7"
+        versionCode = 13
+        versionName = "0.5.8"
         // Sideloaded/direct builds support full SMS relay once permissions are granted;
         // set -PplayDistribution=true for a Play Store build where full SMS is honestly blocked with alternatives.
         buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", isPlayDistribution.toString())
