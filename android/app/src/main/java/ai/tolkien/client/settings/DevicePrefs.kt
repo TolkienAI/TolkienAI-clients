@@ -49,6 +49,16 @@ class DevicePrefs(context: Context) {
         get() = prefs.getBoolean("onboarding_seen", false)
         set(v) { prefs.edit().putBoolean("onboarding_seen", v).apply() }
 
+    /** Hands-free Conversation mode (wake phrase + continuous voice) -- OFF by default, this phone only. */
+    var conversationModeEnabled: Boolean
+        get() = prefs.getBoolean("conversation_mode_enabled", false)
+        set(v) { prefs.edit().putBoolean("conversation_mode_enabled", v).apply() }
+
+    /** The phrase Conversation mode listens for before it starts your message. Never a borrowed name. */
+    var wakePhrase: String
+        get() = prefs.getString("wake_phrase", "Tolkien") ?: "Tolkien"
+        set(v) { prefs.edit().putString("wake_phrase", v.ifBlank { "Tolkien" }).apply() }
+
     fun readAloud(botId: String): Boolean = prefs.getBoolean("read_aloud.$botId", false)
     fun setReadAloud(botId: String, on: Boolean) = prefs.edit().putBoolean("read_aloud.$botId", on).apply()
 

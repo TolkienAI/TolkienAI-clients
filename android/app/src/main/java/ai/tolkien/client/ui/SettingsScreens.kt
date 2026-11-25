@@ -936,6 +936,23 @@ private fun VoiceSection(vm: AppViewModel) {
             }
             Faint("Alerts arrive while TolkienAI is open on this phone (it checks every 5 seconds). There is no push yet, so with the app closed nothing arrives.")
         }
+        SettingCard("Conversation mode", subtitle = "Hands-free, on this phone — applies to TolkienAI's own chat, not just $name.") {
+            var conversationOn by remember { mutableStateOf(vm.prefs.conversationModeEnabled) }
+            var phrase by remember { mutableStateOf(vm.prefs.wakePhrase) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Say the wake phrase to start talking", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(conversationOn, { on -> conversationOn = on; vm.prefs.conversationModeEnabled = on }, enabled = !vm.working)
+            }
+            OutlinedTextField(
+                value = phrase,
+                onValueChange = { phrase = it; vm.prefs.wakePhrase = it.ifBlank { "Tolkien" } },
+                label = { Text("Wake phrase") },
+                singleLine = true,
+                enabled = conversationOn,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Faint(if (conversationOn) "Listening for \"$phrase\" in TolkienAI's own chat. Say it, then your message, and the reply plays back — no need to touch the screen." else "Off by default. When on, TolkienAI keeps the microphone listening for the wake phrase while its chat is open.")
+        }
     }
 }
 

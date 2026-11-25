@@ -8,6 +8,8 @@ import ai.tolkien.client.crew.Times
 import ai.tolkien.client.crew.Transcript
 import ai.tolkien.client.crew.VoiceNotes
 import ai.tolkien.client.voice.AndroidVoiceInputController
+import ai.tolkien.client.voice.ConversationModeSession
+import ai.tolkien.client.voice.ConversationPhase
 import ai.tolkien.client.voice.VoiceInputMerger
 import android.Manifest
 import android.content.pm.PackageManager
@@ -124,6 +126,9 @@ fun ChatPane(
     /** Chief-only: the service has no audio endpoint, so bot threads don't offer this (null here hides the control). */
     onRecordVoiceNote: ((String, Int) -> Unit)? = null,
     onOpenDeliverable: (String) -> Unit = {},
+    /** Hands-free Conversation mode (wake phrase + continuous voice) -- off unless the phone's switch is on. */
+    conversationModeEnabled: Boolean = false,
+    wakePhrase: String = "Tolkien",
 ) {
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val listState = rememberLazyListState()
@@ -144,26 +149,73 @@ fun ChatPane(
 
     var voiceListening by remember { mutableStateOf(false) }
     var voicePartial by remember { mutableStateOf("") }
+    val conversationSession = remember(conversationModeEnabled, wakePhrase) {
+        if (conversationModeEnabled) ConversationModeSession(wakePhrase) else null
+    }
+    fun micGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    // A forward reference so onState's own auto-restart (below) can call back into the controller
+    // it belongs to, without Kotlin disallowing self-reference inside the val's own initializer.
+    val voiceControllerRef = remember { arrayOfNulls<AndroidVoiceInputController>(1) }
     val voiceController = remember {
         AndroidVoiceInputController(
             context = context,
             onPartial = { voicePartial = it },
             onFinal = { heard ->
-                val merged = VoiceInputMerger.append(draft.text, heard)
-                draft = TextFieldValue(merged, TextRange(merged.length))
-                voicePartial = ""
+                val session = conversationSession
+                if (session != null) {
+                    val toSend = when (session.phase) {
+                        ConversationPhase.ListeningForWake -> session.onHeardWhileWaitingForWake(heard)
+                        ConversationPhase.ListeningForMessage -> session.onHeardMessage(heard)
+                        else -> null
+                    }
+                    voicePartial = ""
+                    if (toSend != null) onSend(toSend)
+                } else {
+                    val merged = VoiceInputMerger.append(draft.text, heard)
+                    draft = TextFieldValue(merged, TextRange(merged.length))
+                    voicePartial = ""
+                }
             },
             onState = { listening, error ->
                 voiceListening = listening
                 if (!listening) voicePartial = ""
                 if (error != null) onFeedback(error)
+                val session = conversationSession
+                if (!listening && session != null &&
+                    (session.phase == ConversationPhase.ListeningForWake || session.phase == ConversationPhase.ListeningForMessage) &&
+                    micGranted()
+                ) {
+                    voiceControllerRef[0]?.start()
+                }
             },
         )
     }
+    voiceControllerRef[0] = voiceController
     DisposableEffect(Unit) { onDispose { voiceController.destroy() } }
     val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) voiceController.start()
         else onFeedback("Microphone access is needed for voice input — allow it in Settings to dictate.")
+    }
+    LaunchedEffect(conversationModeEnabled) {
+        if (conversationModeEnabled) {
+            conversationSession?.start()
+            if (micGranted()) voiceController.start() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            conversationSession?.stop()
+        }
+    }
+    var wasSpeaking by remember { mutableStateOf(false) }
+    LaunchedEffect(isSpeaking) {
+        val session = conversationSession
+        if (session != null) {
+            if (isSpeaking && !wasSpeaking) {
+                session.onReplyReceived()
+            } else if (!isSpeaking && wasSpeaking) {
+                session.onSpeakingFinished()
+                if (micGranted()) voiceController.start()
+            }
+        }
+        wasSpeaking = isSpeaking
     }
     fun onMicTapped() {
         if (voiceListening) {

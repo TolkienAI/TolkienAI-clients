@@ -348,6 +348,8 @@ private fun ChiefChat(vm: AppViewModel) {
             EmptyState(Illustration.Chat, "Ask TolkienAI anything",
                 "The chief answers you itself, or hands the work to a bot when you tag one. Anything that needs your yes shows up right here.")
         },
+        conversationModeEnabled = vm.prefs.conversationModeEnabled,
+        wakePhrase = vm.prefs.wakePhrase,
     )
 }
 
