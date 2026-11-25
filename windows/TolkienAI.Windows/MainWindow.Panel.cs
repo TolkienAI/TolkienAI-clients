@@ -20,8 +20,9 @@ public partial class MainWindow
     private string _panelBotId = "";
     private bool _filling;                      // the forms are being filled from the bot: not the owner typing
 
-    internal static readonly TimeSpan PanelAvatarVideoOpenTimeout = TimeSpan.FromMilliseconds(950);
+    internal static readonly TimeSpan PanelAvatarVideoOpenTimeout = TimeSpan.FromMilliseconds(2000);
     private string? _panelAvatarVideoKey;        // "{templateId}/{state}" of the clip now playing, or null when showing the still face
+    private readonly HashSet<string> _panelAvatarVideoFailed = new(); // clip keys that failed to open this session: never retried, straight to the still face
     private DispatcherTimer? _panelAvatarVideoWatchdog;
     private bool AnimatedAvatarsOn => _prefs.AnimatedAvatarsEnabled ?? true;
 
@@ -312,14 +313,15 @@ public partial class MainWindow
             && RobotEmotionVideoAssets.TryGetStateUri(templateId, state, out uri) && uri is not null;
 
         var key = canAnimate ? $"{templateId}/{state}" : null;
+        if (key is not null && _panelAvatarVideoFailed.Contains(key)) { canAnimate = false; key = null; } // already failed to open this session: don't retry, go straight to the still face
         if (key == _panelAvatarVideoKey) return; // the same clip (or the same "no clip") as last refresh: leave it playing
         _panelAvatarVideoKey = key;
 
         StopPanelAvatarVideo();
-        if (canAnimate) TryStartPanelAvatarVideo(uri!);
+        if (canAnimate) TryStartPanelAvatarVideo(uri!, key!);
     }
 
-    private void TryStartPanelAvatarVideo(Uri uri)
+    private void TryStartPanelAvatarVideo(Uri uri, string key)
     {
         try
         {
@@ -330,13 +332,13 @@ public partial class MainWindow
             PanelAvatarVideo.Play();
 
             _panelAvatarVideoWatchdog = new DispatcherTimer { Interval = PanelAvatarVideoOpenTimeout };
-            _panelAvatarVideoWatchdog.Tick += (_, _) => FallbackPanelAvatarToStatic();
+            _panelAvatarVideoWatchdog.Tick += (_, _) => FallbackPanelAvatarToStatic(key);
             _panelAvatarVideoWatchdog.Start();
         }
         catch (Exception)
         {
             // No-hard-no: any playback/codec/COM exception falls back silently to the still face, never a crash.
-            FallbackPanelAvatarToStatic();
+            FallbackPanelAvatarToStatic(key);
         }
     }
 
@@ -349,15 +351,24 @@ public partial class MainWindow
     private void OnPanelAvatarVideoEnded(object sender, RoutedEventArgs e)
     {
         // A quiet ambient loop: start again from the top rather than freezing on the last frame.
-        PanelAvatarVideo.Position = TimeSpan.Zero;
-        PanelAvatarVideo.Play();
+        try
+        {
+            PanelAvatarVideo.Position = TimeSpan.Zero;
+            PanelAvatarVideo.Play();
+        }
+        catch (Exception)
+        {
+            // Same no-hard-no as opening it: a replay failure falls back silently to the still face.
+            FallbackPanelAvatarToStatic(_panelAvatarVideoKey);
+        }
     }
 
-    private void OnPanelAvatarVideoFailed(object? sender, ExceptionRoutedEventArgs e) => FallbackPanelAvatarToStatic();
+    private void OnPanelAvatarVideoFailed(object? sender, ExceptionRoutedEventArgs e) => FallbackPanelAvatarToStatic(_panelAvatarVideoKey);
 
-    private void FallbackPanelAvatarToStatic()
+    private void FallbackPanelAvatarToStatic(string? failedKey)
     {
-        _panelAvatarVideoKey = null; // so the next refresh retries rather than treating "still face" as already current
+        if (failedKey is not null) _panelAvatarVideoFailed.Add(failedKey); // remember it so the next refresh doesn't flicker retrying it
+        _panelAvatarVideoKey = null; // so the next refresh re-evaluates rather than treating "still face" as already current
         StopPanelAvatarVideo();
     }
 
