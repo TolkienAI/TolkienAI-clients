@@ -341,7 +341,9 @@ fun ChatPane(
                     onFeedback("Conversation forked — send a message to continue")
                 }
             },
+            isSpeaking = isSpeaking,
             onReadAloud = onReadAloud?.let { fn -> { fn(target) } },
+            onStopSpeaking = onStopSpeaking,
             onDismiss = { activeMenuMessage = null },
         )
     }
@@ -385,6 +387,9 @@ fun ChatPane(
                                 emojis = reactions[item.key].orEmpty(),
                                 submittedWidgets = submittedWidgets,
                                 widgetsEnabled = canSend,
+                                isSpeaking = isSpeaking,
+                                onReadAloud = onReadAloud,
+                                onStopSpeaking = onStopSpeaking,
                                 onWidgetSubmit = { stateKey, replyText, summary ->
                                     submittedWidgets = submittedWidgets + (stateKey to summary)
                                     onSend(replyText)
@@ -608,6 +613,9 @@ private fun Bubble(
     emojis: List<String> = emptyList(),
     submittedWidgets: Map<String, String> = emptyMap(),
     widgetsEnabled: Boolean = true,
+    isSpeaking: Boolean = false,
+    onReadAloud: ((ChatItem.Message) -> Unit)? = null,
+    onStopSpeaking: () -> Unit = {},
     onWidgetSubmit: (String, String, String) -> Unit = { _, _, _ -> },
     onSubmitCredential: (suspend (ai.tolkien.client.crew.ChatWidget, String) -> Result<Pair<String, String>>)? = null,
     onLongPress: () -> Unit = {},
@@ -688,8 +696,30 @@ private fun Bubble(
                     }
                 }
             }
-            if (time.isNotEmpty()) Text(time, Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp), color = cs.onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
+            ) {
+                if (time.isNotEmpty()) Text(time, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                if (!mine && !m.isError && m.text.isNotBlank()) {
+                    IconButton(
+                        onClick = {
+                            if (isSpeaking) onStopSpeaking() else onReadAloud?.invoke(m)
+                        },
+                        modifier = Modifier.size(24.dp).semantics {
+                            contentDescription = if (isSpeaking) "Stop reading aloud" else "Read message aloud"
+                        },
+                    ) {
+                        Icon(
+                            if (isSpeaking) Ico.Stop else Ico.Speaker,
+                            null,
+                            tint = if (isSpeaking) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -131,7 +131,9 @@ fun MessageLongPressSheet(
     onCopyText: () -> Unit,
     onCopyId: () -> Unit,
     onFork: () -> Unit,
+    isSpeaking: Boolean = false,
     onReadAloud: (() -> Unit)? = null,
+    onStopSpeaking: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -158,7 +160,9 @@ fun MessageLongPressSheet(
             Spacer(Modifier.height(4.dp))
             HorizontalDivider(color = cs.outlineVariant)
             val actions = buildList {
-                if (onReadAloud != null && message.text.isNotBlank()) {
+                if (isSpeaking && onStopSpeaking != null) {
+                    add(SheetAction("Stop reading aloud", "Stop speech playback", onClick = onStopSpeaking))
+                } else if (onReadAloud != null && message.text.isNotBlank()) {
                     add(SheetAction("Read aloud", "Speak this message with Android text-to-speech", onClick = onReadAloud))
                 }
                 add(SheetAction("Reply", "Quote this message in your next reply", onClick = onReply))

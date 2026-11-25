@@ -124,7 +124,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var isSpeaking by mutableStateOf(false); private set
     var speakingLabel by mutableStateOf(""); private set
     var voiceError by mutableStateOf<String?>(null); private set
-    private val voiceSpeaker = AndroidVoiceSpeaker(app) { speaking, label, err ->
+    private val voiceSpeaker = AndroidVoiceSpeaker(
+        context = app,
+        initialSpeechRate = prefs.speechRate,
+        initialEnginePackage = prefs.ttsEngine.ifBlank { null },
+    ) { speaking, label, err ->
         viewModelScope.launch {
             isSpeaking = speaking
             speakingLabel = label
@@ -1405,7 +1409,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     // ---- voice replies / read-aloud ----
 
+    fun setGlobalReadAloud(on: Boolean) {
+        prefs.globalReadAloud = on
+    }
+
+    fun setSpeechRate(rate: Float) {
+        val clamped = rate.coerceIn(0.5f, 2.0f)
+        prefs.speechRate = clamped
+        voiceSpeaker.speechRate = clamped
+    }
+
+    fun setDefaultVoice(voiceName: String) {
+        prefs.defaultVoice = voiceName
+    }
+
+    fun setTtsEngine(pkg: String) {
+        prefs.ttsEngine = pkg
+        voiceSpeaker.setEngine(pkg.ifBlank { null })
+    }
+
     fun readAloudEnabled(botId: String): Boolean {
+        if (prefs.globalReadAloud) return true
         val loaded = settings.settings.valueOrNull
         if (loaded != null && loaded.bot.id == botId && loaded.voice != null) return loaded.voice.readAloud
         return prefs.readAloud(botId)
@@ -1413,17 +1437,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun preferredVoice(botId: String): String {
         val loaded = settings.settings.valueOrNull
-        if (loaded != null && loaded.bot.id == botId && loaded.voice != null) return loaded.voice.voice
-        return prefs.voice(botId)
+        if (loaded != null && loaded.bot.id == botId && loaded.voice != null && loaded.voice.voice.isNotBlank()) {
+            return loaded.voice.voice
+        }
+        val botVoice = prefs.voice(botId)
+        if (botVoice.isNotBlank()) return botVoice
+        return prefs.defaultVoice
+    }
+
+    fun speakLatestReply(botId: String = "chief", speakerName: String = "TolkienAI") {
+        val items = if (botId == "chief") chiefItems else threadItems
+        val latest = items.filterIsInstance<ChatItem.Message>().lastOrNull { !it.fromOwner && !it.isError && it.text.isNotBlank() }
+        if (latest != null) {
+            speakMessage(latest.text, botId = botId, speakerName = speakerName)
+        } else {
+            flash = "No reply to read aloud yet."
+        }
     }
 
     fun speakMessage(text: String, botId: String = "chief", speakerName: String = "TolkienAI") {
         voiceError = null
+        voiceSpeaker.speechRate = prefs.speechRate
         voiceSpeaker.speak(text, preferredVoice(botId), speakerName)
     }
 
-    fun testVoice(botId: String, speakerName: String, voiceOverride: String? = null) {
+    fun testVoice(botId: String, speakerName: String, voiceOverride: String? = null, rateOverride: Float? = null) {
         voiceError = null
+        voiceSpeaker.speechRate = (rateOverride ?: prefs.speechRate).coerceIn(0.5f, 2.0f)
         val voice = voiceOverride ?: preferredVoice(botId)
         val sample = "Hi, this is $speakerName. Replies will sound like this when read aloud is on."
         voiceSpeaker.speak(sample, voice, speakerName)

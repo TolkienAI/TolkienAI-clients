@@ -66,4 +66,6 @@ object Ico {
     val Waveform = line("M4,12 H4.01 M8,8 V16 M12,5 V19 M16,8 V16 M20,12 H20.01")
     val Play = line("M7,5 L19,12 L7,19 Z", 2f)
     val Pause = line("M8,5 V19 M16,5 V19", 2.4f)
+    val Speaker = line("M11,5 L6,9 H2 V15 H6 L11,19 V5 Z M15.5,8.5 A4.5,4.5 0 0 1 15.5,15.5 M19,5 A9,9 0 0 1 19,19")
+    val Stop = line("M6,6 H18 V18 H6 Z", 2.2f)
 }

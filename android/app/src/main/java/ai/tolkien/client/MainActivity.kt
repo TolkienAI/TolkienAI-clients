@@ -294,6 +294,27 @@ private fun Header(vm: AppViewModel, onStopAll: () -> Unit) {
             if ((screen == Screen.Chief || screen == Screen.Thread) && n > 0) {
                 Pill("To review · $n", Tone.Warn, Modifier.clickable { vm.showReview(true) }, dot = true)
             }
+            if (screen == Screen.Chief || screen == Screen.Thread) {
+                if (vm.isSpeaking) {
+                    IconButton(
+                        onClick = { vm.stopSpeaking() },
+                        modifier = Modifier.semantics { contentDescription = "Stop reading aloud" },
+                    ) {
+                        Icon(Ico.Stop, null, tint = cs.primary)
+                    }
+                } else {
+                    IconButton(
+                        onClick = {
+                            val botId = if (screen == Screen.Chief) "chief" else (bot?.id ?: "chief")
+                            val speakerName = if (screen == Screen.Chief) "TolkienAI" else (bot?.name ?: "TolkienAI")
+                            vm.speakLatestReply(botId, speakerName)
+                        },
+                        modifier = Modifier.semantics { contentDescription = "Read latest reply aloud" },
+                    ) {
+                        Icon(Ico.Speaker, null, tint = cs.onSurfaceVariant)
+                    }
+                }
+            }
             TextButton(
                 onClick = onStopAll,
                 enabled = !vm.stoppingAll,
