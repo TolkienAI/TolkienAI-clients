@@ -739,6 +739,66 @@ public static class UiTest
                 try { File.Delete(probePng); } catch (IOException) { }
             }
 
+            // Nov 25: faces-robot's live-state video on the chat-header avatar — faces-robot + animations on
+            // plays the clip, the owner's animations-off switch (and any other template) falls back to the
+            // still face with no crash and no reopen needed.
+            Say();
+            Say("=== Nov 25: faces-robot avatar plays its live-state video; off/other templates stay stills-only ===");
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                Say("SKIP  the robot avatar's video (this host's OS animation setting is off, so the app's own no-video guard applies honestly here, not a wiring gap)");
+            }
+            else
+            {
+                var picksBackup = new Dictionary<string, string>(AvatarsFor.Picks);
+                try
+                {
+                    AvatarsFor.Picks = new Dictionary<string, string>(picksBackup) { ["wren"] = "faces-robot" };
+                    await ClickAsync("Close panel");
+                    await ClickAsync("Settings");
+                    await UntilAsync("the panel reopens on Wren as faces-robot", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
+                    var video = El<MediaElement>("PanelAvatarVideo");
+                    var still = El<Image>("PanelAvatar");
+                    Check("faces-robot + animations on: the chat-header avatar plays its live-state clip, not the still face",
+                        video.Visibility == Visibility.Visible && still.Visibility == Visibility.Collapsed
+                        && video.Source is not null && video.Source!.LocalPath.Replace('\\', '/').EndsWith("faces-robot/idle.mp4", StringComparison.OrdinalIgnoreCase));
+                    await ShotAsync("16c-panel-avatar-video-on");
+
+                    // the owner's animations-off switch (Voice section) falls straight back to the still face — no reopen needed
+                    El<ToggleButton>("SecVoice").IsChecked = true;
+                    await SettleAsync();
+                    var animToggle = El<CheckBox>("AnimatedAvatarsToggle");
+                    Check("the Voice section shows the switch already on by default", animToggle.IsChecked == true);
+                    animToggle.IsChecked = false;
+                    animToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, animToggle));
+                    await SettleAsync();
+                    Check("switching animated avatars off falls back to the still face immediately",
+                        video.Visibility != Visibility.Visible && still.Visibility == Visibility.Visible);
+                    await ShotAsync("16d-panel-avatar-video-off-switch");
+
+                    animToggle.IsChecked = true;
+                    animToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, animToggle));
+                    await SettleAsync();
+                    Check("switching animated avatars back on resumes the clip",
+                        video.Visibility == Visibility.Visible && still.Visibility == Visibility.Collapsed);
+                    El<ToggleButton>("SecVoice").IsChecked = false;
+                    await SettleAsync();
+
+                    // any other template (here folk-flat) never gets a video, whatever the live state
+                    AvatarsFor.Picks = new Dictionary<string, string>(picksBackup) { ["wren"] = "folk-flat" };
+                    await ClickAsync("Close panel");
+                    await ClickAsync("Settings");
+                    await UntilAsync("the panel reopens on Wren as folk-flat", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
+                    Check("a non-faces-robot template (folk-flat) never shows a video, only the still face",
+                        video.Visibility != Visibility.Visible && still.Visibility == Visibility.Visible);
+                    await ShotAsync("16e-panel-avatar-other-template-stills-only");
+                }
+                finally
+                {
+                    AvatarsFor.Picks = picksBackup;
+                }
+            }
+
             // Memory: MEMORY.md, a topic, the change list
             El<ToggleButton>("SecIdentity").IsChecked = false;
             El<ToggleButton>("SecMemory").IsChecked = true;

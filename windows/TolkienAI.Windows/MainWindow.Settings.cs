@@ -1415,6 +1415,7 @@ public partial class MainWindow
         var chosenSound = MainWindow.AlertSounds.ContainsKey(_prefs.AlertSound ?? "") ? _prefs.AlertSound! : "Asterisk";
         AlertSoundList.ItemsSource = MainWindow.AlertSounds.Keys.Select(s => new Choice { Name = s, Title = s, On = s == chosenSound }).ToList();
         OsToastsToggle.IsChecked = OsToastsOn;
+        AnimatedAvatarsToggle.IsChecked = AnimatedAvatarsOn;
     }
 
     /// <summary>The alert sound is kept on this PC, not the service — it takes effect the moment it's picked.</summary>

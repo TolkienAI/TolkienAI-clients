@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using TolkienAI.Client;
 
 namespace TolkienAI.Windows;
@@ -18,6 +19,11 @@ public partial class MainWindow
     private int _findIndex;
     private string _panelBotId = "";
     private bool _filling;                      // the forms are being filled from the bot: not the owner typing
+
+    internal static readonly TimeSpan PanelAvatarVideoOpenTimeout = TimeSpan.FromMilliseconds(950);
+    private string? _panelAvatarVideoKey;        // "{templateId}/{state}" of the clip now playing, or null when showing the still face
+    private DispatcherTimer? _panelAvatarVideoWatchdog;
+    private bool AnimatedAvatarsOn => _prefs.AnimatedAvatarsEnabled ?? true;
 
     private void InitPanel()
     {
@@ -71,6 +77,8 @@ public partial class MainWindow
     private void OnClosePanel(object sender, RoutedEventArgs e)
     {
         _panelBotId = "";                               // opening it again reads everything afresh
+        _panelAvatarVideoKey = null;
+        StopPanelAvatarVideo();
         DetailPanel.Visibility = Visibility.Collapsed;
         BrainChipBox.Visibility = _view == View.Chief ? Visibility.Visible : Visibility.Collapsed;
         UpdateBrowserChip();
@@ -99,6 +107,7 @@ public partial class MainWindow
         var chief = bot.IsChief;
 
         PanelAvatar.Source = AvatarsFor.Bot(bot);
+        UpdatePanelAvatarVideo(bot);
         PanelTitle.Text = bot.Name;
         PanelSubtitle.Text = chief ? "the chief" : bot.Role.Length == 0 ? "no blurb yet" : bot.Role;
 
@@ -286,5 +295,93 @@ public partial class MainWindow
         FindCount.Text = $"{_findIndex + 1} of {_findHits.Count} message(s)";
         if (ChatList.ItemContainerGenerator.ContainerFromItem(_findHits[_findIndex]) is FrameworkElement row)
             row.BringIntoView();
+    }
+
+    // ----- the chat-header avatar's live-state video: faces-robot only, every other template stays stills-only -----
+
+    private void UpdatePanelAvatarVideo(Bot bot)
+    {
+        var picked = AvatarsFor.Picks.GetValueOrDefault(bot.Id);
+        var picture = bot.Look.Style == "image" ? Pictures.Picture(bot.Id, bot.Look.ImageUpdatedAt) : null;
+        var draw = AvatarTemplates.Resolve(bot.Look.Style, picture is not null, picked);
+        var templateId = AvatarTemplates.For(bot.Id, bot.IsChief, picked).Id;
+        var state = AvatarsFor.State(bot);
+
+        Uri? uri = null;
+        var canAnimate = AnimatedAvatarsOn && SystemParameters.ClientAreaAnimation && draw == AvatarDraw.Template
+            && RobotEmotionVideoAssets.TryGetStateUri(templateId, state, out uri) && uri is not null;
+
+        var key = canAnimate ? $"{templateId}/{state}" : null;
+        if (key == _panelAvatarVideoKey) return; // the same clip (or the same "no clip") as last refresh: leave it playing
+        _panelAvatarVideoKey = key;
+
+        StopPanelAvatarVideo();
+        if (canAnimate) TryStartPanelAvatarVideo(uri!);
+    }
+
+    private void TryStartPanelAvatarVideo(Uri uri)
+    {
+        try
+        {
+            PanelAvatar.Visibility = Visibility.Collapsed;
+            PanelAvatarVideo.Visibility = Visibility.Visible;
+            PanelAvatarVideo.Source = uri;
+            PanelAvatarVideo.Position = TimeSpan.Zero;
+            PanelAvatarVideo.Play();
+
+            _panelAvatarVideoWatchdog = new DispatcherTimer { Interval = PanelAvatarVideoOpenTimeout };
+            _panelAvatarVideoWatchdog.Tick += (_, _) => FallbackPanelAvatarToStatic();
+            _panelAvatarVideoWatchdog.Start();
+        }
+        catch (Exception)
+        {
+            // No-hard-no: any playback/codec/COM exception falls back silently to the still face, never a crash.
+            FallbackPanelAvatarToStatic();
+        }
+    }
+
+    private void OnPanelAvatarVideoOpened(object sender, RoutedEventArgs e)
+    {
+        _panelAvatarVideoWatchdog?.Stop();
+        _panelAvatarVideoWatchdog = null;
+    }
+
+    private void OnPanelAvatarVideoEnded(object sender, RoutedEventArgs e)
+    {
+        // A quiet ambient loop: start again from the top rather than freezing on the last frame.
+        PanelAvatarVideo.Position = TimeSpan.Zero;
+        PanelAvatarVideo.Play();
+    }
+
+    private void OnPanelAvatarVideoFailed(object? sender, ExceptionRoutedEventArgs e) => FallbackPanelAvatarToStatic();
+
+    private void FallbackPanelAvatarToStatic()
+    {
+        _panelAvatarVideoKey = null; // so the next refresh retries rather than treating "still face" as already current
+        StopPanelAvatarVideo();
+    }
+
+    private void StopPanelAvatarVideo()
+    {
+        _panelAvatarVideoWatchdog?.Stop();
+        _panelAvatarVideoWatchdog = null;
+        PanelAvatarVideo.Visibility = Visibility.Collapsed;
+        PanelAvatar.Visibility = Visibility.Visible;
+        try
+        {
+            PanelAvatarVideo.Stop();
+            PanelAvatarVideo.Close();
+            PanelAvatarVideo.Source = null;
+        }
+        catch (Exception) { /* closing an already-stopped player: nothing to fall back to */ }
+    }
+
+    private void OnAnimatedAvatarsToggled(object sender, RoutedEventArgs e)
+    {
+        if (_filling) return;
+        _prefs.AnimatedAvatarsEnabled = AnimatedAvatarsToggle.IsChecked == true;
+        _prefs.Save();
+        _panelAvatarVideoKey = null; // force the next refresh to re-evaluate under the new setting
+        if (_crew?.OpenBot is not null) RenderPanel(refill: false);
     }
 }

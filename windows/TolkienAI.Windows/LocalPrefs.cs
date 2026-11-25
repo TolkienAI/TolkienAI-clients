@@ -32,6 +32,8 @@ public sealed class LocalPrefs
     [JsonPropertyName("os_toasts_enabled")] public bool? OsToastsEnabled { get; set; }
     /// <summary>The OFF switch (workstream 8): null/missing = ON (the default). Once false, the app never checks again until this is true.</summary>
     [JsonPropertyName("auto_update_check")] public bool? AutoUpdateCheck { get; set; }
+    /// <summary>Whether a bot's avatar may play its live-state video (the faces-robot avatar only). Null/missing = ON. Off always shows the still face, even idle.</summary>
+    [JsonPropertyName("animated_avatars_enabled")] public bool? AnimatedAvatarsEnabled { get; set; }
     /// <summary>A release tag the user chose "Skip this version" for; that one release stops offering until a newer one exists.</summary>
     [JsonPropertyName("skipped_update_version")] public string? SkippedUpdateVersion { get; set; }
     /// <summary>Stops a skipped first-run tutorial appearing again automatically. The owner can always open it again from app settings.</summary>
