@@ -298,7 +298,8 @@ public partial class MainWindow
             row.BringIntoView();
     }
 
-    // ----- the chat-header avatar's live-state video: faces-robot only, every other template stays stills-only -----
+    // ----- the chat-header avatar's live-state video: faces-robot templates and Murmur (letter) bots only;
+    // every other template, and every other letter, stays stills-only -----
 
     private void UpdatePanelAvatarVideo(Bot bot)
     {
@@ -307,12 +308,21 @@ public partial class MainWindow
         var draw = AvatarTemplates.Resolve(bot.Look.Style, picture is not null, picked);
         var templateId = AvatarTemplates.For(bot.Id, bot.IsChief, picked).Id;
         var state = AvatarsFor.State(bot);
+        var letter = AvatarsFor.Letter(bot);
 
         Uri? uri = null;
-        var canAnimate = AnimatedAvatarsOn && SystemParameters.ClientAreaAnimation && draw == AvatarDraw.Template
+        var animationsAllowed = AnimatedAvatarsOn && SystemParameters.ClientAreaAnimation;
+        var canAnimate = animationsAllowed && draw == AvatarDraw.Template
             && RobotEmotionVideoAssets.TryGetStateUri(templateId, state, out uri) && uri is not null;
+        if (!canAnimate && animationsAllowed && draw == AvatarDraw.Letter
+            && MurmurLetterVideoAssets.TryGetLetterUri(letter, state, out uri) && uri is not null)
+        {
+            canAnimate = true;
+        }
 
-        var key = canAnimate ? $"{templateId}/{state}" : null;
+        var key = canAnimate
+            ? draw == AvatarDraw.Letter ? $"murmur/{letter}/{state}" : $"{templateId}/{state}"
+            : null;
         if (key is not null && _panelAvatarVideoFailed.Contains(key)) { canAnimate = false; key = null; } // already failed to open this session: don't retry, go straight to the still face
         if (key == _panelAvatarVideoKey) return; // the same clip (or the same "no clip") as last refresh: leave it playing
         _panelAvatarVideoKey = key;
