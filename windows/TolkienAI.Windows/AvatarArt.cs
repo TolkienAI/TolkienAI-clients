@@ -147,6 +147,15 @@ public static class AvatarsFor
     public static AvatarState State(Bot bot) =>
         AvatarStates.For(bot.Status, bot.LastActivity, DateTimeOffset.Now, Busy.Contains(bot.Id));
 
+    /// <summary>The letter a Murmur-drawn bot shows: its glyph if it has one, else the first letter of its
+    /// name, uppercased — the exact rule <see cref="Avatars.For(Avatar?, string)"/> draws the still tile with.</summary>
+    public static char Letter(Bot bot)
+    {
+        var glyph = bot.Avatar.Glyph;
+        if (!string.IsNullOrEmpty(glyph)) return char.ToUpperInvariant(glyph[0]);
+        return bot.Name.Length > 0 ? char.ToUpperInvariant(bot.Name[0]) : '?';
+    }
+
     public static ImageSource Of(Bot bot, AvatarState state, string? picked = null)
     {
         picked ??= Picks.GetValueOrDefault(bot.Id);

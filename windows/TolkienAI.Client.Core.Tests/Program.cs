@@ -27,6 +27,7 @@ await NextPassTests.RunAsync(t);
 await ConnectorsTests.RunAsync(t);
 MotionVideosTests.Run(t);
 RobotEmotionVideosTests.Run(t);
+MurmurLetterVideosTests.Run(t);
 await ReasoningTests.RunAsync(t);
 await ConnectorAuthTests.RunAsync(t);
 await AttachmentsTests.RunAsync(t);
