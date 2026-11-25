@@ -115,6 +115,23 @@ Check("Bundled onboarding video exists beside exe as local file URI (424,723 byt
     MotionVideoAssets.TryGetOnboardingUri(out var onboardingVideoUri) && onboardingVideoUri is not null
     && onboardingVideoUri.IsFile && !onboardingVideoUri.IsUnc
     && new System.IO.FileInfo(onboardingVideoUri.LocalPath).Length == 424_723);
+// Bundled Murmur letter-avatar videos: one ambient clip per lettered bot (M/E/T only), local file URIs, exact approved byte sizes.
+Check("Bundled Murmur 'M' letter video exists beside exe as local file URI (3,010,119 bytes)",
+    MurmurLetterVideoAssets.TryGetLetterUri('M', AvatarState.Idle, out var murmurMUri) && murmurMUri is not null
+    && murmurMUri.IsFile && !murmurMUri.IsUnc
+    && new System.IO.FileInfo(murmurMUri.LocalPath).Length == 3_010_119);
+Check("Bundled Murmur 'E' letter video exists beside exe as local file URI (3,099,074 bytes)",
+    MurmurLetterVideoAssets.TryGetLetterUri('E', AvatarState.Working, out var murmurEUri) && murmurEUri is not null
+    && murmurEUri.IsFile && !murmurEUri.IsUnc
+    && new System.IO.FileInfo(murmurEUri.LocalPath).Length == 3_099_074);
+Check("Bundled Murmur 'T' letter video exists beside exe as local file URI (1,798,837 bytes)",
+    MurmurLetterVideoAssets.TryGetLetterUri('T', AvatarState.Thinking, out var murmurTUri) && murmurTUri is not null
+    && murmurTUri.IsFile && !murmurTUri.IsUnc
+    && new System.IO.FileInfo(murmurTUri.LocalPath).Length == 1_798_837);
+Check("Murmur letter video is never offered for Failed, even on a lettered bot with a real clip",
+    !MurmurLetterVideoAssets.TryGetLetterUri('M', AvatarState.Failed, out var murmurFailedUri) && murmurFailedUri is null);
+Check("Murmur letter video is never offered for a letter with no burned clip",
+    !MurmurLetterVideoAssets.TryGetLetterUri('H', AvatarState.Idle, out var murmurOtherUri) && murmurOtherUri is null);
 
 var cstore = new ConnectorCredentialStore("TolkienAI/selftest-connector/");
 cstore.Clear("gmail");
