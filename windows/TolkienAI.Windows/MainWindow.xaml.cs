@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     //   MainWindow.Team.cs      the sidebar inbox, a bot's threads, the team map, "To review", "+ New"
     //   MainWindow.Panel.cs     the bot detail panel on the right, the "more" menu and find
     //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
-    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, LiveWork, WorkBoard, Vault, PairDevice }
+    private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, Dispatch, LiveWork, WorkBoard, Vault, PairDevice }
 
     private readonly ITokenStore _store = new CredentialTokenStore();
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -52,6 +52,7 @@ public partial class MainWindow : Window
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
             foreach (var card in _pinned) card.Tick(now);
             TickLiveWork();
+            TickDispatch();
             foreach (var card in _rows.OfType<ApprovalCard>()) card.Tick(now);
             if (ReviewOverlay.Visibility == Visibility.Visible && ReviewList.ItemsSource is IEnumerable<ApprovalCard> waiting)
                 foreach (var card in waiting) card.Tick(now);
@@ -122,6 +123,7 @@ public partial class MainWindow : Window
         try { await _crew!.LoadChiefHistoryAsync(); } catch (ApiException) { /* an empty chat is fine */ }
         try { await _crew!.RefreshTeamAsync(); } catch (ApiException ex) { ShowError(ex); }
         try { await _crew!.RefreshCommandsAsync(); } catch (ApiException) { /* an older service has no commands */ }
+        _ = RefreshDispatchBadgeQuietAsync();
         Render();
         SplashReady();                                 // the team is drawn: the opening can go
         EnsurePictures();
@@ -354,11 +356,13 @@ public partial class MainWindow : Window
         HistoryView.Visibility = view == View.History ? Visibility.Visible : Visibility.Collapsed;
         StatusView.Visibility = view == View.Status ? Visibility.Visible : Visibility.Collapsed;
         TemplatesView.Visibility = view == View.Templates ? Visibility.Visible : Visibility.Collapsed;
+        if (DispatchView is not null) DispatchView.Visibility = view == View.Dispatch ? Visibility.Visible : Visibility.Collapsed;
         LiveWorkView.Visibility = view == View.LiveWork ? Visibility.Visible : Visibility.Collapsed;
         if (WorkBoardView is not null) WorkBoardView.Visibility = view == View.WorkBoard ? Visibility.Visible : Visibility.Collapsed;
         VaultView.Visibility = view == View.Vault ? Visibility.Visible : Visibility.Collapsed;
         if (PairDeviceView is not null) PairDeviceView.Visibility = view == View.PairDevice ? Visibility.Visible : Visibility.Collapsed;
-        if (view is not (View.Team or View.History or View.Status or View.Templates or View.LiveWork or View.WorkBoard or View.Vault or View.PairDevice))
+        UpdateDispatchDrawerPollState();
+        if (view is not (View.Team or View.History or View.Status or View.Templates or View.Dispatch or View.LiveWork or View.WorkBoard or View.Vault or View.PairDevice))
         {
             // A bot's thread is open: no tool is. The chief's own inbox is NavInbox itself.
             NavInbox.IsChecked = view == View.Chief;
@@ -367,6 +371,7 @@ public partial class MainWindow : Window
             NavHistory.IsChecked = false;
             NavStatus.IsChecked = false;
             NavTemplates.IsChecked = false;
+            if (NavDispatch is not null) NavDispatch.IsChecked = false;
             NavLiveWork.IsChecked = false;
             if (NavWorkBoard is not null) NavWorkBoard.IsChecked = false;
             NavVault.IsChecked = false;
@@ -395,6 +400,7 @@ public partial class MainWindow : Window
         if (ChatView is null || StatusView is null) return; // still loading the XAML
         if (NavInbox.IsChecked == true) Go(View.Chief);
         else if (NavPrivate.IsChecked == true) Go(View.Private);
+        else if (NavDispatch is not null && NavDispatch.IsChecked == true) { Go(View.Dispatch); await RefreshDispatchAsync(); }
         else if (NavTeam.IsChecked == true) Go(View.Team);
         else if (NavHistory.IsChecked == true) { Go(View.History); await RefreshHistoryAsync(); }
         else if (NavStatus.IsChecked == true) { Go(View.Status); await RefreshStatusAsync(); }
@@ -422,6 +428,8 @@ public partial class MainWindow : Window
             await _crew.RefreshTeamAsync();
             if (_view is View.Threads or View.Thread || DetailPanel.Visibility == Visibility.Visible) await _crew.RefreshOpenBotAsync();
             await _crew.RefreshLiveWorkAsync(extraBotIds: _popOuts.Keys, allBots: _view is View.LiveWork or View.WorkBoard);
+            if (_view == View.Dispatch) await RefreshDispatchAsync(quiet: true);
+            else await RefreshDispatchBadgeQuietAsync();
             CheckAlerts();
             EnsurePictures();
         }
@@ -486,6 +494,7 @@ public partial class MainWindow : Window
             case View.Threads: RenderThreads(); break;
             case View.Team: RenderTeamMap(); break;
             case View.History: RenderHistory(); break;
+            case View.Dispatch: RenderDispatch(); break;
             case View.LiveWork: RenderLiveWork(); break;
             case View.WorkBoard: RenderWorkBoard(); break;
         }
@@ -902,6 +911,7 @@ public partial class MainWindow : Window
     {
         _poll.Stop();
         _clock.Stop();
+        StopDispatchTimers();
         StopSpeaking();
         StopVoiceNoteRecordingAndPlayback();
         StopSplashVideo();
