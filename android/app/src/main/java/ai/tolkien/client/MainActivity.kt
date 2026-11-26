@@ -108,8 +108,9 @@ class MainActivity : ComponentActivity() {
                         ai.tolkien.client.ui.LocalAvatarImages provides ai.tolkien.client.ui.AvatarImages(vm.avatarImages, vm::requestAvatar),
                     ) { AppShell(vm) }
 
-                    // First-run onboarding video (or on-demand replay) once launch splash finishes.
-                    if (splashDone && (!vm.onboardingSeen || vm.replayingOnboarding)) {
+                    // Onboarding video never auto-plays (only the splash does on launch); it shows only
+                    // when the user asks for the manual replay (Settings / pairing screen).
+                    if (splashDone && vm.replayingOnboarding) {
                         OnboardingMotionOverlay(onDone = vm::completeOnboarding)
                     }
 
