@@ -97,7 +97,7 @@ public partial class MainWindow
             ConnectorPairRelayButton.IsEnabled = false;
             await _client.PairPhoneRelayAsync(Token, raw);
             if (ConnectorRelayCode is not null) ConnectorRelayCode.Text = "";
-            ShowConnectorFeedback("6-digit relay code confirmed. Finish pairing on your Android phone (credential sealed in Android Keystore).");
+            ShowConnectorFeedback("6-digit relay code confirmed. Finish pairing on your Android phone — it's kept securely on the phone.");
             await LoadConnectorsAsync();
         }
         catch (ApiException ex) when (ex.HttpCode == 404)

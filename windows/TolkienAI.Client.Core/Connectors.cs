@@ -133,19 +133,19 @@ public static class ConnectorsCatalog
         var callsStatus = ParseStatus(byId, "calls");
         var callsBlockedReason = callsStatus == ConnectorStatus.Blocked
             ? Str(byId, "calls", "blocked_reason",
-                "CALL_PHONE permission is not granted on the paired Android phone yet. Grant CALL_PHONE on Android, or use system dialer (ACTION_DIAL) instead.")
+                "Your paired Android phone hasn't allowed calling yet. Turn on calling permission on Android, or use your phone's own dialer instead.")
             : "";
         var callsAlternatives = callsStatus == ConnectorStatus.Blocked
             ? ParseAlternatives(byId, "calls", new[]
             {
-                new ConnectorAlternative("grant_call_android", "Allow CALL_PHONE on Android", "Open Connectors on your Android phone and switch Phone calls relay ON.", "grant_permission"),
-                new ConnectorAlternative("open_dialer", "Use system dialer (ACTION_DIAL)", "Prefill the approved number on your phone without granting CALL_PHONE.", "open_dialer"),
+                new ConnectorAlternative("grant_call_android", "Allow calling on Android", "Open Connectors on your Android phone and switch Phone calls relay ON.", "grant_permission"),
+                new ConnectorAlternative("open_dialer", "Use your phone's dialer", "Prefill the approved number on your phone without allowing calling.", "open_dialer"),
             })
             : Array.Empty<ConnectorAlternative>();
         var callsLine = callsStatus switch
         {
             ConnectorStatus.Connected => StatusNote(byId, "calls", "Connected via paired Android phone relay (you talk; no AI call-answering)"),
-            ConnectorStatus.Blocked => StatusNote(byId, "calls", "CALL_PHONE needed on phone · dialer alternative ready"),
+            ConnectorStatus.Blocked => StatusNote(byId, "calls", "Calling permission needed on phone · dialer alternative ready"),
             _ => "Not connected · Pair your Android phone with a 6-digit code below" + offlineNote,
         };
 
@@ -154,67 +154,67 @@ public static class ConnectorsCatalog
             BuildCloud(
                 id: "gmail",
                 name: "Gmail",
-                category: "Google OAuth · service vault",
-                readSummary: "Read & search emails (gmail.readonly).",
-                writeSummary: "Send email — approval-gated (full recipient, subject, and body shown first).",
+                category: "Google account",
+                readSummary: "Read & search your emails.",
+                writeSummary: "Send email — you review the full recipient, subject, and body, then approve.",
                 defaultTools: new[] { "gmail_list", "gmail_read", "gmail_send" },
                 setupDoc: "docs/GMAIL-SETUP.md",
                 setupSteps: new[]
                 {
-                    "Complete Google OAuth on your TolkienAI service host with minimal Gmail scopes.",
-                    "Tokens stay inside the service vault — desktop and phone receive status only.",
+                    "Sign in with Google on your TolkienAI service, with minimal Gmail access.",
+                    "Your sign-in stays on the service — desktop and phone only see connected status.",
                     "Enable Gmail tools per bot under Bot Settings → Permissions (OFF by default).",
                 }),
             BuildCloud(
                 id: "calendar",
                 name: "Google Calendar",
-                category: "Google OAuth · service vault",
-                readSummary: "List and search upcoming calendar events (calendar.readonly).",
-                writeSummary: "Create, update, or delete events — approval-gated (full event details shown first).",
+                category: "Google account",
+                readSummary: "List and search your upcoming calendar events.",
+                writeSummary: "Create, update, or delete events — you review the full details, then approve.",
                 defaultTools: new[] { "calendar_list", "calendar_search", "calendar_create", "calendar_update", "calendar_delete" },
                 setupDoc: "docs/CALENDAR-SETUP.md",
                 setupSteps: new[]
                 {
-                    "Reuse the same Google OAuth client with narrow Calendar scopes.",
-                    "Tokens remain in the service vault and never reach client apps.",
+                    "Uses the same Google sign-in, with narrow calendar access.",
+                    "Your sign-in stays on the service and never reaches this app or your phone.",
                     "Enable Calendar tools per bot under Bot Settings → Permissions (OFF by default).",
                 }),
             BuildCloud(
                 id: "drive",
                 name: "Google Drive",
-                category: "Google OAuth · service vault",
-                readSummary: "List, search, and read common documents (drive.readonly).",
-                writeSummary: "Upload a file — approval-gated (filename and summary shown first).",
+                category: "Google account",
+                readSummary: "List, search, and read your documents.",
+                writeSummary: "Upload a file — you review the filename and summary, then approve.",
                 defaultTools: new[] { "drive_list", "drive_search", "drive_read", "drive_upload" },
                 setupDoc: "docs/DRIVE-SETUP.md",
                 setupSteps: new[]
                 {
-                    "Reuse the same Google OAuth client with drive.readonly + drive.file scopes.",
-                    "Tokens remain in the service vault and never reach client apps.",
+                    "Uses the same Google sign-in, with read-only plus upload access.",
+                    "Your sign-in stays on the service and never reaches this app or your phone.",
                     "Enable Drive tools per bot under Bot Settings → Permissions (OFF by default).",
                 }),
             BuildCloud(
                 id: "slack",
                 name: "Slack",
-                category: "Slack Bot OAuth · service vault",
+                category: "Slack workspace",
                 readSummary: "List channels and read channel messages.",
-                writeSummary: "Post a message — approval-gated (full channel and message text shown first).",
+                writeSummary: "Post a message — you review the full channel and message text, then approve.",
                 defaultTools: new[] { "slack_channels", "slack_read", "slack_post" },
                 setupDoc: "docs/SLACK-SETUP.md",
                 setupSteps: new[]
                 {
-                    "Create a Slack app with minimal scopes and save the bot token in the service vault.",
-                    "Slack tokens never leave the service vault.",
+                    "Create a Slack app with minimal access and save its key on the service.",
+                    "That key never leaves the service.",
                     "Enable Slack tools per bot under Bot Settings → Permissions (OFF by default).",
                 }),
             new ConnectorSummary(
                 Id: "sms",
                 Name: "Phone messages (SMS)",
-                Category: "Android phone relay · Keystore-sealed",
+                Category: "Android phone relay",
                 Status: smsStatus,
                 StatusLine: smsLine,
-                ReadSummary: "Read incoming SMS forwarded from your paired Android phone.",
-                WriteSummary: "Send SMS — approval-gated (full recipient number and full SMS body shown before approval).",
+                ReadSummary: "Read incoming texts forwarded from your paired Android phone.",
+                WriteSummary: "Send a text — you review the full number and message, then approve.",
                 Tools: ToolsFor(byId, "sms", new[] { "sms_list", "sms_send" }),
                 SetupDoc: "docs/PHONE-RELAY-SETUP.md",
                 SetupSteps: new[]
@@ -229,17 +229,17 @@ public static class ConnectorsCatalog
             new ConnectorSummary(
                 Id: "calls",
                 Name: "Phone calls",
-                Category: "Android phone relay · ACTION_CALL",
+                Category: "Android phone relay",
                 Status: callsStatus,
                 StatusLine: callsLine,
-                ReadSummary: "Log relay-placed calls (optional READ_CALL_LOG sync is requested separately on Android).",
-                WriteSummary: "Place a call via ACTION_CALL — approval-gated (full number shown first). Your phone dials and you talk; no AI call-answering.",
+                ReadSummary: "Log calls placed through the relay (an optional separate permission on Android keeps call history in sync).",
+                WriteSummary: "Place a call — you review the full number, then approve. Your phone dials and you talk; no AI call-answering.",
                 Tools: ToolsFor(byId, "calls", new[] { "call_place", "call_log" }),
                 SetupDoc: "docs/PHONE-RELAY-SETUP.md",
                 SetupSteps: new[]
                 {
-                    "Pair your Android phone with the 6-digit relay code below (credential sealed in Android Keystore).",
-                    "Switch Phone calls relay ON on Android and grant CALL_PHONE (or choose system dialer ACTION_DIAL).",
+                    "Pair your Android phone with the 6-digit relay code below (kept securely on your phone).",
+                    "Switch Phone calls relay ON on Android and allow calling (or use your phone's own dialer).",
                     "Enable Call tools per bot under Bot Settings → Permissions (OFF by default).",
                 },
                 BlockedReason: callsBlockedReason,
