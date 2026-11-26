@@ -4,7 +4,8 @@
         xmlns:local="clr-namespace:TolkienAI.Windows"
         Title="Live output" Width="540" Height="480" MinWidth="400" MinHeight="320"
         Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
-        FontFamily="Segoe UI" FontSize="13.5" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" WindowStartupLocation="CenterOwner"
         AutomationProperties.Name="Live output window">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="Show" />
@@ -23,8 +24,8 @@
                 <StackPanel VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="BotTitle" Text="Bot" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Border x:Name="StatePill" Background="{StaticResource SurfaceHi}" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="StateText" Text="idle" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextDim}" />
+                        <Border x:Name="StatePill" Style="{StaticResource StatusPill}" Margin="10,0,0,0">
+                            <TextBlock x:Name="StateText" Text="Idle" Foreground="{StaticResource TextDim}" />
                         </Border>
                         <TextBlock x:Name="ElapsedLabel" Text="" Foreground="{StaticResource Gold}" FontSize="12.5" FontWeight="SemiBold"
                                    Margin="10,0,0,0" VerticalAlignment="Center" />
@@ -50,7 +51,9 @@
                 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,10">
                     <Expander x:Name="StepsExpander" IsExpanded="True" Foreground="{StaticResource Text}">
                         <Expander.Header>
-                            <TextBlock x:Name="StepsHeaderText" Text="0 steps" FontWeight="SemiBold" Foreground="{StaticResource Text}" />
+                            <Border Style="{StaticResource StatusPill}">
+                                <TextBlock x:Name="StepsHeaderText" Text="0 steps" />
+                            </Border>
                         </Expander.Header>
                         <StackPanel Margin="0,8,0,0">
                             <ItemsControl x:Name="StepsList" Focusable="False">

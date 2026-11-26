@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Controls;
 
 namespace TolkienAI.Windows;
@@ -9,6 +10,8 @@ namespace TolkienAI.Windows;
 // Also hosts the app-wide Connectors catalog (status-only) and Android phone relay pairing bar.
 public partial class MainWindow
 {
+    private IInputElement? _focusBeforeSettings;
+
     private void OnSettingsOpen(object sender, RoutedEventArgs e)
     {
         SettingsMaxThreads.Text = _prefs.MaxOpenThreads.ToString();
@@ -16,11 +19,23 @@ public partial class MainWindow
         SettingsSaved.Visibility = Visibility.Collapsed;
         SettingsSave.IsEnabled = false;
         if (ConnectorRelayFeedback is not null) ConnectorRelayFeedback.Visibility = Visibility.Collapsed;
+        _focusBeforeSettings = Keyboard.FocusedElement;
+        SettingsScroll.ScrollToTop();
         SettingsOverlay.Visibility = Visibility.Visible;
+        SettingsCloseButton.Focus();
         _ = LoadConnectorsAsync();
     }
 
-    private void OnSettingsClose(object sender, RoutedEventArgs e) => SettingsOverlay.Visibility = Visibility.Collapsed;
+    private void OnSettingsClose(object sender, RoutedEventArgs e) => CloseAppSettings();
+
+    private void CloseAppSettings()
+    {
+        ConnectorRelayCode.Clear();
+        ConnectorAuthCodeBox.Clear();
+        SettingsOverlay.Visibility = Visibility.Collapsed;
+        _focusBeforeSettings?.Focus();
+        _focusBeforeSettings = null;
+    }
 
     private void OnSettingsMaxThreadsChanged(object sender, TextChangedEventArgs e)
     {
@@ -32,6 +47,12 @@ public partial class MainWindow
         SettingsSave.IsEnabled = ok && n != _prefs.MaxOpenThreads;
     }
 
+    private static void AnnounceSettingsChange(TextBlock feedback)
+    {
+        System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(feedback)
+            ?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+    }
+
     private void OnSettingsSave(object sender, RoutedEventArgs e)
     {
         if (!int.TryParse(SettingsMaxThreads.Text.Trim(), out var n) || n is < 1 or > 20) return;
@@ -39,6 +60,7 @@ public partial class MainWindow
         _prefs.Save();
         SettingsSave.IsEnabled = false;
         SettingsSaved.Visibility = Visibility.Visible;
+        AnnounceSettingsChange(SettingsSaved);
         if (_view is View.Threads or View.Thread) RenderThreads(); // the cap shown there changes too
     }
 }

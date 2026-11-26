@@ -980,7 +980,13 @@ public sealed class ConnectorRow
         Category = summary.Category;
         Status = summary.Status;
         IsPhoneRelay = summary.IsPhoneRelay;
-        StatusLine = summary.StatusLine;
+        StatusLine = summary.StatusLine switch
+        {
+            "Not connected" => "",
+            "Not connected · Service update needed for live status" => "Update TolkienAI to check this connection.",
+            "Blocked — choose an alternative below" => "",
+            _ => summary.StatusLine,
+        };
         ReadSummary = summary.ReadSummary;
         WriteSummary = summary.WriteSummary;
         BlockedReason = summary.BlockedReason;
@@ -995,8 +1001,8 @@ public sealed class ConnectorRow
             .Select(b => b.Name)
             .ToList();
         PerBotSummary = enabledBots.Count == 0
-            ? $"Per-bot abilities: OFF for all bots by default. Pick a bot below to turn {summary.Name} on."
-            : $"Enabled on: {string.Join(", ", enabledBots)} · Other bots stay OFF.";
+            ? "Off for every bot. Choose a bot below to give it access."
+            : $"Can use this app: {string.Join(", ", enabledBots)}. Off for all other bots.";
 
         BotLinks = bots
             .Take(6)
@@ -1014,13 +1020,14 @@ public sealed class ConnectorRow
     public string SignInAutomationName => $"Sign in to connect {Name}";
     public string DisconnectAutomationName => $"Disconnect {Name}";
     public string StatusLine { get; }
+    public bool HasStatusLine => StatusLine.Length > 0;
     public string ReadSummary { get; }
     public string WriteSummary { get; }
     public string BlockedReason { get; }
     public bool IsBlocked => Status == ConnectorStatus.Blocked && BlockedReason.Length > 0;
     public string SetupDoc { get; }
     public string SetupStepsText { get; }
-    public string SetupHeader => $"Setup steps ({SetupDoc})";
+    public string SetupHeader => "Setup help";
     public List<ConnectorAltRow> Alternatives { get; }
     public bool HasAlternatives => Alternatives.Count > 0;
     public string PerBotSummary { get; }

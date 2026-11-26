@@ -216,16 +216,19 @@ public static class UiTest
         await SettleAsync();
     }
 
-    private static async Task ShotAsync(string name)
+    private static async Task ShotAsync(string name, FrameworkElement? content = null, double dpi = 96)
     {
         await SettleAsync();
+        var element = content ?? _root;
+        var bounds = new Rect(0, 0, element.ActualWidth, element.ActualHeight);
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
-            dc.DrawRectangle((Brush)Application.Current.Resources["Bg"], null, new Rect(0, 0, 1220, 800));
-            dc.DrawRectangle(new VisualBrush(_root) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, 1220, 800));
+            dc.DrawRectangle((Brush)Application.Current.Resources["Bg"], null, bounds);
+            dc.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, bounds);
         }
-        var bitmap = new RenderTargetBitmap(1220, 800, 96, 96, PixelFormats.Pbgra32);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width * dpi / 96),
+            (int)Math.Ceiling(bounds.Height * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
         bitmap.Render(visual);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -382,11 +385,11 @@ public static class UiTest
             await UntilAsync("the splash dismisses on its own once the app is ready", () => !_window.SplashUp, timeoutMs: 3500);
             Check("the splash dismisses on its own once ready", !_window.SplashUp);
 
-            // Palette: TolkienAI's own dark charcoal, ink, gold and sage — zero teal/mint anywhere
+            // Palette: ink-violet, warm ivory, copper actions and lavender status.
             static string HexOf(string key) => ((SolidColorBrush)Application.Current.Resources[key]).Color.ToString().ToUpperInvariant();
-            Check("palette uses TolkienAI's charcoal/surface/ink/gold/sage tokens",
-                HexOf("Bg") == "#FF15171A" && HexOf("Surface") == "#FF1E2126" && HexOf("Text") == "#FFE8E6E1"
-                && HexOf("Gold") == "#FFF0C060" && HexOf("Accent") == "#FFF0C060" && HexOf("Sage") == "#FF6FB39F",
+            Check("palette uses TolkienAI's ink-violet, ivory, copper and lavender tokens",
+                HexOf("Bg") == "#FF17151E" && HexOf("Surface") == "#FF211E2A" && HexOf("Text") == "#FFF4EDF3"
+                && HexOf("Gold") == "#FFF3B68F" && HexOf("Accent") == "#FFF3B68F" && HexOf("Sage") == "#FFC8B8F0",
                 $"{HexOf("Bg")} {HexOf("Surface")} {HexOf("Text")} {HexOf("Gold")} {HexOf("Sage")}");
             var forbiddenTeal = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "#FF5FC9C3", "#FF84C4B1", "#FF4FD1C5", "#FF38B2AC", "#FF008080", "#FF2DD4BF", "#FF14B8A6" };
             var tealResources = Application.Current.Resources.Keys.Cast<object>()
@@ -1155,7 +1158,10 @@ public static class UiTest
             await SettleAsync();
             Check("Pop out live output opens a detachable LiveOutputWindow for Wren",
                 _window.OpenPopOuts.ContainsKey("wren") && _window.OpenPopOuts["wren"].Title.Contains("Wren"));
-            _window.OpenPopOuts["wren"].Close();
+            var popOut = _window.OpenPopOuts["wren"];
+            await ShotAsync("25b-popout", (FrameworkElement)popOut.Content);
+            await ShotAsync("25c-popout-150-percent", (FrameworkElement)popOut.Content, dpi: 144);
+            popOut.Close();
             await SettleAsync();
             Check("Pop-out live output window closes cleanly", !_window.OpenPopOuts.ContainsKey("wren"));
 
@@ -1171,8 +1177,11 @@ public static class UiTest
             await UntilAsync("App settings overlay opens", () => El<Grid>("SettingsOverlay").Visibility == Visibility.Visible);
             Check("App settings menu is reachable", El<Grid>("SettingsOverlay").Visibility == Visibility.Visible);
             await ShotAsync("26-app-settings");
+            await ShotAsync("26b-app-settings-150-percent", dpi: 144);
+            var relayCode = El<PasswordBox>("ConnectorRelayCode");
+            relayCode.Password = "654321";
             await ClickAsync("Close app settings");
-            await SettleAsync();
+            Check("App settings clears the masked phone code when dismissed", relayCode.Password.Length == 0);
 
             // Hub-and-spoke Crew map: no empty "hands work to" label, right-click menu on bot cards
             El<RadioButton>("NavTeam").IsChecked = true;
@@ -1430,7 +1439,7 @@ public static class UiTest
             Check("§3 Abilities start OFF by default for all bots on every connector",
                 connItems.All(c => c.PerBotSummary.Contains("OFF", StringComparison.OrdinalIgnoreCase)));
             Check("§3 Android 6-digit phone relay pairing controls are present",
-                El<TextBox>("ConnectorRelayCode") is not null && El<Button>("ConnectorPairRelayButton") is not null);
+                El<PasswordBox>("ConnectorRelayCode") is { MaxLength: 6 } && El<Button>("ConnectorPairRelayButton") is not null);
             El<ScrollViewer>("SettingsScroll").ScrollToVerticalOffset(220);
             await SettleAsync();
             await ShotAsync("36-connectors-default");

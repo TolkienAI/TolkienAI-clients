@@ -204,6 +204,7 @@ public partial class MainWindow
         {
             await _crew.CloseThreadAsync(row.Id);
             RenderThreads();
+            if (_view == View.Threads) AnimateViewIn(ThreadsView, offset: -7);
             if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: true);
             ShowToast("Thread closed. Find it again under Closed.");
         }

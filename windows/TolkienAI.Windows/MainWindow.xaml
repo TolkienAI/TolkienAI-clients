@@ -5,7 +5,7 @@
         Title="TolkienAI" Width="1220" Height="800" MinWidth="900" MinHeight="560" WindowStartupLocation="CenterScreen"
         Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" TextOptions.TextFormattingMode="Ideal"
-        UseLayoutRounding="True" Loaded="OnLoaded" PreviewKeyDown="OnSplashKey" PreviewMouseDown="OnSplashMouse">
+        UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="OnLoaded" PreviewKeyDown="OnSplashKey" PreviewMouseDown="OnSplashMouse">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="Show" />
 
@@ -240,20 +240,20 @@
                        FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,18" />
         </Grid>
 
-        <!-- ===== The shell: a top bar, the bench of bots, and the desk (the open page, and the bot sheet when asked) ===== -->
+        <!-- ===== Workspace with a navigation header, team sidebar, and optional bot settings pane ===== -->
         <Grid x:Name="MainPanel" Visibility="Collapsed">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="216" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <!-- Top bar: the mark, the places, and what needs the owner -->
-            <Border Grid.ColumnSpan="2" Background="{StaticResource Chrome}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Height="54">
+            <Border Grid.ColumnSpan="3" Background="{StaticResource Chrome}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Height="54">
                 <DockPanel Margin="18,0,14,0">
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
                         <Image Source="{StaticResource BrandMark}" Width="26" Height="26" />
@@ -335,7 +335,11 @@
                     </Button>
 
                     <!-- The places, as tabs. The open bot's page is the bench below. -->
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False" Margin="0,0,8,0">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False"
+                                  PreviewMouseWheel="OnTabStripWheel" Margin="0,0,8,0">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource TabStripBar}" />
+                    </ScrollViewer.Resources>
                     <StackPanel Orientation="Horizontal">
                         <RadioButton x:Name="NavInbox" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav" IsChecked="True"
                                      AutomationProperties.Name="Conversations">
@@ -350,8 +354,8 @@
                                      ToolTip="Dispatch: deploy tasks in one click, watch queues across your computers, and view your Kindred Circle"
                                      AutomationProperties.Name="Dispatch">
                             <DockPanel>
-                                <Border x:Name="DispatchNavBadge" DockPanel.Dock="Right" Background="{StaticResource GoldDim}"
-                                        CornerRadius="8" Padding="7,1" Margin="8,0,0,0" Visibility="Collapsed">
+                                <Border x:Name="DispatchNavBadge" DockPanel.Dock="Right" Style="{StaticResource StatusPill}"
+                                        Background="{StaticResource GoldDim}" Padding="7,1" Margin="7,0,0,0" Visibility="Collapsed">
                                     <TextBlock x:Name="DispatchNavCount" Text="0" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
                                 </Border>
                                 <TextBlock Text="Dispatch" />
@@ -360,8 +364,8 @@
                         <RadioButton x:Name="NavLiveWork" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
                                      AutomationProperties.Name="Live work">
                             <DockPanel>
-                                <Border x:Name="LiveWorkNavBadge" DockPanel.Dock="Right" Background="{StaticResource GoldDim}"
-                                        CornerRadius="8" Padding="7,1" Margin="8,0,0,0" Visibility="Collapsed">
+                                <Border x:Name="LiveWorkNavBadge" DockPanel.Dock="Right" Style="{StaticResource StatusPill}"
+                                        Background="{StaticResource GoldDim}" Padding="7,1" Margin="7,0,0,0" Visibility="Collapsed">
                                     <TextBlock x:Name="LiveWorkNavCount" Text="0" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
                                 </Border>
                                 <TextBlock Text="Live work" />
@@ -371,8 +375,8 @@
                                      ToolTip="Work Board: crew tasks and review queue grouped by lane"
                                      AutomationProperties.Name="Work Board">
                             <DockPanel>
-                                <Border x:Name="WorkBoardNavBadge" DockPanel.Dock="Right" Background="{StaticResource AccentDim}"
-                                        CornerRadius="8" Padding="7,1" Margin="8,0,0,0" Visibility="Collapsed">
+                                <Border x:Name="WorkBoardNavBadge" DockPanel.Dock="Right" Style="{StaticResource StatusPill}"
+                                        Background="{StaticResource AccentDim}" Padding="7,1" Margin="7,0,0,0" Visibility="Collapsed">
                                     <TextBlock x:Name="WorkBoardNavCount" Text="0" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AccentHi}" />
                                 </Border>
                                 <TextBlock Text="Work Board" />
@@ -408,13 +412,13 @@
                 </DockPanel>
             </Border>
 
-            <!-- The bench: every bot as a card, side by side, grouped the owner's way. A group is just a name on a bot. -->
-            <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
-                <DockPanel Margin="0,12,0,4">
-                    <StackPanel DockPanel.Dock="Left" Width="188" Margin="18,0,14,0">
+            <!-- The team stays beside the workspace while you switch places. -->
+            <Border Grid.Row="1" Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+                <DockPanel Margin="0,16,0,12">
+                    <StackPanel DockPanel.Dock="Top" Margin="14,0,14,14">
                         <Button Style="{StaticResource Ghost}" Click="OnInboxLabelClick" HorizontalAlignment="Left" Padding="2,0"
                                 ToolTip="Open the chief's inbox" AutomationProperties.Name="Inbox">
-                            <TextBlock Text="Inbox" FontFamily="{StaticResource Serif}" FontSize="17" />
+                            <TextBlock Text="Inbox" FontFamily="{StaticResource Serif}" FontSize="21" />
                         </Button>
                         <Grid Margin="0,9,0,0">
                             <TextBox x:Name="Search" Tag="Search the team" Padding="30,6,8,6" TextChanged="OnSearch"
@@ -424,42 +428,33 @@
                             </Viewbox>
                         </Grid>
                     </StackPanel>
-                    <ScrollViewer x:Name="Bench" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
-                                  PreviewMouseWheel="OnBenchWheel" Focusable="False" Padding="0,0,14,6">
-                        <ScrollViewer.Resources>
-                            <Style TargetType="ScrollBar" BasedOn="{StaticResource BenchBar}" />
-                        </ScrollViewer.Resources>
-                        <StackPanel Orientation="Horizontal">
+                    <ScrollViewer x:Name="Bench" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                                  Focusable="False" Padding="14,0,8,6">
+                        <StackPanel>
                             <!-- The team, grouped the owner's way. A group is just a name on a bot. -->
                             <ItemsControl x:Name="BotGroups" Focusable="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:GroupRow}">
-                                        <StackPanel Margin="0,0,18,0">
+                                        <StackPanel Margin="0,0,0,16">
                                             <!-- The group's name over its cards, on a hairline that runs the group's width -->
                                             <DockPanel Margin="1,0,0,6">
                                                 <TextBlock Style="{StaticResource Label}" Text="{Binding Title}" Foreground="{StaticResource TextDim}" />
                                                 <Border Height="1" Background="{StaticResource Line}" VerticalAlignment="Center" Margin="9,1,0,0" />
                                             </DockPanel>
                                             <ItemsControl ItemsSource="{Binding Bots}" Focusable="False">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate DataType="{x:Type local:BotRow}">
-                                                        <Grid Width="222" Margin="0,0,8,0">
+                                                        <Grid Margin="0,0,0,6">
                                                             <Button Style="{StaticResource BotRowButton}" Click="OnBotClick" Background="{Binding RowBrush}"
-                                                                    BorderBrush="{StaticResource Line}" Padding="10,9"
+                                                                    BorderBrush="{StaticResource Line}" Padding="10,8"
                                                                     ToolTip="{Binding FaceHelp}"
                                                                     AutomationProperties.Name="{Binding AutomationName}"
                                                                     AutomationProperties.HelpText="{Binding FaceHelp}">
                                                                 <DockPanel Margin="0,0,22,0">
-                                                                    <Button Style="{StaticResource Ghost}" Click="OnBotAvatarClick" Padding="0" Margin="0,0,10,0" VerticalAlignment="Center"
+                                                                    <Button Style="{StaticResource Ghost}" Click="OnBotAvatarClick" Padding="0" Margin="0,0,8,0" VerticalAlignment="Center"
                                                                             Cursor="Hand" ToolTip="Customize avatar and settings"
                                                                             AutomationProperties.Name="{Binding Name, StringFormat='Customize {0} avatar'}">
-                                                                        <Image Source="{Binding Avatar}" Width="46" Height="46" />
+                                                                        <Image Source="{Binding Avatar}" Width="34" Height="34" />
                                                                     </Button>
                                                                     <StackPanel VerticalAlignment="Center">
                                                                         <DockPanel>
@@ -485,8 +480,8 @@
                                                                     </StackPanel>
                                                                 </DockPanel>
                                                             </Button>
-                                                            <!-- The open bot's card wears a gold rule along its top edge -->
-                                                            <Border Height="2" VerticalAlignment="Top" Margin="7,0" CornerRadius="1" Background="{Binding Rule}"
+                                                            <!-- The copper rail echoes the active top tab. -->
+                                                            <Border Width="2" HorizontalAlignment="Left" Margin="0,7" CornerRadius="1" Background="{Binding Rule}"
                                                                     IsHitTestVisible="False" />
                                                             <!-- Always visible: the way into this bot's settings sheet. -->
                                                             <Button Style="{StaticResource Ghost}" Click="OnBotSettingsClick" Padding="5" Margin="0,5,5,0"
@@ -503,8 +498,8 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock x:Name="NoBotMatch" Style="{StaticResource Dim}" Text="No bot matches that search."
-                                       Margin="4,22,18,0" FontSize="12.5" Visibility="Collapsed" />
-                            <TextBlock x:Name="TeamNote" Foreground="{StaticResource TextFaint}" FontSize="12" Margin="4,22,18,0" TextWrapping="Wrap"
+                                       Margin="2,4,6,0" FontSize="12.5" Visibility="Collapsed" />
+                            <TextBlock x:Name="TeamNote" Foreground="{StaticResource TextFaint}" FontSize="12" Margin="2,4,6,0" TextWrapping="Wrap"
                                        MaxWidth="380" Visibility="Collapsed" />
                         </StackPanel>
                     </ScrollViewer>
@@ -512,7 +507,7 @@
             </Border>
 
             <!-- Main pane -->
-            <DockPanel Grid.Row="2">
+            <DockPanel Grid.Row="1" Grid.Column="1">
                 <!-- Always-visible Live work strip + STOP ALL on the main screen -->
                 <Border x:Name="LiveWorkBar" DockPanel.Dock="Top" Background="{StaticResource SidebarBg}"
                         BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,7">
@@ -1079,8 +1074,7 @@
                             <StackPanel>
                                 <DockPanel>
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                                                CornerRadius="3" Padding="7,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <Border Style="{StaticResource StatusPill}" Margin="0,0,8,0">
                                             <TextBlock x:Name="ChatLiveProgressSource" Text="↻ Polling fallback" Foreground="{StaticResource TextDim}" FontSize="11" />
                                         </Border>
                                         <Button Style="{StaticResource Ghost}" Content="Pop out" Click="OnPopOutChatLiveProgress"
@@ -1094,7 +1088,9 @@
                                 </DockPanel>
                                 <Expander x:Name="ChatLiveProgressExpander" IsExpanded="True" Margin="0,6,0,0" Foreground="{StaticResource Text}">
                                     <Expander.Header>
-                                        <TextBlock x:Name="ChatLiveProgressStepsHeader" Text="0 steps" FontSize="12" Foreground="{StaticResource TextDim}" />
+                                        <Border Style="{StaticResource StatusPill}" Padding="8,2">
+                                            <TextBlock x:Name="ChatLiveProgressStepsHeader" Text="0 steps" />
+                                        </Border>
                                     </Expander.Header>
                                     <ItemsControl x:Name="ChatLiveProgressSteps" Focusable="False" Margin="0,6,0,0">
                                         <ItemsControl.ItemTemplate>
@@ -3325,7 +3321,7 @@
             </DockPanel>
 
             <!-- ===== The bot sheet: one bot, collapsible sections. Inset over the desk, opened on demand ===== -->
-            <Border x:Name="DetailPanel" Grid.Row="2" Grid.Column="1" Width="410" Style="{StaticResource Sheet}" Margin="0,12,12,12"
+            <Border x:Name="DetailPanel" Grid.Row="1" Grid.Column="2" Width="410" Style="{StaticResource Sheet}" Margin="0,12,12,12"
                     Visibility="Collapsed">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="16,14,10,8">
@@ -3501,7 +3497,7 @@
                                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                             <Button x:Name="SaveIdentity" Style="{StaticResource Primary}" Content="Save" Click="OnSaveIdentity" IsEnabled="False"
                                                     AutomationProperties.Name="Save identity" />
-                                            <TextBlock x:Name="SavedIdentity" Text="Saved." Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                            <TextBlock x:Name="SavedIdentity" Text="Saved." Foreground="{StaticResource Accent}" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" Margin="12,0,0,0"
                                                        Visibility="Collapsed" />
                                         </StackPanel>
                                     </StackPanel>
@@ -4573,72 +4569,96 @@
         </Grid>
 
         <!-- ===== App-level settings: how the app behaves, not any one bot's panel ===== -->
-        <Grid x:Name="SettingsOverlay" Visibility="Collapsed" Background="#C00B0C0E">
-            <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" Width="740" MaxHeight="700"
-                    VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24,20">
+        <Grid x:Name="SettingsOverlay" Visibility="Collapsed" Background="{StaticResource Scrim}"
+              KeyboardNavigation.TabNavigation="Cycle">
+            <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    CornerRadius="14" MaxWidth="768" MaxHeight="732" Margin="30,22" VerticalAlignment="Stretch">
                 <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnSettingsClose" Padding="6" AutomationProperties.Name="Close app settings">
-                            <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
-                        </Button>
-                        <TextBlock Text="Settings" FontFamily="{StaticResource Serif}" FontSize="20" />
-                    </DockPanel>
+                    <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"
+                            CornerRadius="14,14,0,0" Padding="26,19,20,17">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#332631" Offset="0" />
+                                <GradientStop Color="#211E2A" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <DockPanel>
+                            <Button x:Name="SettingsCloseButton" DockPanel.Dock="Right" Style="{StaticResource Ghost}"
+                                    Click="OnSettingsClose" Padding="8" VerticalAlignment="Center" AutomationProperties.Name="Close app settings">
+                                <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
+                            </Button>
+                            <TextBlock Text="Settings" Style="{StaticResource Heading}" FontSize="30"
+                                       AutomationProperties.HeadingLevel="Level1" />
+                        </DockPanel>
+                    </Border>
 
-                    <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                    <TextBlock x:Name="ConnectorRelayFeedback" DockPanel.Dock="Bottom" FontSize="14" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Margin="26,0,26,16" Visibility="Collapsed" />
+                    <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="26,20,20,22">
                         <StackPanel>
-                            <TextBlock Text="THREADS" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextFaint}" Margin="0,0,0,8" />
-                            <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="14,12" Margin="0,0,0,18">
-                                <StackPanel>
-                                    <TextBlock Text="Open threads per bot" FontWeight="SemiBold" />
-                                    <TextBlock Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" Margin="0,2,0,10"
-                                               Text="Blocks new threads once a bot has this many open at once. 1 to 20." />
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBox x:Name="SettingsMaxThreads" Width="70" TextChanged="OnSettingsMaxThreadsChanged" AutomationProperties.Name="Open threads per bot" />
-                                        <Button x:Name="SettingsSave" Content="Save" Style="{StaticResource Primary}" Click="OnSettingsSave" IsEnabled="False"
-                                                Padding="14,6" Margin="10,0,0,0" />
-                                        <TextBlock x:Name="SettingsSaved" Text="Saved." Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed" />
+                            <TextBlock Text="Conversations" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8"
+                                       AutomationProperties.HeadingLevel="Level2" />
+                            <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                    CornerRadius="10" Padding="16" Margin="0,0,0,22">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                                        <TextBox x:Name="SettingsMaxThreads" Width="62" MinHeight="36" VerticalContentAlignment="Center"
+                                                 TextChanged="OnSettingsMaxThreadsChanged" AutomationProperties.Name="Open threads per bot" />
+                                        <Button x:Name="SettingsSave" Content="Save" Style="{StaticResource Primary}" Click="OnSettingsSave"
+                                                IsEnabled="False" MinHeight="36" Padding="14,6" Margin="8,0,0,0" />
                                     </StackPanel>
-                                    <TextBlock x:Name="SettingsMaxThreadsError" Foreground="{StaticResource Bad}" FontSize="12.5" Margin="0,8,0,0" Visibility="Collapsed" />
-                                </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="Open threads per bot" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock Style="{StaticResource Dim}" FontSize="14" Margin="0,4,0,0"
+                                                   Text="Choose how many threads each bot can keep open at once (1 to 20)." />
+                                        <TextBlock x:Name="SettingsSaved" Text="Saved." Foreground="{StaticResource Accent}"
+                                                   Margin="0,6,0,0" Visibility="Collapsed" />
+                                        <TextBlock x:Name="SettingsMaxThreadsError" Foreground="{StaticResource Bad}" AutomationProperties.LiveSetting="Polite"
+                                                   FontSize="14" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+                                    </StackPanel>
+                                </DockPanel>
                             </Border>
 
-                            <TextBlock Text="CONNECTORS" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextFaint}" Margin="0,0,0,4" />
-                            <TextBlock x:Name="SettingsConnectorsSummary" Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,10"
-                                       Text="Nothing is connected yet — sign in below to turn one on. Every bot's abilities start off until you choose them." />
-                            <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="14,12" Margin="0,0,0,12">
+                            <TextBlock Text="Connected apps" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,6"
+                                       AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="SettingsConnectorsSummary" Style="{StaticResource Dim}" FontSize="14" Margin="0,0,0,12"
+                                       Text="Choose an app below to connect it, then decide which bots can use it." />
+                            <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                    CornerRadius="10" Padding="16" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Text="Android phone relay (SMS &amp; Phone calls)" FontWeight="SemiBold" />
-                                    <TextBlock Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,8"
-                                               Text="Your sign-ins are kept safely out of sight here — this screen only shows whether each one is connected. To turn on text messages and phone calls, open Settings → Connectors on your Android phone, then type the 6-digit code it shows you below." />
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBox x:Name="ConnectorRelayCode" Width="130" FontFamily="{StaticResource Mono}"
-                                                 AutomationProperties.Name="6-digit Android relay pairing code" Tag="Enter the 6-digit code" />
-                                        <Button x:Name="ConnectorPairRelayButton" Content="Confirm 6-digit code" Style="{StaticResource Primary}"
-                                                Click="OnConnectorPairRelay" Padding="12,6" Margin="10,0,0,0"
+                                    <TextBlock Text="Android phone" FontSize="16" FontWeight="SemiBold" />
+                                    <TextBlock Style="{StaticResource Dim}" FontSize="14" Margin="0,4,0,12"
+                                               Text="To use text messages and calls, open Connectors in the Android app’s Settings. Enter the six-digit code it shows you." />
+                                    <WrapPanel>
+                                        <PasswordBox x:Name="ConnectorRelayCode" Width="126" MinHeight="36" MaxLength="6"
+                                                     FontFamily="{StaticResource Mono}" Padding="10,5" Margin="0,0,8,4"
+                                                     AutomationProperties.Name="6-digit Android relay pairing code" />
+                                        <Button x:Name="ConnectorPairRelayButton" Content="Pair phone" Style="{StaticResource Primary}"
+                                                Click="OnConnectorPairRelay" MinHeight="36" Padding="14,6" Margin="0,0,8,4"
                                                 AutomationProperties.Name="Confirm Android phone relay pairing code" />
-                                        <Button x:Name="ConnectorRevokeRelayButton" Content="Revoke phone relay" Style="{StaticResource Ghost}"
-                                                Click="OnConnectorRevokeRelay" Padding="12,6" Margin="8,0,0,0" IsEnabled="False"
+                                        <Button x:Name="ConnectorRevokeRelayButton" Content="Disconnect phone" Style="{StaticResource Ghost}"
+                                                Click="OnConnectorRevokeRelay" MinHeight="36" Padding="12,6" Margin="0,0,0,4" Visibility="Collapsed"
                                                 AutomationProperties.Name="Revoke Android phone relay" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="ConnectorRelayFeedback" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+                                    </WrapPanel>
                                 </StackPanel>
                             </Border>
 
                             <Border x:Name="ConnectorSignInBanner" Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="1"
-                                    CornerRadius="4" Padding="14,12" Margin="0,0,0,12" Visibility="Collapsed"
+                                    CornerRadius="10" Padding="16" Margin="0,0,0,12" Visibility="Collapsed"
                                     AutomationProperties.Name="In-app connector sign-in">
                                 <StackPanel>
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Cancel" Click="OnConnectorCancelSignIn"
-                                                Padding="8,3" FontSize="12" AutomationProperties.Name="Cancel connector sign-in" />
+                                                Padding="8,3" FontSize="14" AutomationProperties.Name="Cancel connector sign-in" />
                                         <TextBlock x:Name="ConnectorSignInTitle" Text="Finish signing in" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
                                     </DockPanel>
-                                    <TextBlock x:Name="ConnectorSignInDetail" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8"
-                                               Text="Complete sign-in in your browser. You'll never be asked to paste a password or key into chat — it's kept safely on this computer." />
+                                    <TextBlock x:Name="ConnectorSignInDetail" Style="{StaticResource Dim}" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,8"
+                                               Text="Finish signing in on the app’s website, then check your sign-in here." />
                                     <Border x:Name="ConnectorDeviceCodeBox" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
                                             CornerRadius="4" Padding="10,8" Margin="0,0,0,8" Visibility="Collapsed">
                                         <StackPanel>
-                                            <TextBlock Text="ONE-TIME DEVICE CODE" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource TextFaint}" />
+                                            <TextBlock Text="One-time code" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextFaint}" />
                                             <TextBlock x:Name="ConnectorDeviceCodeText" FontFamily="{StaticResource Mono}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
                                         </StackPanel>
                                     </Border>
@@ -4646,12 +4666,12 @@
                                         <Button x:Name="ConnectorOpenBrowserButton" Content="Open sign-in page" Style="{StaticResource Primary}"
                                                 Click="OnConnectorOpenSignInUrl" Padding="12,5" Margin="0,0,8,4"
                                                 AutomationProperties.Name="Open connector sign-in page in browser" />
-                                        <Button x:Name="ConnectorCheckSignInButton" Content="I finished signing in ? check status"
+                                        <Button x:Name="ConnectorCheckSignInButton" Content="Check sign-in"
                                                 Click="OnConnectorPollSignIn" Padding="12,5" Margin="0,0,8,4"
                                                 AutomationProperties.Name="Check connector sign-in status" />
                                     </WrapPanel>
-                                    <TextBlock Text="If your provider gave you a one-time callback code, enter it below (masked ? never paste codes in chat):"
-                                               Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                    <TextBlock Text="If the sign-in page gave you a code, enter it here."
+                                               Style="{StaticResource Dim}" FontSize="14" TextWrapping="Wrap" Margin="0,0,0,4" />
                                     <StackPanel Orientation="Horizontal">
                                         <PasswordBox x:Name="ConnectorAuthCodeBox" Width="220" Padding="6,4"
                                                      AutomationProperties.Name="One-time connector sign-in code" />
@@ -4665,22 +4685,24 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:ConnectorRow}">
                                         <Border Background="{StaticResource Bg}" BorderBrush="{Binding CardBorder}" BorderThickness="1"
-                                                CornerRadius="4" Padding="14,12" Margin="0,0,0,10"
+                                                CornerRadius="10" Padding="16" Margin="0,0,0,12"
                                                 AutomationProperties.Name="{Binding AutomationName}">
                                             <StackPanel>
                                                 <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding StatusBadge}" Foreground="{Binding StatusBrush}"
-                                                               FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" />
+                                                    <Border DockPanel.Dock="Right" Style="{StaticResource StatusPill}" Margin="10,0,0,0">
+                                                        <TextBlock Text="{Binding StatusBadge}" Foreground="{Binding StatusBrush}" />
+                                                    </Border>
                                                     <StackPanel>
-                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" />
-                                                        <TextBlock Text="{Binding Category}" Foreground="{StaticResource TextFaint}" FontSize="11.5" />
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="16" />
+                                                        <TextBlock Text="{Binding Category}" Foreground="{StaticResource TextDim}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0" />
                                                     </StackPanel>
                                                 </DockPanel>
 
-                                                <TextBlock Text="{Binding StatusLine}" Foreground="{StaticResource TextDim}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,6" />
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                <TextBlock Text="{Binding StatusLine}" Foreground="{StaticResource TextDim}" FontSize="14" TextWrapping="Wrap" Margin="0,6,0,0"
+                                                           Visibility="{Binding HasStatusLine, Converter={StaticResource Show}}" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,8,0,8">
                                                     <Button Content="Sign in to connect" Style="{StaticResource Primary}" Click="OnConnectorSignIn"
-                                                            Padding="12,5" Margin="0,0,8,0"
+                                                            Padding="14,6" MinHeight="36" Margin="0,0,8,0"
                                                             Visibility="{Binding CanSignIn, Converter={StaticResource Show}}"
                                                             AutomationProperties.Name="{Binding SignInAutomationName}" />
                                                     <Button Content="Disconnect" Style="{StaticResource Ghost}" Click="OnConnectorDisconnect"
@@ -4688,18 +4710,18 @@
                                                             Visibility="{Binding CanDisconnect, Converter={StaticResource Show}}"
                                                             AutomationProperties.Name="{Binding DisconnectAutomationName}" />
                                                 </StackPanel>
-                                                <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Text}">
-                                                    <Run Text="Read: " FontWeight="SemiBold" /><Run Text="{Binding ReadSummary, Mode=OneWay}" />
+                                                <TextBlock FontSize="14" TextWrapping="Wrap" Foreground="{StaticResource Text}">
+                                                    <Run Text="Can look up: " FontWeight="SemiBold" /><Run Text="{Binding ReadSummary, Mode=OneWay}" />
                                                 </TextBlock>
-                                                <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource TextDim}" Margin="0,2,0,0">
-                                                    <Run Text="Needs your OK first: " FontWeight="SemiBold" /><Run Text="{Binding WriteSummary, Mode=OneWay}" />
+                                                <TextBlock FontSize="14" TextWrapping="Wrap" Foreground="{StaticResource TextDim}" Margin="0,2,0,0">
+                                                    <Run Text="Ask before taking action: " FontWeight="SemiBold" /><Run Text="{Binding WriteSummary, Mode=OneWay}" />
                                                 </TextBlock>
 
                                                 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Warn}" BorderThickness="1"
                                                         CornerRadius="4" Padding="10,8" Margin="0,8,0,0"
                                                         Visibility="{Binding IsBlocked, Converter={StaticResource Show}}">
                                                     <StackPanel>
-                                                        <TextBlock Text="{Binding BlockedReason}" Foreground="{StaticResource Warn}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                                        <TextBlock Text="{Binding BlockedReason}" Foreground="{StaticResource Warn}" FontSize="14" TextWrapping="Wrap" Margin="0,0,0,6" />
                                                         <ItemsControl ItemsSource="{Binding Alternatives}" Visibility="{Binding HasAlternatives, Converter={StaticResource Show}}">
                                                             <ItemsControl.ItemsPanel>
                                                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
@@ -4707,7 +4729,7 @@
                                                             <ItemsControl.ItemTemplate>
                                                                 <DataTemplate DataType="{x:Type local:ConnectorAltRow}">
                                                                     <Button Content="{Binding Label}" Click="OnConnectorAlternative"
-                                                                            ToolTip="{Binding Detail}" Padding="10,4" Margin="0,0,8,6"
+                                                                            Style="{StaticResource Ghost}" ToolTip="{Binding Detail}" Padding="10,4" Margin="0,0,8,6"
                                                                             AutomationProperties.Name="{Binding AutomationName}" />
                                                                 </DataTemplate>
                                                             </ItemsControl.ItemTemplate>
@@ -4716,7 +4738,7 @@
                                                 </Border>
 
                                                 <Border Height="1" Background="{StaticResource Line}" Margin="0,10,0,8" />
-                                                <TextBlock Text="{Binding PerBotSummary}" Foreground="{StaticResource TextDim}" FontSize="11.5" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding PerBotSummary}" Foreground="{StaticResource TextDim}" FontSize="13.5" TextWrapping="Wrap" />
                                                 <ItemsControl ItemsSource="{Binding BotLinks}" Margin="0,6,0,0"
                                                               Visibility="{Binding HasBotLinks, Converter={StaticResource Show}}">
                                                     <ItemsControl.ItemsPanel>
@@ -4731,8 +4753,8 @@
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
 
-                                                <Expander Header="{Binding SetupHeader}" Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="0,4,0,0">
-                                                    <TextBlock Text="{Binding SetupStepsText}" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="4,6,0,2" />
+                                                <Expander Header="{Binding SetupHeader}" Foreground="{StaticResource TextDim}" FontSize="13.5" Margin="0,4,0,0">
+                                                    <TextBlock Text="{Binding SetupStepsText}" Style="{StaticResource Dim}" FontSize="14" TextWrapping="Wrap" Margin="4,6,0,2" />
                                                 </Expander>
                                             </StackPanel>
                                         </Border>

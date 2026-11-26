@@ -76,7 +76,8 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         var on = 1;
         _ = DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int));          // DWMWA_USE_IMMERSIVE_DARK_MODE
-        var caption = 0x00151210;                                          // #101215 (the top bar) as 0x00BBGGRR
+        var chrome = ((System.Windows.Media.SolidColorBrush)FindResource("Chrome")).Color;
+        var caption = chrome.R | (chrome.G << 8) | (chrome.B << 16);         // COLORREF is 0x00BBGGRR
         _ = DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));     // DWMWA_CAPTION_COLOR (Windows 11)
         InitOsNotifierHook();
     }
@@ -342,7 +343,7 @@ public partial class MainWindow : Window
 
     // ----- getting around -----
 
-    private void Go(View view)
+    private void Go(View view, bool returning = false)
     {
         var leaving = _view;
         _view = view;
@@ -384,7 +385,7 @@ public partial class MainWindow : Window
         ComposerBox.BorderBrush = (System.Windows.Media.Brush)FindResource(privateHere ? "Gold" : "Line");
         _chatSignature = "";
         Render();
-        if (leaving != view) AnimateViewIn(PanelFor(view));
+        AnimateNavigation(leaving, view, returning);
     }
 
     private FrameworkElement? PanelFor(View view) => view switch
@@ -961,7 +962,8 @@ public partial class MainWindow
             if (DialogCheckbox.IsChecked == true) { _prefs.PrivateTabSkipCloseWarning = true; _prefs.Save(); }
         }
         _crew.ClosePrivateTab();
-        Go(View.Chief);
+        Go(View.Chief, returning: true);
+        NavInbox.Focus();
     }
 
     private void OnBrainButton(object sender, RoutedEventArgs e)

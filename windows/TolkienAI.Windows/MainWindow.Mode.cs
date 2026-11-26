@@ -71,10 +71,10 @@ public partial class MainWindow
         ApplyPanelSearch();
     }
 
-    private void OnBenchWheel(object sender, MouseWheelEventArgs e)
+    private void OnTabStripWheel(object sender, MouseWheelEventArgs e)
     {
-        if (sender is not ScrollViewer bench || bench.ScrollableWidth <= 0) return;
-        bench.ScrollToHorizontalOffset(bench.HorizontalOffset - e.Delta);
+        if (sender is not ScrollViewer strip || strip.ScrollableWidth <= 0) return;
+        strip.ScrollToHorizontalOffset(strip.HorizontalOffset - e.Delta);
         e.Handled = true;
     }
 }

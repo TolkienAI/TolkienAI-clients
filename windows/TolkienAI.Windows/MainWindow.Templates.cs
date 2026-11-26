@@ -94,9 +94,18 @@ public partial class MainWindow
 
     private void OnTemplateTab(object sender, RoutedEventArgs e)
     {
+        var previous = _templateTab;
         _templateTab = sender == TabImport ? TemplateTab.Import : sender == TabShare ? TemplateTab.Share : TemplateTab.Explore;
         Note(TemplatesNote, "");
         RenderTemplates();
+        if (previous == _templateTab) return;
+
+        AnimateViewIn(_templateTab switch
+        {
+            TemplateTab.Import => ImportPane,
+            TemplateTab.Share => SharePane,
+            _ => ExplorePane,
+        }, _templateTab > previous ? 5 : -5);
     }
 
     private void OnTemplateCategory(object sender, RoutedEventArgs e)

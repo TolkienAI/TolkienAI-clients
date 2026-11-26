@@ -61,14 +61,14 @@ public partial class MainWindow
         var connected = list.Count(c => c.Status == ConnectorStatus.Connected);
         if (SettingsConnectorsSummary is not null)
             SettingsConnectorsSummary.Text = connected == 0
-                ? "Nothing is connected yet — sign in below to turn one on. Every bot's abilities start off until you choose them."
+                ? "Choose an app below to connect it, then decide which bots can use it."
                 : connected < list.Count
-                    ? $"{connected} of {list.Count} connected — sign in below to add more. Every bot's abilities start off until you choose them."
-                    : $"All {list.Count} are connected. Every bot's abilities start off until you choose them.";
+                    ? $"{connected} of {list.Count} connected. Connect another app below or choose which bots can use one."
+                    : "All apps are connected. Choose which bots can use each one below.";
 
         var relayConnected = list.Any(c => c.IsPhoneRelay && c.Status == ConnectorStatus.Connected);
         if (ConnectorRevokeRelayButton is not null)
-            ConnectorRevokeRelayButton.IsEnabled = relayConnected || !string.IsNullOrWhiteSpace(ConnectorRelayCode?.Text);
+            ConnectorRevokeRelayButton.Visibility = relayConnected ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowConnectorFeedback(string message, bool isError = false)
@@ -77,14 +77,17 @@ public partial class MainWindow
         ConnectorRelayFeedback.Text = message;
         ConnectorRelayFeedback.Foreground = (System.Windows.Media.Brush)Application.Current.Resources[isError ? "Bad" : "Accent"];
         ConnectorRelayFeedback.Visibility = string.IsNullOrWhiteSpace(message) ? Visibility.Collapsed : Visibility.Visible;
+        if (ConnectorRelayFeedback.Visibility == Visibility.Visible) AnnounceSettingsChange(ConnectorRelayFeedback);
     }
 
     private async void OnConnectorPairRelay(object sender, RoutedEventArgs e)
     {
-        var raw = ConnectorRelayCode?.Text ?? "";
+        var raw = ConnectorRelayCode.Password;
+        ConnectorRelayCode.Clear();
         if (!RelayPairingCodeValidator.IsValid(raw))
         {
-            ShowConnectorFeedback("Enter the 6-digit pairing code shown on your Android phone (Settings → Connectors).", isError: true);
+            ShowConnectorFeedback("Enter the six-digit code shown in the Android app’s Settings under Connectors.", isError: true);
+            ConnectorRelayCode.Focus();
             return;
         }
         if (_client is null || string.IsNullOrEmpty(Token))
@@ -96,13 +99,12 @@ public partial class MainWindow
         {
             ConnectorPairRelayButton.IsEnabled = false;
             await _client.PairPhoneRelayAsync(Token, raw);
-            if (ConnectorRelayCode is not null) ConnectorRelayCode.Text = "";
-            ShowConnectorFeedback("6-digit relay code confirmed. Finish pairing on your Android phone — it's kept securely on the phone.");
+            ShowConnectorFeedback("Code accepted. Finish pairing in the Android app.");
             await LoadConnectorsAsync();
         }
         catch (ApiException ex) when (ex.HttpCode == 404)
         {
-            ShowConnectorFeedback("This service build does not expose /api/v1/connectors/relay/pair yet. Update the service to pair SMS & Calls relay.", isError: true);
+            ShowConnectorFeedback("Phone pairing needs a newer version of the TolkienAI service.", isError: true);
         }
         catch (Exception ex)
         {
@@ -121,12 +123,12 @@ public partial class MainWindow
         {
             ConnectorRevokeRelayButton.IsEnabled = false;
             await _client.RevokePhoneRelayAsync(Token);
-            ShowConnectorFeedback("Android phone relay revoked on the service. Your phone will clear its credential on its next check.");
+            ShowConnectorFeedback("Phone disconnected.");
             await LoadConnectorsAsync();
         }
         catch (ApiException ex) when (ex.HttpCode == 404)
         {
-            ShowConnectorFeedback("Phone relay revoke endpoint is not enabled on this service build yet.", isError: true);
+            ShowConnectorFeedback("Disconnecting the phone needs a newer version of the TolkienAI service.", isError: true);
         }
         catch (Exception ex)
         {
@@ -141,7 +143,7 @@ public partial class MainWindow
     private async void OnConnectorOpenBotPermissions(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: ConnectorBotLink link }) return;
-        SettingsOverlay.Visibility = Visibility.Collapsed;
+        CloseAppSettings();
         await ShowPanelAsync(link.BotId);
         CardPermissions?.BringIntoView();
     }
@@ -272,7 +274,7 @@ public partial class MainWindow
         if (active is null || _client is null || string.IsNullOrEmpty(Token)) return;
         if (string.IsNullOrEmpty(code))
         {
-            ShowConnectorFeedback("Enter the one-time callback code from your browser first.", isError: true);
+            ShowConnectorFeedback("Enter the code shown on the sign-in page.", isError: true);
             return;
         }
         try

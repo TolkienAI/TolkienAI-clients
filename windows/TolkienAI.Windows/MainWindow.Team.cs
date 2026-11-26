@@ -207,7 +207,8 @@ public partial class MainWindow
         if (_crew is null) return;
         _openBotSeq++;
         _crew.CloseThread();
-        Go(View.Threads);
+        Go(View.Threads, returning: true);
+        NewThreadButton.Focus();
     }
 
     // ----- team map: department cards holding bot cards -----
