@@ -4604,15 +4604,15 @@
 
                             <TextBlock Text="CONNECTORS" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextFaint}" Margin="0,0,0,4" />
                             <TextBlock x:Name="SettingsConnectorsSummary" Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,10"
-                                       Text="0 of 6 connected · Abilities start OFF per bot · Writes wait for your approval" />
+                                       Text="Nothing is connected yet — sign in below to turn one on. Every bot's abilities start off until you choose them." />
                             <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="14,12" Margin="0,0,0,12">
                                 <StackPanel>
                                     <TextBlock Text="Android phone relay (SMS &amp; Phone calls)" FontWeight="SemiBold" />
                                     <TextBlock Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,8"
-                                               Text="OAuth and Slack tokens stay inside the service vault — desktop shows status only. To connect SMS and Phone calls, generate a 6-digit pairing code on your Android phone (Settings → Connectors) and confirm it here." />
+                                               Text="Your sign-ins are kept safely out of sight here — this screen only shows whether each one is connected. To turn on text messages and phone calls, open Settings → Connectors on your Android phone, then type the 6-digit code it shows you below." />
                                     <StackPanel Orientation="Horizontal">
                                         <TextBox x:Name="ConnectorRelayCode" Width="130" FontFamily="{StaticResource Mono}"
-                                                 AutomationProperties.Name="6-digit Android relay pairing code" Tag="123456" />
+                                                 AutomationProperties.Name="6-digit Android relay pairing code" Tag="Enter the 6-digit code" />
                                         <Button x:Name="ConnectorPairRelayButton" Content="Confirm 6-digit code" Style="{StaticResource Primary}"
                                                 Click="OnConnectorPairRelay" Padding="12,6" Margin="10,0,0,0"
                                                 AutomationProperties.Name="Confirm Android phone relay pairing code" />
@@ -4634,7 +4634,7 @@
                                         <TextBlock x:Name="ConnectorSignInTitle" Text="Finish signing in" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
                                     </DockPanel>
                                     <TextBlock x:Name="ConnectorSignInDetail" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8"
-                                               Text="Complete sign-in in your browser. No keys are ever pasted in chat; credentials are stored in Windows Credential Manager or your service vault." />
+                                               Text="Complete sign-in in your browser. You'll never be asked to paste a password or key into chat — it's kept safely on this computer." />
                                     <Border x:Name="ConnectorDeviceCodeBox" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
                                             CornerRadius="4" Padding="10,8" Margin="0,0,0,8" Visibility="Collapsed">
                                         <StackPanel>
@@ -4692,7 +4692,7 @@
                                                     <Run Text="Read: " FontWeight="SemiBold" /><Run Text="{Binding ReadSummary, Mode=OneWay}" />
                                                 </TextBlock>
                                                 <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource TextDim}" Margin="0,2,0,0">
-                                                    <Run Text="Write (approval-gated): " FontWeight="SemiBold" /><Run Text="{Binding WriteSummary, Mode=OneWay}" />
+                                                    <Run Text="Needs your OK first: " FontWeight="SemiBold" /><Run Text="{Binding WriteSummary, Mode=OneWay}" />
                                                 </TextBlock>
 
                                                 <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Warn}" BorderThickness="1"

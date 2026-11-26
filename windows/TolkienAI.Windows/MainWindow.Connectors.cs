@@ -60,7 +60,11 @@ public partial class MainWindow
 
         var connected = list.Count(c => c.Status == ConnectorStatus.Connected);
         if (SettingsConnectorsSummary is not null)
-            SettingsConnectorsSummary.Text = $"{connected} of {list.Count} connected · Abilities start OFF per bot · Writes wait for your approval";
+            SettingsConnectorsSummary.Text = connected == 0
+                ? "Nothing is connected yet — sign in below to turn one on. Every bot's abilities start off until you choose them."
+                : connected < list.Count
+                    ? $"{connected} of {list.Count} connected — sign in below to add more. Every bot's abilities start off until you choose them."
+                    : $"All {list.Count} are connected. Every bot's abilities start off until you choose them.";
 
         var relayConnected = list.Any(c => c.IsPhoneRelay && c.Status == ConnectorStatus.Connected);
         if (ConnectorRevokeRelayButton is not null)
@@ -201,7 +205,7 @@ public partial class MainWindow
         if (ConnectorSignInBanner is null) return;
         ConnectorSignInTitle.Text = $"Sign in to {name}";
         ConnectorSignInDetail.Text = string.IsNullOrWhiteSpace(start.Note)
-            ? $"Complete {name} sign-in in your browser. Tools stay OFF per bot until you enable them, and every write waits for your approval. Credentials stay in Windows Credential Manager or your service vault ? never in chat."
+            ? $"Complete {name} sign-in in your browser. Each bot's abilities stay off until you turn them on, and anything that writes waits for your OK first. You'll never be asked to paste a password or key into chat — it's kept safely on this computer."
             : start.Note;
         if (ConnectorDeviceCodeBox is not null && ConnectorDeviceCodeText is not null)
         {
@@ -298,7 +302,7 @@ public partial class MainWindow
             }
             HideSignInBanner();
             var acct = string.IsNullOrWhiteSpace(res.Account) ? "" : $" ({res.Account})";
-            ShowConnectorFeedback($"{name} connected{acct}. Tools remain OFF per bot until you enable them in Bot Settings ? Permissions, and writes remain approval-gated.");
+            ShowConnectorFeedback($"{name} connected{acct}. Each bot's abilities stay off until you turn them on in Bot Settings > Permissions, and anything that writes still waits for your OK first.");
             await LoadConnectorsAsync();
             return;
         }

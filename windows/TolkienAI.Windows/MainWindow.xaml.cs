@@ -43,6 +43,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ApplyReducedMotionTheme();
         InitPanel();
         _voiceRecordingTimer.Tick += OnVoiceRecordingTick;
         // Contract: poll every 5 s while the app is open (bots, what is waiting for review, the open bot).
@@ -384,7 +385,24 @@ public partial class MainWindow : Window
         ComposerBox.BorderBrush = (System.Windows.Media.Brush)FindResource(privateHere ? "Gold" : "Line");
         _chatSignature = "";
         Render();
+        if (leaving != view) AnimateViewIn(PanelFor(view));
     }
+
+    private FrameworkElement? PanelFor(View view) => view switch
+    {
+        View.Chief or View.Thread or View.Private => ChatView,
+        View.Threads => ThreadsView,
+        View.Team => TeamView,
+        View.History => HistoryView,
+        View.Status => StatusView,
+        View.Templates => TemplatesView,
+        View.Dispatch => DispatchView,
+        View.LiveWork => LiveWorkView,
+        View.WorkBoard => WorkBoardView,
+        View.Vault => VaultView,
+        View.PairDevice => PairDeviceView,
+        _ => null,
+    };
 
     /// <summary>The chief's words about a task just handed over, shown at the top of that task's chat until dismissed.</summary>
     private void ShowNotice(string said)
