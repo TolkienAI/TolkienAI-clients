@@ -43,7 +43,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        ApplyReducedMotionTheme();
         InitPanel();
         _voiceRecordingTimer.Tick += OnVoiceRecordingTick;
         // Contract: poll every 5 s while the app is open (bots, what is waiting for review, the open bot).
