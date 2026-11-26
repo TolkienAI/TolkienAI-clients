@@ -482,7 +482,7 @@ private fun StaticOnboardingFallback(onContinue: () -> Unit, modifier: Modifier 
             textAlign = TextAlign.Center,
         )
         Text(
-            "On hardware you own. Nothing leaves your home.",
+            "On hardware you own. Nothing is kept anywhere but your home.",
             color = MotionMuted,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
