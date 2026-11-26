@@ -84,8 +84,9 @@ public partial class MainWindow
         WalkthroughBack.Visibility = _walkthroughStep == 0 ? Visibility.Collapsed : Visibility.Visible;
         var last = _walkthroughStep == WalkthroughSteps.Length - 1;
         WalkthroughNext.Content = last ? "Finish and turn tools on" : "Next";
-        WalkthroughNote.Text = last && !_walkthroughServiceAvailable
-            ? "This service does not have walkthrough controls yet, so Finish cannot turn tools on. You can still skip now and run the tour again after the service is updated."
+        WalkthroughNext.IsEnabled = true;
+        WalkthroughNote.Text = last && !_walkthroughServiceAvailable && _walkthroughState is null
+            ? "Tour ready. Connect to your service to turn tools on."
             : "";
     }
 
@@ -116,6 +117,7 @@ public partial class MainWindow
                 return;
             }
             _walkthroughState = state;
+            _walkthroughServiceAvailable = true;
             _prefs.WalkthroughDismissed = true;
             _prefs.Save();
             WalkthroughOverlay.Visibility = Visibility.Collapsed;
@@ -125,7 +127,7 @@ public partial class MainWindow
         catch (ApiException ex)
         {
             WalkthroughNote.Text = ex.HttpCode == 404
-                ? "This service needs the walkthrough update before it can turn tools on. They remain chat-only for now."
+                ? "This service does not have walkthrough controls yet, so Finish cannot turn tools on. You can still skip now and run the tour again after the service is updated."
                 : "Couldn't turn tools on yet. The walkthrough stays open and tools remain chat-only. " + ex.Message;
         }
         finally { WalkthroughNext.IsEnabled = true; }
@@ -140,5 +142,22 @@ public partial class MainWindow
         ShowToast("Skipped. Every bot stays chat-only until you turn tools on in its Settings.");
     }
 
-    private void OnShowWalkthroughAgain(object sender, RoutedEventArgs e) => BeginWalkthrough();
+    private async void OnShowWalkthroughAgain(object sender, RoutedEventArgs e)
+    {
+        if (_client is not null && _pairing is not null)
+        {
+            try
+            {
+                var state = await _client.WalkthroughAsync(Token);
+                _walkthroughState = state;
+                _walkthroughServiceAvailable = true;
+                RenderCreationWalkthroughGates();
+            }
+            catch (ApiException)
+            {
+                _walkthroughServiceAvailable = false;
+            }
+        }
+        BeginWalkthrough();
+    }
 }

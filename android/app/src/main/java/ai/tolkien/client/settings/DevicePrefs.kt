@@ -59,6 +59,26 @@ class DevicePrefs(context: Context) {
         get() = prefs.getString("wake_phrase", "Tolkien") ?: "Tolkien"
         set(v) { prefs.edit().putString("wake_phrase", v.ifBlank { "Tolkien" }).apply() }
 
+    /** Global read-aloud toggle on this phone: automatically speak assistant replies in chat. */
+    var globalReadAloud: Boolean
+        get() = prefs.getBoolean("read_aloud_global", false)
+        set(v) { prefs.edit().putBoolean("read_aloud_global", v).apply() }
+
+    /** Speech rate multiplier for text-to-speech read aloud: 0.5f to 2.0f, default 1.0f. */
+    var speechRate: Float
+        get() = prefs.getFloat("speech_rate", 1.0f).coerceIn(0.5f, 2.0f)
+        set(v) { prefs.edit().putFloat("speech_rate", v.coerceIn(0.5f, 2.0f)).apply() }
+
+    /** Default TTS voice name on this phone; "" = phone's system default voice. */
+    var defaultVoice: String
+        get() = prefs.getString("voice_default", "") ?: ""
+        set(v) { prefs.edit().putString("voice_default", v).apply() }
+
+    /** Specific TTS engine package name on this phone; "" = phone's system default engine. */
+    var ttsEngine: String
+        get() = prefs.getString("tts_engine", "") ?: ""
+        set(v) { prefs.edit().putString("tts_engine", v).apply() }
+
     fun readAloud(botId: String): Boolean = prefs.getBoolean("read_aloud.$botId", false)
     fun setReadAloud(botId: String, on: Boolean) = prefs.edit().putBoolean("read_aloud.$botId", on).apply()
 

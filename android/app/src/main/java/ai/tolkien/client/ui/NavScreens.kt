@@ -44,20 +44,29 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
+import ai.tolkien.client.voice.AndroidVoiceSettingsHelper
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -557,14 +566,100 @@ fun AppSettingsScreen(vm: AppViewModel, onUnpair: () -> Unit) {
     }
 }
 
-/** App-level Voice & alerts: whether notifications can show at all, which bots alert you, and where reading aloud stands. */
+/** App-level Voice & alerts: notifications, per-bot alerts, and out-of-the-box text-to-speech read-aloud. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlertsScreen(vm: AppViewModel) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var allowed by remember { mutableStateOf(vm.notificationsAllowed()) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     val needsAsk = Build.VERSION.SDK_INT >= 33
     val anyOn = vm.crew.bots.any { b -> AlertKind.entries.any { vm.alertOn(b.id, it) } }
+
+    var pickingVoice by remember { mutableStateOf(false) }
+    var globalRead by remember { mutableStateOf(vm.prefs.globalReadAloud) }
+    var defaultVoice by remember { mutableStateOf(vm.prefs.defaultVoice) }
+    var speechRate by remember { mutableStateOf(vm.prefs.speechRate) }
+    var ttsEngine by remember { mutableStateOf(vm.prefs.ttsEngine) }
+    val voices = rememberDeviceVoices(ttsEngine.ifBlank { null })
+    val engines = rememberDeviceEngines()
+
+    if (pickingVoice) {
+        ModalBottomSheet(
+            onDismissRequest = { pickingVoice = false },
+            containerColor = cs.surfaceContainerLow,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.85f).navigationBarsPadding(), contentPadding = ScreenPadding) {
+                item { Text("Default read-aloud voice", style = MaterialTheme.typography.titleLarge) }
+                item { Spacer(Modifier.height(8.dp)) }
+                if (engines.size > 1) {
+                    item { Text("SPEECH SYNTHESIS ENGINE", style = MaterialTheme.typography.labelMedium, color = cs.primary) }
+                    item {
+                        BrainChoice(
+                            title = "System default engine",
+                            detail = "Android's preferred speech synthesis engine",
+                            selected = ttsEngine.isBlank(),
+                            enabled = true,
+                        ) {
+                            ttsEngine = ""
+                            vm.setTtsEngine("")
+                        }
+                    }
+                    items(engines, key = { it.packageName }) { eng ->
+                        BrainChoice(
+                            title = eng.label,
+                            detail = eng.packageName + if (eng.isDefault) " · system default" else "",
+                            selected = ttsEngine == eng.packageName,
+                            enabled = true,
+                        ) {
+                            ttsEngine = eng.packageName
+                            vm.setTtsEngine(eng.packageName)
+                        }
+                    }
+                    item { Spacer(Modifier.height(12.dp)) }
+                }
+                item { Text("VOICE", style = MaterialTheme.typography.labelMedium, color = cs.primary) }
+                item {
+                    BrainChoice(
+                        title = "Built-in Android Speech (System default)",
+                        detail = "Whatever voice is configured in Android text-to-speech settings",
+                        selected = defaultVoice.isBlank(),
+                        enabled = true,
+                    ) {
+                        defaultVoice = ""
+                        vm.setDefaultVoice("")
+                        pickingVoice = false
+                    }
+                }
+                if (voices?.isEmpty() == true) {
+                    item {
+                        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("No voice packs found for this engine.", color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            OutlinedButton(onClick = { AndroidVoiceSettingsHelper.openSettings(context) }) {
+                                Text("Open Android voice settings")
+                            }
+                        }
+                    }
+                } else {
+                    items(voices.orEmpty(), key = { it.name }) { opt ->
+                        BrainChoice(
+                            title = opt.label,
+                            detail = opt.name,
+                            selected = defaultVoice == opt.name,
+                            enabled = true,
+                        ) {
+                            defaultVoice = opt.name
+                            vm.setDefaultVoice(opt.name)
+                            pickingVoice = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     SectionPage {
         SettingCard("Notifications", subtitle = if (!needsAsk || allowed) "Allowed on this phone." else "Android has them off for TolkienAI.") {
             if (needsAsk && !allowed) {
@@ -590,6 +685,86 @@ fun AlertsScreen(vm: AppViewModel) {
                 }
             }
         }
-        Honest("Reading aloud", "Reading replies aloud is not built yet: the app does not speak. Each bot's voice and its read-aloud switch are saved in its own settings, ready for when it is.", Ico.Mic)
+        SettingCard("Read replies aloud", subtitle = "Use Android's built-in text-to-speech engine to speak replies.") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Read replies aloud", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = globalRead,
+                    onCheckedChange = { on ->
+                        globalRead = on
+                        vm.setGlobalReadAloud(on)
+                    },
+                    enabled = !vm.working,
+                )
+            }
+
+            Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                    .clickable(enabled = voices != null) { pickingVoice = true }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Voice & speech engine", style = MaterialTheme.typography.bodyLarge)
+                    Faint(when {
+                        voices == null -> "Asking the phone which voices it has…"
+                        defaultVoice.isBlank() -> "Built-in Android Speech (System default)" + if (voices.isNotEmpty()) " · ${voices.size} installed" else ""
+                        voices.any { it.name == defaultVoice } -> voices.first { it.name == defaultVoice }.label
+                        else -> "\"$defaultVoice\" — saved voice (phone default will be used if unavailable)"
+                    })
+                    if (voices?.isEmpty() == true) {
+                        Faint("This phone reports no installed voice packs.")
+                    }
+                }
+                Icon(Ico.ChevronRight, null, tint = cs.onSurfaceVariant)
+            }
+
+            if (voices?.isEmpty() == true) {
+                OutlinedButton(
+                    onClick = { AndroidVoiceSettingsHelper.openSettings(context) },
+                    modifier = Modifier.padding(vertical = 4.dp),
+                ) {
+                    Text("Open Android voice settings")
+                }
+            }
+
+            Column(Modifier.padding(vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Speech rate", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text("${"%.2f".format(speechRate)}x", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                }
+                Slider(
+                    value = speechRate,
+                    onValueChange = {
+                        speechRate = it
+                        vm.setSpeechRate(it)
+                    },
+                    valueRange = 0.5f..2.0f,
+                    steps = 5,
+                    enabled = !vm.working,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { vm.testVoice("chief", "TolkienAI", voiceOverride = defaultVoice, rateOverride = speechRate) },
+                    enabled = !vm.working,
+                ) {
+                    Text("Test voice")
+                }
+                if (vm.isSpeaking) {
+                    OutlinedButton(onClick = { vm.stopSpeaking() }) {
+                        Text("Stop")
+                    }
+                }
+            }
+
+            Faint(when {
+                !vm.voiceError.isNullOrBlank() -> vm.voiceError!!
+                vm.isSpeaking -> "Speaking now on this phone…"
+                globalRead -> "New replies from the chief and bots will be read aloud on this phone. Long-press or tap the speaker icon on any message to read it on demand."
+                else -> "Switch Read replies aloud on to hear new replies automatically, or tap the speaker icon on any message in chat."
+            })
+        }
     }
 }

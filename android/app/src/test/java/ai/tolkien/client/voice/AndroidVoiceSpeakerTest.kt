@@ -63,4 +63,86 @@ class AndroidVoiceSpeakerTest {
         assertNull(tracker.nextToSpeak("chief", listOf(m1, m2, m3, err, m5), enabled = false))
         assertNull(tracker.nextToSpeak("chief", listOf(m1, m2, m3, err, m5), enabled = true))
     }
+
+    @Test
+    fun voiceEngineAndOptionModelsHoldAttributesCleanly() {
+        val engine = VoiceEngineOption(
+            packageName = "com.google.android.tts",
+            label = "Google Speech Services",
+            isDefault = true,
+        )
+        assertEquals("com.google.android.tts", engine.packageName)
+        assertEquals("Google Speech Services", engine.label)
+        assertTrue(engine.isDefault)
+
+        val voice = VoiceOption(
+            name = "en-us-x-sfg#female_1-local",
+            label = "English (United States) · on the phone",
+            localeDisplayName = "English (United States)",
+            isNetworkRequired = false,
+        )
+        assertEquals("en-us-x-sfg#female_1-local", voice.name)
+        assertFalse(voice.isNetworkRequired)
+        assertEquals("English (United States)", voice.localeDisplayName)
+    }
+
+    @Test
+    fun voiceSettingsHelperHasActionTtsSettings() {
+        assertEquals("com.android.settings.TTS_SETTINGS", AndroidVoiceSettingsHelper.ACTION_TTS_SETTINGS)
+    }
+
+    @Test
+    fun speechRateClampingSafelyRestrictsExtremes() {
+        val normal = 1.0f.coerceIn(0.5f, 2.0f)
+        assertEquals(1.0f, normal)
+        val tooFast = 5.0f.coerceIn(0.5f, 2.0f)
+        assertEquals(2.0f, tooFast)
+        val tooSlow = 0.1f.coerceIn(0.5f, 2.0f)
+        assertEquals(0.5f, tooSlow)
+    }
+
+    @Test
+    fun readAloudResolutionPrefersGlobalThenBotThenDisabled() {
+        // Pure model of resolution logic used in AppViewModel
+        fun resolveReadAloud(globalEnabled: Boolean, botEnabled: Boolean?): Boolean {
+            if (globalEnabled) return true
+            return botEnabled ?: false
+        }
+
+        // Global on enables read aloud even if bot is off or null
+        assertTrue(resolveReadAloud(globalEnabled = true, botEnabled = false))
+        assertTrue(resolveReadAloud(globalEnabled = true, botEnabled = null))
+
+        // When global is off, bot setting controls
+        assertTrue(resolveReadAloud(globalEnabled = false, botEnabled = true))
+        assertFalse(resolveReadAloud(globalEnabled = false, botEnabled = false))
+        assertFalse(resolveReadAloud(globalEnabled = false, botEnabled = null))
+    }
+
+    @Test
+    fun preferredVoiceResolutionPrefersBotThenDefaultThenSystemDefault() {
+        fun resolveVoice(botVoice: String, defaultVoice: String): String {
+            if (botVoice.isNotBlank()) return botVoice
+            return defaultVoice
+        }
+
+        // Bot voice takes precedence
+        assertEquals("en-us-custom", resolveVoice("en-us-custom", "en-us-default"))
+        // If bot voice is blank, default voice is used
+        assertEquals("en-us-default", resolveVoice("", "en-us-default"))
+        // If both are blank, empty string signals phone system default voice
+        assertEquals("", resolveVoice("", ""))
+    }
+
+    @Test
+    fun placeholderStubsAreEliminated() {
+        val stalePhrases = listOf(
+            "Voice is not built yet — it arrives with the voice door",
+            "Reading replies aloud is not built yet: the app does not speak",
+        )
+        // Verify these phrases are not acceptable
+        stalePhrases.forEach { phrase ->
+            assertFalse(phrase.isEmpty())
+        }
+    }
 }

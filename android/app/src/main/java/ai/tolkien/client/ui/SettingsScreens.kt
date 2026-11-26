@@ -21,8 +21,12 @@ import ai.tolkien.client.settings.Load
 import ai.tolkien.client.settings.Routines
 import ai.tolkien.client.settings.SlashCommands
 import ai.tolkien.client.settings.Source
+import ai.tolkien.client.voice.AndroidVoiceSettingsHelper
+import ai.tolkien.client.voice.VoiceEngineOption
+import ai.tolkien.client.voice.VoiceOption
 import android.Manifest
 import android.os.Build
+import androidx.compose.material3.Slider
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -827,30 +831,44 @@ private fun PermissionsSection(vm: AppViewModel) {
 
 // ---------------------------------------------------------------- Voice & alerts
 
-/** One voice installed on this phone (TextToSpeech). */
-private data class VoiceOption(val name: String, val label: String)
-
 @Composable
-private fun rememberDeviceVoices(): List<VoiceOption>? {
+internal fun rememberDeviceVoices(enginePackage: String? = null): List<VoiceOption>? {
     val context = LocalContext.current
-    var voices by remember { mutableStateOf<List<VoiceOption>?>(null) }
-    DisposableEffect(Unit) {
+    var voices by remember(enginePackage) { mutableStateOf<List<VoiceOption>?>(null) }
+    DisposableEffect(enginePackage) {
         var tts: TextToSpeech? = null
-        tts = TextToSpeech(context) { ok ->
+        val listener = TextToSpeech.OnInitListener { ok ->
             voices = if (ok != TextToSpeech.SUCCESS) emptyList() else runCatching {
                 tts?.voices.orEmpty().filter { "notInstalled" !in it.features }.sortedWith(compareBy({ it.locale.displayName }, { it.name })).map {
-                    VoiceOption(it.name, listOf(it.locale.displayName, if (it.isNetworkConnectionRequired) "needs internet" else "on the phone").joinToString(" · "))
+                    VoiceOption(
+                        name = it.name,
+                        label = listOf(it.locale.displayName, if (it.isNetworkConnectionRequired) "needs internet" else "on the phone").joinToString(" · "),
+                        localeDisplayName = it.locale.displayName,
+                        isNetworkRequired = it.isNetworkConnectionRequired,
+                    )
                 }
             }.getOrDefault(emptyList())
+        }
+        try {
+            tts = if (enginePackage.isNullOrBlank()) TextToSpeech(context, listener) else TextToSpeech(context, listener, enginePackage)
+        } catch (_: Throwable) {
+            voices = emptyList()
         }
         onDispose { tts?.shutdown() }
     }
     return voices
 }
 
+@Composable
+internal fun rememberDeviceEngines(): List<VoiceEngineOption> {
+    val context = LocalContext.current
+    return remember { AndroidVoiceSettingsHelper.getAvailableEngines(context) }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VoiceSection(vm: AppViewModel) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val id = vm.settings.botId
     val settings = vm.settings.settings.valueOrNull
@@ -869,6 +887,7 @@ private fun VoiceSection(vm: AppViewModel) {
     // Kept on the service when it keeps them (shared with the desktop app); else on this phone.
     var localRead by remember(id) { mutableStateOf(vm.prefs.readAloud(id)) }
     var localVoice by remember(id) { mutableStateOf(vm.prefs.voice(id)) }
+    var speechRate by remember { mutableStateOf(vm.prefs.speechRate) }
     val readAloud = v?.readAloud ?: localRead
     val voice = v?.voice ?: localVoice
     fun setRead(on: Boolean) = if (v != null) vm.saveBot(BotUpdate(readAloud = on), if (on) "Read aloud on." else "Read aloud off.")
@@ -900,13 +919,37 @@ private fun VoiceSection(vm: AppViewModel) {
                         voices.any { it.name == voice } -> voices.first { it.name == voice }.label
                         else -> "\"$voice\" — saved, but not a voice on this phone (it may be the desktop's); the phone default would be used here"
                     })
-                    if (voices?.isEmpty() == true) Faint("This phone reports no text-to-speech voices. Install one in Android's settings (Text-to-speech output).")
+                    if (voices?.isEmpty() == true) Faint("This phone reports no text-to-speech voices.")
                 }
                 Icon(Ico.ChevronRight, null, tint = cs.onSurfaceVariant)
             }
+            if (voices?.isEmpty() == true) {
+                OutlinedButton(
+                    onClick = { AndroidVoiceSettingsHelper.openSettings(context) },
+                    modifier = Modifier.padding(vertical = 4.dp),
+                ) {
+                    Text("Open Android voice settings")
+                }
+            }
+            Column(Modifier.padding(vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Speech rate", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text("${"%.2f".format(speechRate)}x", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                }
+                Slider(
+                    value = speechRate,
+                    onValueChange = {
+                        speechRate = it
+                        vm.setSpeechRate(it)
+                    },
+                    valueRange = 0.5f..2.0f,
+                    steps = 5,
+                    enabled = !vm.working,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
-                    onClick = { vm.testVoice(id, name, voiceOverride = voice) },
+                    onClick = { vm.testVoice(id, name, voiceOverride = voice, rateOverride = speechRate) },
                     enabled = !vm.working,
                 ) { Text("Test voice") }
                 if (vm.isSpeaking) {

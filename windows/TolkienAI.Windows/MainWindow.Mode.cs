@@ -12,10 +12,10 @@ public partial class MainWindow
 
     /// <summary>
     /// Bot settings only Advanced shows. Simple keeps Overview, Identity, Soul, Recall (Memory), Voice &amp; alerts,
-    /// and History so free local voice setup is accessible without switching to Advanced.
+    /// Permissions (basic abilities), and History so everyday customization is accessible without switching to Advanced.
     /// </summary>
     private IEnumerable<Border> AdvancedSections =>
-        new[] { CardSkills, CardLibrary, CardRoutines, CardAccess, CardModel, CardPermissions, CardCommands, CardUsage };
+        new[] { CardSkills, CardLibrary, CardRoutines, CardAccess, CardModel, CardCommands, CardUsage };
 
     internal bool Advanced => _advanced;
 
