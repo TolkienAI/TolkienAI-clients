@@ -5,7 +5,7 @@ import ai.tolkien.client.api.Avatar
 import ai.tolkien.client.api.BotUpdate
 import androidx.compose.ui.graphics.asImageBitmap
 import ai.tolkien.client.crew.Departments
-import ai.tolkien.client.settings.MascotCatalog
+import ai.tolkien.client.crew.AvatarPalette
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,6 +17,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,9 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,17 +74,15 @@ fun IdentitySection(vm: AppViewModel) {
         style = it.style.ifBlank { "glyph" }, shape = it.shape.ifBlank { "circle" }, body = it.body.ifBlank { "pebble" },
         expression = it.expression.ifBlank { "calm" }, features = it.features.ifBlank { "light" }) }
     val key = settings.look.toString()
+    val savedPick = BuiltInAvatar.resolve(vm.avatarPicks[bot.id], bot.isChief)
+    var pickedId by rememberSaveable(bot.id, key, savedPick.id) { mutableStateOf(savedPick.id) }
+    val picked = BuiltInAvatar.resolve(pickedId, bot.isChief)
     var name by rememberSaveable(bot.id, bot.name) { mutableStateOf(bot.name) }
     var blurb by rememberSaveable(bot.id, settings.blurb) { mutableStateOf(settings.blurb) }
     var group by rememberSaveable(bot.id, bot.group) { mutableStateOf(bot.group) }
     var color by rememberSaveable(bot.id, key) { mutableStateOf(start.color) }
     var glyph by rememberSaveable(bot.id, key) { mutableStateOf(start.glyph) }
-    // "glyph" or "mascot" here; "image" is set by uploading and left by removing the picture.
-    var style by rememberSaveable(bot.id, key) { mutableStateOf(if (start.style == "image") "image" else start.style) }
-    var shape by rememberSaveable(bot.id, key) { mutableStateOf(start.shape) }
-    var body by rememberSaveable(bot.id, key) { mutableStateOf(start.body) }
-    var expression by rememberSaveable(bot.id, key) { mutableStateOf(start.expression) }
-    var features by rememberSaveable(bot.id, key) { mutableStateOf(start.features) }
+    var showPicture by rememberSaveable(bot.id, key) { mutableStateOf(start.hasImage) }
     var imageNote by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -99,14 +97,14 @@ fun IdentitySection(vm: AppViewModel) {
             else { imageNote = ""; vm.uploadPicture(prepared.first, prepared.second.asImageBitmap(), maxBytes) }
         }
     }
-    if (removing) ConfirmDialog("Remove the picture?", "${bot.name} goes back to its mascot.", "Remove", onYes = { vm.removePicture() }, onNo = { removing = false })
+    if (removing) ConfirmDialog("Remove the picture?", "${bot.name} goes back to its built-in avatar.", "Remove", onYes = { vm.removePicture() }, onNo = { removing = false })
 
     val modern = id != null
     val canPicture = modern && "avatar" in editable
-    val look = Avatar(color, glyph.trim(), style, shape, body, expression, features,
-        if (style == "image") start.imageUrl else "", if (style == "image") start.imageStamp else "")
-    val lookChanged = color != start.color || glyph.trim() != start.glyph || style != start.style ||
-        (style == "mascot" && (shape != start.shape || body != start.body || expression != start.expression || features != start.features))
+    val look = start.copy(color = color, glyph = glyph.trim(),
+        style = if (showPicture) "image" else if (start.hasImage) "glyph" else start.style)
+    val lookChanged = color != start.color || glyph.trim() != start.glyph || showPicture != start.hasImage
+    val pickChanged = !showPicture && picked != savedPick
     val nameChanged = "name" in editable && name.trim() != bot.name && name.isNotBlank()
     val blurbChanged = "blurb" in editable && blurb.trim() != settings.blurb.trim()
     val groupChanged = group.trim() != bot.group
@@ -116,19 +114,23 @@ fun IdentitySection(vm: AppViewModel) {
         group = group.trim().takeIf { groupChanged },
     )
 
-    SectionPage(action = { SaveBar(vm, !update.isEmpty, "Save identity") { vm.saveBot(update, "Identity saved.") } }) {
+    SectionPage(action = {
+        SaveBar(vm, !update.isEmpty || pickChanged, "Save identity") {
+            vm.saveBot(update, "Identity saved.", avatarPick = picked.id.takeIf { pickChanged })
+        }
+    }) {
         Surface(color = cs.surfaceContainer, shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                BotAvatar(look, 132.dp)
+                BotAvatar(look, 132.dp, appearance = picked)
                 if (canPicture) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !vm.working) {
                         Icon(Ico.Upload, null, modifier = Modifier.size(18.dp)); Text("  Upload picture")
                     }
-                    if (start.style == "image") TextButton({ removing = true }, enabled = !vm.working) { Text("Remove picture") }
+                    if (start.imageUrl.isNotBlank()) TextButton({ removing = true }, enabled = !vm.working) { Text("Remove picture") }
                 }
                 Faint(imageNote.ifBlank {
                     if (canPicture) "PNG, JPEG or WebP from this phone. It is cropped square and shrunk here, then saved on the service at once."
-                    else "Pictures and mascots need the service's bot-settings version; until then the letter and colour work."
+                    else "Picture uploads need an updated service."
                 })
             }
         }
@@ -141,52 +143,28 @@ fun IdentitySection(vm: AppViewModel) {
         GroupPicker(group, Departments.groupNames(vm.crew.bots)) { group = it }
 
         if ("avatar" in editable) {
-            if (style == "image") Faint("The picture is showing. Pick Letter or Mascot below (and save) to show that instead; the picture stays stored until you remove it.")
-            Caps("Look")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                val styles = listOf("glyph" to "Letter", "mascot" to "Mascot") + if (start.style == "image") listOf("image" to "Picture") else emptyList()
-                styles.forEachIndexed { i, (sid, label) ->
-                    SegmentedButton(style == sid, { style = sid }, SegmentedButtonDefaults.itemShape(i, styles.size),
-                        enabled = sid != "mascot" || modern) { Text(label, maxLines = 1) }
+            Caps("Built-in avatars")
+            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BuiltInAvatar.entries.forEach { appearance ->
+                    Tile(selected = !showPicture && picked == appearance, label = appearance.label,
+                        onClick = { pickedId = appearance.id; showPicture = false }) {
+                        BuiltInAvatarArt(appearance, 46.dp)
+                    }
+                }
+                if (start.imageUrl.isNotBlank()) {
+                    Tile(selected = showPicture, label = "Picture", onClick = { showPicture = true }) {
+                        BotAvatar(start.copy(style = "image"), 46.dp, appearance = savedPick)
+                    }
                 }
             }
-            if (!modern) Faint("Mascots need the service's bot-settings version (it has no PUT /api/v1/bots/${bot.id} yet).")
-            if (style == "glyph") OutlinedTextField(glyph, { if (it.length <= 2) glyph = it }, Modifier.width(140.dp), singleLine = true, label = { Text("Letter") })
-            if (style == "mascot") {
-                Caps("Frame")
-                val shapes = opts?.shapes?.ifEmpty { null } ?: MascotCatalog.shapes
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    shapes.forEachIndexed { i, f ->
-                        SegmentedButton(shape == f, { shape = f }, SegmentedButtonDefaults.itemShape(i, shapes.size)) { Text(if (f == "mascot") "No frame" else MascotCatalog.label(f), maxLines = 1) }
-                    }
-                }
-                Caps("Body")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (opts?.bodies?.ifEmpty { null } ?: MascotCatalog.bodies).forEach { b ->
-                        Tile(selected = body == b, label = MascotCatalog.label(b), onClick = { body = b }) {
-                            MascotView(Avatar(color, glyph, "mascot", "mascot", b, expression, features), 46.dp)
-                        }
-                    }
-                }
-                Caps("Expression")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (opts?.expressions?.ifEmpty { null } ?: MascotCatalog.expressions).forEach { e ->
-                        Tile(selected = expression == e, label = MascotCatalog.label(e), onClick = { expression = e }) {
-                            MascotView(Avatar(color, glyph, "mascot", "mascot", body, e, features), 46.dp)
-                        }
-                    }
-                }
-                Caps("Face")
-                val inks = opts?.features?.ifEmpty { null } ?: MascotCatalog.features
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    inks.forEachIndexed { i, f ->
-                        SegmentedButton(features == f, { features = f }, SegmentedButtonDefaults.itemShape(i, inks.size)) { Text(MascotCatalog.label(f), maxLines = 1) }
-                    }
-                }
+            if (!showPicture && picked == BuiltInAvatar.Murmur) {
+                OutlinedTextField(glyph, { if (it.length <= 2) glyph = it }, Modifier.width(140.dp),
+                    singleLine = true, label = { Text("Letter") })
             }
             Caps("Colour")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                (opts?.colors?.ifEmpty { null } ?: MascotCatalog.colors).forEach { hex ->
+                (opts?.colors?.ifEmpty { null } ?: AvatarPalette).forEach { hex ->
                     Box(Modifier.size(36.dp).clip(CircleShape).background(botColor(hex))
                         .border(3.dp, if (hex.equals(color, ignoreCase = true)) cs.onSurface else Color.Transparent, CircleShape)
                         .clickable { color = hex }.semantics { contentDescription = "colour $hex" })
@@ -208,10 +186,9 @@ fun IdentitySection(vm: AppViewModel) {
 @Composable
 private fun Tile(selected: Boolean, label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.width(64.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+    Column(Modifier.width(64.dp).clip(RoundedCornerShape(14.dp)).selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
         .border(2.dp, if (selected) cs.primary else Color.Transparent, RoundedCornerShape(14.dp))
-        .background(if (selected) cs.primaryContainer else cs.surfaceContainer, RoundedCornerShape(14.dp)).padding(vertical = 6.dp)
-        .semantics { contentDescription = label + if (selected) ", picked" else "" },
+        .background(if (selected) cs.primaryContainer else cs.surfaceContainer, RoundedCornerShape(14.dp)).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         content()
         Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) cs.primary else cs.onSurfaceVariant, maxLines = 1)

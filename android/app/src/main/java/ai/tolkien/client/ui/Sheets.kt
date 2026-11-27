@@ -90,7 +90,8 @@ fun ReviewItems(vm: AppViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val avatar = item.botAvatar ?: vm.crew.bot(item.botId)?.avatar
-                    if (avatar != null && avatar.color.isNotBlank()) BotAvatar(avatar, 34.dp) else BotAvatar(AvatarPalette[0], "T", 34.dp)
+                    if (avatar != null) BotAvatar(avatar, 34.dp, botId = item.botId, isChief = item.botIsChief)
+                    else BuiltInAvatarArt(avatarAppearance(item.botId, item.botIsChief), 34.dp)
                     Column(Modifier.weight(1f)) {
                         Text(item.botName.ifBlank { if (item.botIsChief) "TolkienAI" else item.botId.ifBlank { "the chief" } } + " asks",
                             style = MaterialTheme.typography.titleSmall)
@@ -159,7 +160,7 @@ private fun NewBotForm(vm: AppViewModel, startGroup: String) {
     var soul by rememberSaveable { mutableStateOf("") }
     Text("New bot", style = MaterialTheme.typography.headlineMedium)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        BotAvatar(color.ifBlank { AvatarPalette[1] }, glyph.ifBlank { name.trim().take(1).uppercase().ifBlank { "?" } }, 60.dp)
+        BuiltInAvatarArt(BuiltInAvatar.Murmur, 60.dp)
         OutlinedTextField(name, { if (it.length <= 32) name = it }, Modifier.weight(1f), singleLine = true, label = { Text("Name") })
     }
     OutlinedTextField(role, { if (it.length <= 120) role = it }, Modifier.fillMaxWidth(), label = { Text("Role — its one-line job") },

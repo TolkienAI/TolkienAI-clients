@@ -175,7 +175,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A bot's settings, and the owner's commands, library and routines. */
     var settings by mutableStateOf(SettingsState()); private set
     /** The PATCH that would undo the most recent [saveBot] (for the bot it was saved on), if any. */
-    var undoSave by mutableStateOf<Pair<String, BotUpdate>?>(null); private set
+    data class BotSettingsUndo(val botId: String, val update: BotUpdate?, val priorAvatarPick: String?, val restoreAvatarPick: Boolean)
+
+    var undoSave by mutableStateOf<BotSettingsUndo?>(null); private set
     /** The settings page open, when [screen] is [Screen.Settings]; null is the list of sections. */
     var section by mutableStateOf<Section?>(null); private set
 
@@ -215,6 +217,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val chatFastModeOverrides = mutableStateMapOf<String, Boolean>()
 
     /** Uploaded avatar pictures fetched so far, by [Avatar.imageKey]. */
+    val avatarPicks = mutableStateMapOf<String, String>().apply { putAll(prefs.avatarPicks()) }
     val avatarImages = mutableStateMapOf<String, ImageBitmap>()
     private val fetching = mutableSetOf<String>()
     /** Each bot's alert switches as the service keeps them (voice.alerts); absent = this phone's own switches. */
@@ -301,7 +304,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settingsCtl = null
         templatesCtl = null
         templates = TemplatesState()
-        avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
+        avatarPicks.clear(); avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
         botReasoningDefaults.clear(); botFastModeDefaults.clear(); chatReasoningOverrides.clear(); chatFastModeOverrides.clear()
         crew = CrewState(); nav = NavState(); reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
@@ -1014,23 +1017,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         run(onDone = { working = false }) { block(); flash = done }
     }
 
-    fun saveBot(update: BotUpdate, done: String = "Saved.") {
-        if (update.isEmpty) return
+    fun saveBot(update: BotUpdate, done: String = "Saved.", avatarPick: String? = null) {
+        if (update.isEmpty && avatarPick == null) return
         val botId = settings.botId
         val prior = settings.settings.valueOrNull?.takeIf { it.bot.id == botId }
+        val priorPick = avatarPicks[botId]
         act(done) {
-            learn(sctl().save(update))
-            undoSave = prior?.let { SettingsUndo.inverseOf(update, it) }?.let { botId to it }
-            runCatching { ctl().refreshTeam() }
+            if (!update.isEmpty) {
+                learn(sctl().save(update))
+                runCatching { ctl().refreshTeam() }
+            }
+            if (avatarPick != null) storeAvatarPick(botId, avatarPick)
+            val inverse = prior?.let { SettingsUndo.inverseOf(update, it) }?.takeUnless { it.isEmpty }
+            if (inverse != null || avatarPick != null) {
+                undoSave = BotSettingsUndo(botId, inverse, priorPick, avatarPick != null)
+            }
         }
+    }
+
+    private fun storeAvatarPick(botId: String, pick: String?) {
+        prefs.setAvatarPick(botId, pick)
+        if (pick == null) avatarPicks.remove(botId) else avatarPicks[botId] = pick
     }
 
     /** One tap: puts back whatever the last [saveBot] changed. */
     fun undoSaveBot() {
-        val (botId, inverse) = undoSave ?: return
-        if (settings.botId != botId) return
-        undoSave = null
-        act("Undone.") { learn(sctl().save(inverse)); runCatching { ctl().refreshTeam() } }
+        val undo = undoSave ?: return
+        if (settings.botId != undo.botId) return
+        act("Undone.") {
+            undo.update?.let { learn(sctl().save(it)); runCatching { ctl().refreshTeam() } }
+            if (undo.restoreAvatarPick) storeAvatarPick(undo.botId, undo.priorAvatarPick)
+        }
     }
 
     /** A picture from this phone, already cropped and shrunk: it goes to the service, which shows it everywhere. */

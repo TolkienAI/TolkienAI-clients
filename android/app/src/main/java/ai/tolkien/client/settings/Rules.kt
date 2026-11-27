@@ -162,25 +162,6 @@ class AlertWatcher {
     }
 }
 
-// ---------------------------------------------------------------- the mascot builder's choices
-
-/**
- * The avatar builder's fallback catalogue: the same ids the service accepts (identity.options), used
- * only when the service did not send its own list. Every body and face is drawn in code (ui/Mascot.kt).
- */
-object MascotCatalog {
-    val shapes = listOf("mascot", "circle", "rounded", "square")
-    val bodies = listOf("pebble", "orb", "tile", "drop", "bell", "hex", "kite", "star", "cloud", "leaf")
-    val expressions = listOf("calm", "happy", "grin", "wink", "curious", "focused", "sleepy", "surprised", "proud", "shy")
-    val features = listOf("light", "dark")
-    /** TolkienAI's palette: sage, then the crew colours, then gold and paper. */
-    val colors = listOf("#6fb39f", "#d98c5f", "#7aa2d6", "#c58fc9", "#d9c35f", "#8fc97a", "#d97a8c", "#5fc9c3",
-        "#b3a16f", "#9a8fd9", "#d9a05f", "#6f9fb3", "#f0c060", "#e8e6e1")
-
-    /** "pebble" → "Pebble". */
-    fun label(id: String): String = id.replaceFirstChar { it.titlecase(Locale.ROOT) }
-}
-
 object Topics {
     /** The name as the service stores it: "My Clients" → "my-clients" (a–z, 0–9, . - _). */
     fun slug(raw: String): String {

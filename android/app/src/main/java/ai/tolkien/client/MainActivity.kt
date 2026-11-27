@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (!vm.paired) PairingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(
                         ai.tolkien.client.ui.LocalAvatarImages provides ai.tolkien.client.ui.AvatarImages(vm.avatarImages, vm::requestAvatar),
+                        ai.tolkien.client.ui.LocalAvatarPick provides vm.avatarPicks::get,
                     ) { AppShell(vm) }
 
                     // Onboarding video never auto-plays (only the splash does on launch); it shows only
@@ -278,9 +279,10 @@ private fun Header(vm: AppViewModel, onStopAll: () -> Unit) {
                     Screen.Templates -> "Templates" to "ready-made bots and teams"
                 }
                 when {
-                    screen == Screen.Chat || screen == Screen.Chief -> BrandMark(30.dp)
+                    screen == Screen.Chat || (screen == Screen.Chief && bot == null) -> BrandMark(30.dp)
                     aboutBot && bot != null -> BotAvatar(if (screen == Screen.Settings) vm.settings.settings.valueOrNull?.look ?: bot.avatar else bot.avatar,
-                        32.dp, status = bot.status)
+                        32.dp, status = ai.tolkien.client.ui.avatarStatus(bot, screen == Screen.Chief && vm.sending),
+                        botId = bot.id, isChief = bot.isChief, animate = screen == Screen.Thread || screen == Screen.Chief)
                 }
                 Column {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -338,7 +340,7 @@ private fun ChiefChat(vm: AppViewModel) {
     }
     ChatPane(
         items = vm.chiefItems, pinned = vm.pinned(chief = true),
-        speaker = Speaker("TolkienAI", chief?.avatar?.color ?: "#b45309", chief?.avatar?.glyph ?: "T", isChief = true, avatar = chief?.avatar),
+        speaker = Speaker("TolkienAI", chief?.avatar?.color ?: "#b45309", chief?.avatar?.glyph ?: "T", isChief = true, avatar = chief?.avatar, botId = chief?.id),
         thinking = vm.sending, busy = vm.busy, canSend = !vm.sending,
         placeholder = if (vm.privateMode) "Ask privately" else "Message TolkienAI",
         hint = if (vm.privateMode) "Private: plain Q&A. /commands still work; @tags do not." else "Tag with @ — one bot, a department, or @everyone. Type / for your commands.",
@@ -387,7 +389,7 @@ private fun ThreadChat(vm: AppViewModel) {
     LaunchedEffect(bot.id, vm.crew.openThreadId) { vm.reloadLibrary() }
     ChatPane(
         items = vm.threadItems, pinned = vm.pinned(chief = false),
-        speaker = Speaker(bot.name, bot.avatar.color, bot.avatar.glyph, isChief = false, avatar = bot.avatar),
+        speaker = Speaker(bot.name, bot.avatar.color, bot.avatar.glyph, isChief = false, avatar = bot.avatar, botId = bot.id),
         thinking = false, busy = vm.busy, canSend = !vm.working,
         placeholder = "Message ${bot.name}", hint = "This goes to ${bot.name} as a task. Type / for your commands; @tags work in the chief's chat.",
         onSend = { vm.sendBot(it) }, decide = vm::decide,
@@ -415,7 +417,7 @@ private fun ThreadChat(vm: AppViewModel) {
         empty = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(32.dp)) {
-                BotAvatar(bot.avatar, 84.dp)
+                BotAvatar(bot.avatar, 84.dp, botId = bot.id, isChief = bot.isChief)
                 Text("A new thread with ${bot.name}", style = MaterialTheme.typography.titleLarge)
                 Text("Say what you need done. ${bot.name} works one task at a time and the chief reports back when it is finished.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,

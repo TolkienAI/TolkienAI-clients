@@ -188,7 +188,7 @@ private fun SettingsHome(vm: AppViewModel, listState: androidx.compose.foundatio
             Surface(color = cs.surfaceContainer, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (bot != null) BotAvatar(s.valueOrNull?.look ?: bot.avatar, 68.dp, status = bot.status)
+                    if (bot != null) BotAvatar(s.valueOrNull?.look ?: bot.avatar, 68.dp, status = bot.status, botId = bot.id, isChief = bot.isChief)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(bot?.name ?: vm.settings.botId, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val blurb = s.valueOrNull?.blurb ?: bot?.role ?: ""
@@ -252,7 +252,7 @@ private fun summary(vm: AppViewModel, sec: Section): String {
     val bot = shownBot(vm) ?: return "…"
     return when (sec) {
         Section.Identity -> listOfNotNull(bot.name, bot.group.takeIf { it.isNotBlank() }?.let { "group $it" },
-            (s?.look ?: bot.avatar).let { if (it.hasImage) "picture" else if (it.isMascot) "mascot · ${it.body}" else "letter ${it.glyph}" }).joinToString(" · ")
+            (s?.look ?: bot.avatar).let { if (it.hasImage) "picture" else BuiltInAvatar.resolve(vm.avatarPicks[bot.id], bot.isChief).label }).joinToString(" · ")
         Section.Soul -> s?.let { x ->
             if (bot.isChief && x.soul == null) "set in the service" else {
                 val words = x.soulText.trim().split(Regex("\\s+")).count { it.isNotBlank() }

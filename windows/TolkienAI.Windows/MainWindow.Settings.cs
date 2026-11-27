@@ -270,8 +270,8 @@ public partial class MainWindow
         var image = detail.Identity?.Avatar.Image;
         var picked = AvatarsFor.Picks.GetValueOrDefault(bot.Id);
         // the picture counts as chosen once the service says so, before its bytes have reached this PC
-        _drawn = _savedDrawn = AvatarTemplates.Resolve(detail.Identity?.Avatar.Style ?? bot.Look.Style, image is not null, picked);
-        _pick = _savedPick = AvatarTemplates.For(bot.Id, bot.IsChief, picked).Id;
+        _pick = _savedPick = AvatarTemplates.For(bot.IsChief, picked).Id;
+        _drawn = _savedDrawn = AvatarTemplates.Resolve(detail.Identity?.Avatar.Style ?? bot.Look.Style, image is not null, _pick);
         // Picture can always be picked: with nothing uploaded yet, picking it asks for the file.
         StyleImage.IsEnabled = UploadPicture.IsEnabled = detail.HasSettings;
         StyleImage.ToolTip = detail.HasSettings ? null : "Pictures need the updated service (see the note at the top).";
@@ -288,12 +288,12 @@ public partial class MainWindow
         _filling = true;
         try
         {
-            StyleTemplate.IsChecked = _drawn == AvatarDraw.Template;
-            StyleGlyph.IsChecked = _drawn == AvatarDraw.Letter;
+            StyleTemplate.IsChecked = _drawn != AvatarDraw.Picture;
             StyleImage.IsChecked = _drawn == AvatarDraw.Picture;
         }
         finally { _filling = false; }
-        TemplateBlock.Visibility = _drawn == AvatarDraw.Template ? Visibility.Visible : Visibility.Collapsed;
+        TemplateBlock.Visibility = _drawn != AvatarDraw.Picture ? Visibility.Visible : Visibility.Collapsed;
+        StatePreviewBlock.Visibility = _pick == AvatarTemplates.Robot ? Visibility.Visible : Visibility.Collapsed;
         GlyphRow.Visibility = _drawn == AvatarDraw.Letter ? Visibility.Visible : Visibility.Collapsed;
 
         // The tiles are made once; a pick only moves the gold ring, so the tile under the keyboard keeps its focus.
@@ -316,7 +316,6 @@ public partial class MainWindow
         PanelAvatarPreview.Source = _drawn switch
         {
             AvatarDraw.Picture => Pictures.Picture(bot.Id, PanelDetail?.Identity?.Avatar.Image?.UpdatedAt) ?? face,
-            AvatarDraw.Letter => letter,
             _ => face,
         };
         SaveIdentity.IsEnabled = !_working && (!IdentityChanges(bot).IsEmpty || LookChanged());
@@ -352,7 +351,7 @@ public partial class MainWindow
     {
         if (_filling || sender is not RadioButton { IsChecked: true } r || PanelBot is not { } bot) return;
         var before = _drawn;
-        _drawn = r == StyleImage ? AvatarDraw.Picture : r == StyleGlyph ? AvatarDraw.Letter : AvatarDraw.Template;
+        _drawn = AvatarTemplates.Resolve(r == StyleImage ? "image" : null, r == StyleImage, _pick);
         IdentityEdited();
         // Nothing uploaded yet: picking Picture is picking the file. Cancelled or refused, the choice goes back.
         if (_drawn == AvatarDraw.Picture && PanelDetail?.Identity?.Avatar.Image is null && !await UploadPictureAsync(bot))
@@ -366,6 +365,7 @@ public partial class MainWindow
     {
         if (sender is not FrameworkElement { DataContext: TemplateTile tile }) return;
         _pick = tile.Id;
+        _drawn = AvatarTemplates.Resolve(null, false, _pick);
         IdentityEdited();
     }
 
@@ -386,7 +386,7 @@ public partial class MainWindow
         {
             priorLook = avatar.ToLook();
             look = avatar.ToLook();
-            look.Style = drawn switch { AvatarDraw.Picture => "image", AvatarDraw.Letter => "glyph", _ => "mascot" };
+            look.Style = drawn == AvatarDraw.Picture ? "image" : "glyph";
         }
         var undoFields = new BotFields(
             Name: fields.Name is not null ? bot.Name : null,

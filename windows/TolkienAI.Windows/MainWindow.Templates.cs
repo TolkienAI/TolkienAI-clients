@@ -291,7 +291,7 @@ public partial class MainWindow
                     AvatarColor: Departments.FreeColor(_crew.Bots.Select(b => b.Avatar.Color)),
                     AvatarGlyph: Given(c.Avatar?.Glyph ?? ""),
                     Personality: soul));
-                RememberPick(created.Id, AvatarDraw.Template, FreshPick());
+                RememberPick(created.Id, AvatarDraw.Letter, AvatarTemplates.Letter);
                 _confirming = null;
                 TemplateConfirm.Visibility = Visibility.Collapsed;
                 await _crew.RefreshTeamAsync();

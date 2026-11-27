@@ -208,7 +208,7 @@ fun TeamMapScreen(vm: AppViewModel) {
                 modifier = Modifier.clip(RoundedCornerShape(22.dp)).combinedClickable(onClick = { vm.openChief() }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuBot = chief }, onLongClickLabel = "Chief actions")) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BotAvatar(chief.avatar, 44.dp, status = chief.status)
+                    BotAvatar(chief.avatar, 44.dp, status = chief.status, botId = chief.id, isChief = chief.isChief)
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(chief.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text("the chief · hands out the work", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
@@ -274,7 +274,7 @@ private fun MapBot(bot: Bot, onClick: () -> Unit, onLongClick: () -> Unit = {}) 
         )) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BotAvatar(bot.avatar, 36.dp, status = bot.status)
+                BotAvatar(bot.avatar, 36.dp, status = bot.status, botId = bot.id, isChief = bot.isChief)
                 Text(bot.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(bot.role.ifBlank { "no role yet" }, color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2,

@@ -17,7 +17,8 @@ public static class AvatarArt
     /// <summary>A template's face for a state, or null when the art cannot be read (the caller draws the letter).</summary>
     public static ImageSource? Face(string templateId, AvatarState state)
     {
-        var key = $"{templateId}/{AvatarTemplates.FileName(state)}";
+        var file = templateId == AvatarTemplates.Robot ? AvatarTemplates.FileName(state) : "idle";
+        var key = $"{templateId}/{file}";
         if (Cache.TryGetValue(key, out var hit)) return hit;
         ImageSource? face = null;
         if (AvatarTemplates.Find(templateId) is not null)
@@ -160,11 +161,11 @@ public static class AvatarsFor
     {
         picked ??= Picks.GetValueOrDefault(bot.Id);
         var picture = bot.Look.Style == "image" ? Pictures.Picture(bot.Id, bot.Look.ImageUpdatedAt) : null;
-        return AvatarTemplates.Resolve(bot.Look.Style, picture is not null, picked) switch
+        var template = AvatarTemplates.For(bot.IsChief, picked);
+        return AvatarTemplates.Resolve(bot.Look.Style, picture is not null, template.Id) switch
         {
             AvatarDraw.Picture => picture!,
-            AvatarDraw.Letter => Avatars.For(bot.Avatar, bot.Name),
-            _ => AvatarArt.Face(AvatarTemplates.For(bot.Id, bot.IsChief, picked).Id, state) ?? Avatars.For(bot.Avatar, bot.Name),
+            _ => AvatarArt.Face(template.Id, state) ?? Avatars.For(bot.Avatar, bot.Name),
         };
     }
 }

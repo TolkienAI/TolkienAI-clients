@@ -3401,15 +3401,14 @@
                                             <StackPanel VerticalAlignment="Center">
                                                 <TextBlock Style="{StaticResource Label}" Text="DRAWN AS" />
                                                 <WrapPanel Margin="-4,4,0,0">
-                                                    <RadioButton x:Name="StyleTemplate" Style="{StaticResource Tab}" GroupName="AvatarStyle" Content="Template" Checked="OnStylePicked" AutomationProperties.Name="Avatar template" />
-                                                    <RadioButton x:Name="StyleGlyph" Style="{StaticResource Tab}" GroupName="AvatarStyle" Content="Letter" Checked="OnStylePicked" AutomationProperties.Name="Avatar letter" />
+                                                    <RadioButton x:Name="StyleTemplate" Style="{StaticResource Tab}" GroupName="AvatarStyle" Content="Built-in" Checked="OnStylePicked" AutomationProperties.Name="Avatar template" />
                                                     <RadioButton x:Name="StyleImage" Style="{StaticResource Tab}" GroupName="AvatarStyle" Content="Picture" Checked="OnStylePicked" AutomationProperties.Name="Avatar picture"
                                                                  ToolTipService.ShowOnDisabled="True" />
                                                 </WrapPanel>
                                             </StackPanel>
                                         </DockPanel>
                                         <StackPanel x:Name="TemplateBlock" Margin="0,14,0,0">
-                                            <TextBlock Style="{StaticResource Label}" Text="TEMPLATE — ITS FACE FOLLOWS WHAT THE BOT IS DOING" />
+                                            <TextBlock Style="{StaticResource Label}" Text="BUILT-IN AVATARS" />
                                             <ItemsControl x:Name="TemplateGrid" Focusable="False" Margin="0,6,0,0">
                                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
@@ -3425,18 +3424,20 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
-                                            <TextBlock Style="{StaticResource Label}" Text="ITS SIX FACES" Margin="0,8,0,4" />
-                                            <ItemsControl x:Name="StatePreview" Focusable="False">
-                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate DataType="{x:Type local:StateFace}">
-                                                        <StackPanel Margin="0,0,4,0" AutomationProperties.Name="{Binding AutomationName}">
-                                                            <Image Source="{Binding Image}" Width="40" Height="40" />
-                                                            <TextBlock Text="{Binding Word}" Style="{StaticResource Dim}" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0" />
-                                                        </StackPanel>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
+                                            <StackPanel x:Name="StatePreviewBlock">
+                                                <TextBlock Style="{StaticResource Label}" Text="ITS SIX FACES" Margin="0,8,0,4" />
+                                                <ItemsControl x:Name="StatePreview" Focusable="False">
+                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate DataType="{x:Type local:StateFace}">
+                                                            <StackPanel Margin="0,0,4,0" AutomationProperties.Name="{Binding AutomationName}">
+                                                                <Image Source="{Binding Image}" Width="40" Height="40" />
+                                                                <TextBlock Text="{Binding Word}" Style="{StaticResource Dim}" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
                                             <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
                                                        Text="The template is this PC's choice: another PC or the phone draws the bot its own way." />
                                         </StackPanel>

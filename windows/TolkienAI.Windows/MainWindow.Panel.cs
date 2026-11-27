@@ -305,8 +305,8 @@ public partial class MainWindow
     {
         var picked = AvatarsFor.Picks.GetValueOrDefault(bot.Id);
         var picture = bot.Look.Style == "image" ? Pictures.Picture(bot.Id, bot.Look.ImageUpdatedAt) : null;
-        var draw = AvatarTemplates.Resolve(bot.Look.Style, picture is not null, picked);
-        var templateId = AvatarTemplates.For(bot.Id, bot.IsChief, picked).Id;
+        var templateId = AvatarTemplates.For(bot.IsChief, picked).Id;
+        var draw = AvatarTemplates.Resolve(bot.Look.Style, picture is not null, templateId);
         var state = AvatarsFor.State(bot);
         var letter = AvatarsFor.Letter(bot);
 
@@ -402,7 +402,8 @@ public partial class MainWindow
         if (_filling) return;
         _prefs.AnimatedAvatarsEnabled = AnimatedAvatarsToggle.IsChecked == true;
         _prefs.Save();
-        _panelAvatarVideoKey = null; // force the next refresh to re-evaluate under the new setting
+        _panelAvatarVideoKey = null;
+        if (!AnimatedAvatarsOn) StopPanelAvatarVideo();
         if (_crew?.OpenBot is not null) RenderPanel(refill: false);
     }
 }

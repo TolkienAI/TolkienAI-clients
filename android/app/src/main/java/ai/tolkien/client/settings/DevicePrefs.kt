@@ -139,6 +139,17 @@ class DevicePrefs(context: Context) {
         prefs.edit().putStringSet("never_relearn.$botId", current).apply()
     }
 
+    fun avatarPicks(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
+        if (key.startsWith("avatar_pick.") && value is String) key.removePrefix("avatar_pick.") to value else null
+    }.toMap()
+
+    fun setAvatarPick(botId: String, pick: String?) {
+        val key = "avatar_pick.$botId"
+        val editor = prefs.edit()
+        if (pick == null) editor.remove(key) else editor.putString(key, pick)
+        editor.apply()
+    }
+
     fun clear() = prefs.edit().clear().apply()
 }
 

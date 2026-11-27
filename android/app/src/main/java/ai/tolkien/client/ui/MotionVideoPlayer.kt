@@ -115,7 +115,7 @@ object MotionPlaybackRules {
         if (current == MotionPlaybackPhase.Loading) MotionPlaybackPhase.Fallback else current
 }
 
-private fun animationsEnabled(context: Context): Boolean = runCatching {
+internal fun animationsEnabled(context: Context): Boolean = runCatching {
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
 }.getOrDefault(true)
 
@@ -132,12 +132,13 @@ fun LocalCenterCropVideo(
     onCompleted: () -> Unit,
     onFailed: () -> Unit,
     modifier: Modifier = Modifier,
+    loop: Boolean = false,
 ) {
     val latestOnOpened by rememberUpdatedState(onOpened)
     val latestOnCompleted by rememberUpdatedState(onCompleted)
     val latestOnFailed by rememberUpdatedState(onFailed)
 
-    val holder = remember(rawResId) { MediaPlayerHolder(rawResId) }
+    val holder = remember(rawResId, loop) { MediaPlayerHolder(rawResId, loop) }
 
     DisposableEffect(holder) {
         onDispose { holder.release() }
@@ -178,7 +179,7 @@ fun LocalCenterCropVideo(
     )
 }
 
-private class MediaPlayerHolder(@RawRes private val rawResId: Int) {
+private class MediaPlayerHolder(@RawRes private val rawResId: Int, private val loop: Boolean) {
     private var player: MediaPlayer? = null
     private var surface: Surface? = null
     private var videoWidth: Int = 0
@@ -218,7 +219,7 @@ private class MediaPlayerHolder(@RawRes private val rawResId: Int) {
             }
             mp.setSurface(surf)
             mp.setVolume(0f, 0f)
-            mp.isLooping = false
+            mp.isLooping = loop
             mp.setOnVideoSizeChangedListener { _, w, h ->
                 videoWidth = w
                 videoHeight = h

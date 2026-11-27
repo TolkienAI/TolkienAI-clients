@@ -92,7 +92,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /** Who is on the other side of a chat pane: drawn beside each of its bubbles. */
-data class Speaker(val name: String, val color: String, val glyph: String, val isChief: Boolean, val avatar: ai.tolkien.client.api.Avatar? = null)
+data class Speaker(val name: String, val color: String, val glyph: String, val isChief: Boolean, val avatar: ai.tolkien.client.api.Avatar? = null, val botId: String? = null)
 
 /**
  * The chat pane, the same for the chief and for a bot's thread: bubbles with timestamps, approvals
@@ -597,11 +597,13 @@ private fun SpeakerMark(
     } else {
         reaction
     }
-    val own = speaker.avatar?.takeIf { it.isMascot || it.hasImage }
-    if (own != null) AnimatedBotAvatar(own, 28.dp, effectiveReaction, modifier)
-    else if (speaker.isChief) BrandMark(28.dp, modifier, spinning = spinning)
-    else if (speaker.avatar != null) AnimatedBotAvatar(speaker.avatar, 28.dp, effectiveReaction, modifier)
-    else BotAvatar(speaker.color, speaker.glyph, 28.dp, modifier)
+    if (speaker.avatar != null) {
+        AnimatedBotAvatar(speaker.avatar, 28.dp, effectiveReaction, modifier, botId = speaker.botId, isChief = speaker.isChief)
+    } else if (speaker.isChief) {
+        BrandMark(28.dp, modifier, spinning = spinning)
+    } else {
+        BotAvatar(speaker.color, speaker.glyph, 28.dp, modifier)
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)

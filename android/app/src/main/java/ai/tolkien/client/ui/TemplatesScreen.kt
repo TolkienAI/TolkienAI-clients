@@ -106,7 +106,7 @@ private fun TemplateCardView(c: TemplateCard, action: String, onTap: () -> Unit)
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (c.isBot) BotAvatar(c.color.ifBlank { "#6fb39f" }, c.glyph.ifBlank { c.name.take(1) }, 40.dp)
+                if (c.isBot) BuiltInAvatarArt(BuiltInAvatar.Murmur, 40.dp)
                 else Icon(Ico.Team, null, tint = cs.primary, modifier = Modifier.size(40.dp).padding(6.dp))
                 Column(Modifier.weight(1f)) {
                     Text(c.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -209,7 +209,7 @@ private fun ShareTab(vm: AppViewModel) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BotAvatar(b.avatar, 36.dp)
+                    BotAvatar(b.avatar, 36.dp, botId = b.id, isChief = b.isChief)
                     Column(Modifier.weight(1f)) {
                         Text(b.name, style = MaterialTheme.typography.titleSmall)
                         if (b.role.isNotBlank()) Faint(b.role)

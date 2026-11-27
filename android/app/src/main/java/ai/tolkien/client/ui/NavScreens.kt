@@ -232,7 +232,7 @@ private fun ContactCard(row: ContactRow, paused: Boolean = false, onClick: () ->
         ).semantics { contentDescription = "bot ${bot.name}" },
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-            BotAvatar(bot.avatar, 52.dp, status = bot.status)
+            BotAvatar(bot.avatar, 52.dp, status = bot.status, botId = bot.id, isChief = bot.isChief)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(bot.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -326,7 +326,7 @@ private fun ChiefConversation(vm: AppViewModel, chief: Bot?, onLongClick: () -> 
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).combinedClickable(onClick = { vm.openChief() }, onLongClick = onLongClick, onLongClickLabel = "Chief actions").semantics { contentDescription = "chat with TolkienAI" },
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (chief != null) BotAvatar(chief.avatar, 58.dp, status = chief.status) else BrandMark(58.dp)
+            if (chief != null) BotAvatar(chief.avatar, 58.dp, status = chief.status, botId = chief.id, isChief = chief.isChief) else BrandMark(58.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("TolkienAI", style = MaterialTheme.typography.titleLarge)
                 Text(line, color = if (waiting > 0) cs.tertiary else cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
@@ -354,7 +354,7 @@ private fun ThreadCard(r: RecentThread, onClick: () -> Unit, onLongClick: () -> 
         ).semantics { contentDescription = "thread ${t.title}" },
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BotAvatar(r.avatar, 44.dp)
+            BotAvatar(r.avatar, 44.dp, botId = r.botId, isChief = r.botId == "chief")
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${r.botName} · ${Team.threadLine(t)}", color = if (waiting) cs.tertiary else cs.onSurfaceVariant,
@@ -398,7 +398,7 @@ fun TeamsScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable { vm.openChief() }
                     .semantics { contentDescription = "Chief of Staff, ${chief.name}" }) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    BotAvatar(chief.avatar, 54.dp, status = chief.status)
+                    BotAvatar(chief.avatar, 54.dp, status = chief.status, botId = chief.id, isChief = chief.isChief)
                     Column(Modifier.weight(1f)) {
                         Text("Chief of Staff", color = cs.primary, style = MaterialTheme.typography.labelMedium)
                         Text(chief.name, style = MaterialTheme.typography.titleLarge)
@@ -480,7 +480,7 @@ private fun DeptMember(bot: Bot, onClick: () -> Unit, onLongClick: () -> Unit = 
             onLongClickLabel = "Bot actions",
         ).semantics { contentDescription = "bot ${bot.name}" }) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            BotAvatar(bot.avatar, 40.dp, status = bot.status)
+            BotAvatar(bot.avatar, 40.dp, status = bot.status, botId = bot.id, isChief = bot.isChief)
             Column {
                 Text(bot.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(bot.role.ifBlank { "no role yet" }, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1,
@@ -675,7 +675,7 @@ fun AlertsScreen(vm: AppViewModel) {
                 Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { vm.openSettings(b.id); vm.openSection(Section.Voice) }
                     .padding(vertical = 4.dp).semantics { contentDescription = "${b.name} alerts" },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BotAvatar(b.avatar, 36.dp)
+                    BotAvatar(b.avatar, 36.dp, botId = b.id, isChief = b.isChief)
                     Column(Modifier.weight(1f)) {
                         Text(b.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Faint(if (on.isEmpty()) "no alerts" else on.joinToString(" · ") { when (it) {

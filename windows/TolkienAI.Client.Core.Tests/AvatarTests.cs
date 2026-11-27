@@ -7,37 +7,30 @@ public static class AvatarTests
 {
     public static void Run(T t)
     {
-        // ---- the catalog: Faces x6 + Folk x2, favourites first, tile kept, no sigils
-        t.Seq("the picker's order: robot and sketch lead, tile kept, Folk last",
-            new[] { "faces-robot", "faces-sketch", "faces-base", "faces-minimal-line", "faces-neon", "faces-tile", "folk-flat", "folk-pixel" },
+        t.Seq("only the four approved templates are offered",
+            new[] { "faces-robot", "letter", "faces-hollow", "faces-facet" },
             AvatarTemplates.All.Select(a => a.Id));
-        t.Equal("six Faces and two Folk", (6, 2),
-            (AvatarTemplates.All.Count(a => a.Family == "Faces"), AvatarTemplates.All.Count(a => a.Family == "Folk")));
-        t.Check("no sigil template anywhere", AvatarTemplates.All.All(a => !a.Id.Contains("sigil") && !a.Name.Contains("Sigil")));
         t.Check("every template has a name and a line", AvatarTemplates.All.All(a => a.Name.Length > 0 && a.Blurb.Length > 0));
+
         t.Seq("six states, each its own art file",
             new[] { "idle", "working", "thinking", "done", "needs-you", "failed" },
             AvatarTemplates.States.Select(AvatarTemplates.FileName));
         t.Equal("states in plain words", "needs you", AvatarTemplates.Word(AvatarState.NeedsYou));
 
         // ---- defaults: stable, the chief is the robot, a fresh team is not one face copied
-        t.Equal("the chief starts as the robot", "faces-robot", AvatarTemplates.DefaultFor("chief", true).Id);
-        t.Equal("a bot's default never changes between runs", AvatarTemplates.DefaultFor("b-quill", false).Id,
-            AvatarTemplates.DefaultFor("b-quill", false).Id);
-        var ids = Enumerable.Range(0, 24).Select(i => AvatarTemplates.DefaultFor($"b-{i:x4}", false).Id).Distinct().Count();
-        t.Check("24 bots get more than three different faces by default", ids > 3, $"distinct: {ids}");
-        t.Equal("a picked template wins over the default", "folk-pixel", AvatarTemplates.For("b-quill", false, "folk-pixel").Id);
-        t.Equal("an unknown pick falls back to the default", AvatarTemplates.DefaultFor("b-quill", false).Id,
-            AvatarTemplates.For("b-quill", false, "faces-sigil").Id);
-        t.Equal("the letter choice is not a template: the default stays", AvatarTemplates.DefaultFor("b-q", false).Id,
-            AvatarTemplates.For("b-q", false, AvatarTemplates.Letter).Id);
+        t.Equal("the chief starts as the robot", AvatarTemplates.Robot, AvatarTemplates.For(true, null).Id);
+        t.Equal("a bot starts as Murmur", AvatarTemplates.Letter, AvatarTemplates.For(false, null).Id);
+        t.Equal("a saved robot stays a robot", AvatarTemplates.Robot, AvatarTemplates.For(false, AvatarTemplates.Robot).Id);
+        t.Equal("a saved Hollow stays Hollow", "faces-hollow", AvatarTemplates.For(false, "faces-hollow").Id);
+        foreach (var retired in new[] { "faces-sketch", "faces-base", "faces-minimal-line", "faces-neon", "faces-tile", "folk-flat", "folk-pixel" })
+        {
+            t.Equal($"retired {retired} falls back to Murmur", AvatarTemplates.Letter, AvatarTemplates.For(false, retired).Id);
+            t.Equal($"a chief explicitly wearing retired {retired} falls back to Murmur", AvatarTemplates.Letter, AvatarTemplates.For(true, retired).Id);
+        }
 
-        // ---- what to draw: a picture overrides, else the PC's choice, the old blob mascot becomes the template
-        t.Equal("an uploaded picture that has arrived is drawn", AvatarDraw.Picture, AvatarTemplates.Resolve("image", true, "faces-robot"));
-        t.Equal("a picture still on its way: the template meanwhile", AvatarDraw.Template, AvatarTemplates.Resolve("image", false, null));
-        t.Equal("letter when this PC says so", AvatarDraw.Letter, AvatarTemplates.Resolve("glyph", false, AvatarTemplates.Letter));
-        t.Equal("the old blob mascot style is drawn as the template", AvatarDraw.Template, AvatarTemplates.Resolve("mascot", false, null));
-        t.Equal("nothing chosen yet: the template", AvatarDraw.Template, AvatarTemplates.Resolve("glyph", false, null));
+        t.Equal("an uploaded picture that has arrived is drawn", AvatarDraw.Picture, AvatarTemplates.Resolve("image", true, AvatarTemplates.Robot));
+        t.Equal("a picture still on its way: the template meanwhile", AvatarDraw.Template, AvatarTemplates.Resolve("image", false, AvatarTemplates.Robot));
+        t.Equal("Murmur retains the letter playback path", AvatarDraw.Letter, AvatarTemplates.Resolve("glyph", false, AvatarTemplates.Letter));
 
         // ---- the face follows the live state
         var now = new DateTimeOffset(2026, 11, 22, 9, 0, 0, TimeSpan.FromHours(-8));

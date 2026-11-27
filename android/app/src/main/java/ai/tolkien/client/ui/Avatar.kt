@@ -1,6 +1,7 @@
 package ai.tolkien.client.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -43,20 +46,31 @@ fun botColor(hex: String): Color {
     return if (v == null) Color(0xFF6FB39F) else Color(0xFF000000 or v)
 }
 
-/**
- * A bot's avatar, drawn here from its colour and glyph: a soft tinted tile, an open ring in the bot's
- * colour, the glyph in the middle, and a status dot. No image files anywhere.
- * [status] is the bot's status word; null draws no dot.
- */
+/** A bot's uploaded picture or its built-in avatar, with an optional status dot. */
 @Composable
-fun BotAvatar(avatar: ai.tolkien.client.api.Avatar, size: Dp, modifier: Modifier = Modifier, status: String? = null) {
-    if (!avatar.isMascot && !avatar.hasImage) return BotAvatar(avatar.color, avatar.glyph, size, modifier, status)
-    // (a picture still loading falls back to the letter inside MascotView)
-    val cs = MaterialTheme.colorScheme
+fun BotAvatar(
+    avatar: ai.tolkien.client.api.Avatar,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    status: String? = null,
+    botId: String? = null,
+    isChief: Boolean = false,
+    animate: Boolean = false,
+    appearance: BuiltInAvatar = avatarAppearance(botId, isChief),
+) {
+    val pictures = LocalAvatarImages.current
+    val img = if (avatar.hasImage) pictures.images[avatar.imageKey] else null
+    if (avatar.hasImage && img == null) LaunchedEffect(avatar.imageKey) { pictures.request(avatar) }
     val dot = statusDot(status, botColor(avatar.color))
-    val ground = cs.background
+    val ground = MaterialTheme.colorScheme.background
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        MascotView(avatar, size)
+        if (img != null) {
+            Image(img, null,
+                Modifier.fillMaxSize().clip(avatarFrame(avatar.shape, size)), contentScale = ContentScale.Crop)
+        } else {
+            BuiltInAvatarArt(appearance, size, status)
+            if (animate && !avatar.hasImage) AvatarMotion(appearance, avatar.glyph, status, size)
+        }
         if (dot != null) Canvas(Modifier.fillMaxSize()) {
             val s = this.size.minDimension
             val c = Offset(s * 0.88f, s * 0.88f)
@@ -71,7 +85,7 @@ private fun statusDot(status: String?, tint: Color): Color? {
     val cs = MaterialTheme.colorScheme
     return when (status) {
         null -> null
-        "working", "running" -> tint
+        "working", "running", "typing" -> tint
         "waiting-review" -> cs.tertiary
         "queued" -> cs.onSurfaceVariant
         else -> cs.outline
@@ -116,10 +130,12 @@ fun AnimatedBotAvatar(
     reaction: MascotReactionKind,
     modifier: Modifier = Modifier,
     status: String? = null,
+    botId: String? = null,
+    isChief: Boolean = false,
 ) {
     val spec = MascotReactionEngine.specFor(reaction)
     if (!spec.shouldAnimate) {
-        BotAvatar(avatar, size, modifier, status)
+        BotAvatar(avatar, size, modifier, status, botId, isChief)
         return
     }
     if (spec.isLooping) {
@@ -137,7 +153,7 @@ fun AnimatedBotAvatar(
             animationSpec = infiniteRepeatable(tween(half, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "mascot_dy",
         )
-        BotAvatar(avatar, size, modifier.scale(scale).offset(y = dy.dp), status)
+        BotAvatar(avatar, size, modifier.scale(scale).offset(y = dy.dp), status, botId, isChief)
     } else {
         val scale = remember(reaction) { Animatable(1f) }
         val dx = remember(reaction) { Animatable(0f) }
@@ -154,6 +170,6 @@ fun AnimatedBotAvatar(
                 scale.animateTo(1f, tween(half, easing = FastOutSlowInEasing))
             }
         }
-        BotAvatar(avatar, size, modifier.scale(scale.value).offset(x = dx.value.dp), status)
+        BotAvatar(avatar, size, modifier.scale(scale.value).offset(x = dx.value.dp), status, botId, isChief)
     }
 }

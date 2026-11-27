@@ -325,20 +325,13 @@ public partial class MainWindow
         NewBotGroup.Text = group;
         NewBotGroups.ItemsSource = Departments.GroupNames(_crew.Bots);
         NewBotError.Visibility = Visibility.Collapsed;
-        _newPick = FreshPick();
+        _newPick = AvatarTemplates.Letter;
         NewFromTemplateNote.Text = "";
         NewFromTemplateNote.Visibility = Visibility.Collapsed;
         ResetNewBotAbilities();
         RenderNewBot();
         ShowNew("New bot", NewBotForm);
         NewBotName.Focus();
-    }
-
-    /// <summary>A new bot's first template: the one the team wears least (the chief's robot last), so a team never looks copied.</summary>
-    private string FreshPick()
-    {
-        var worn = _crew!.Bots.Where(b => !b.IsChief).Select(b => AvatarTemplates.For(b.Id, false, AvatarsFor.Picks.GetValueOrDefault(b.Id)).Id).ToList();
-        return AvatarTemplates.All.Skip(1).Append(AvatarTemplates.All[0]).OrderBy(t => worn.Count(w => w == t.Id)).First().Id;
     }
 
     private void RenderNewBot()
@@ -350,7 +343,7 @@ public partial class MainWindow
                 .Select(t => new TemplateTile { Id = t.Id, Name = t.Name, Blurb = t.Blurb, Image = AvatarArt.Face(t.Id, AvatarState.Idle) })
                 .ToList();
         foreach (var tile in tiles) tile.Selected = tile.Id == _newPick;
-        var look = AvatarTemplates.Find(_newPick) ?? AvatarTemplates.All[1];
+        var look = AvatarTemplates.For(false, _newPick);
         var name = NewBotName.Text.Trim();
         var glyph = NewBotGlyph.Text.Trim();
         NewBotLookLine.Text = $"{look.Name} — {look.Blurb} You can change it in its settings.";

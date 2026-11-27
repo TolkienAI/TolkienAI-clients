@@ -556,6 +556,8 @@ public static class UiTest
             Say();
             Say("=== 4. \"To review\" shows a pending approval and the click approves/denies it ===");
             Check("To review reads 0", El<TextBlock>("ReviewCountText").Text == "0");
+            var adaId = session.Bots.First(b => b.Name == "Ada").Id;
+            AvatarsFor.Picks = new Dictionary<string, string>(AvatarsFor.Picks) { [adaId] = AvatarTemplates.Robot };
             await ClickAsync("bot Ada");
             await UntilAsync("Ada's chat-first page", () => El<TextBlock>("ChatTitle").Text == "Ada" && El<DockPanel>("ChatView").Visibility == Visibility.Visible);
             await TypeAsync("Draft", "make the marker. run: touch from-windows.txt");
@@ -568,12 +570,11 @@ public static class UiTest
             Check("…and pinned above the composer while it waits", Texts(El<ItemsControl>("PinnedList")).Contains("touch from-windows.txt"));
             Check("Ada's row says it is waiting for the owner", Texts(Named<Button>("bot Ada")[0]).Contains("waiting for your yes"));
             var adaBot = session.Bots.First(b => b.Name == "Ada");
-            var adaTpl = AvatarTemplates.For(adaBot.Id, false, AvatarsFor.Picks.GetValueOrDefault(adaBot.Id)).Id;
             var adaRowImg = Tree(Named<Button>("bot Ada")[0]).OfType<Image>().FirstOrDefault(i => i.Source is BitmapSource)?.Source;
             Check("Ada's avatar expression switches to needs-you while waiting for approval",
                 AvatarsFor.State(adaBot) == AvatarState.NeedsYou
-                && ImageDigest(adaRowImg) == ImageDigest(AvatarArt.Face(adaTpl, AvatarState.NeedsYou))
-                && ImageDigest(adaRowImg) != ImageDigest(AvatarArt.Face(adaTpl, AvatarState.Idle)));
+                && ImageDigest(adaRowImg) == ImageDigest(AvatarArt.Face(AvatarTemplates.Robot, AvatarState.NeedsYou))
+                && ImageDigest(adaRowImg) != ImageDigest(AvatarArt.Face(AvatarTemplates.Robot, AvatarState.Idle)));
             await ShotAsync("09-approval-inline-and-pinned");
             await ClickAsync("To review");
             var review = El<ItemsControl>("ReviewList");
@@ -676,19 +677,19 @@ public static class UiTest
                 _window.FindName("StyleMascot") is null && _window.FindName("GenerateAvatar") is null);
             var tplTiles = Named<Button>("Template ", startsWith: true);
             var tplNames = tplTiles.Select(b => AutomationProperties.GetName(b).Replace("Template ", "").Replace(", chosen", "")).ToList();
-            Check("8 avatar templates in favourites-first order (Robot + Sketch lead, Folk included, no sigils)",
-                tplNames.SequenceEqual(new[] { "Robot", "Sketch", "Ring", "Line", "Neon", "Tile", "Folk", "Folk pixel" }),
+            Check("the picker shows only Robot, Murmur, Hollow and Facet",
+                tplNames.SequenceEqual(new[] { "Robot", "Murmur", "Hollow", "Facet" }),
                 string.Join(", ", tplNames));
+            await ClickAsync(tplTiles.Single(b => ((TemplateTile)b.DataContext).Id == AvatarTemplates.Robot));
             var stateFaces = Tree(El<ItemsControl>("StatePreview")).OfType<StackPanel>()
                 .Select(AutomationProperties.GetName).Where(n => n.StartsWith("Face when ")).ToList();
             Check("template preview shows all six live states",
                 stateFaces.SequenceEqual(new[] { "Face when idle", "Face when working", "Face when thinking", "Face when done", "Face when needs you", "Face when failed" }),
                 string.Join(", ", stateFaces));
             var robotDigests = AvatarTemplates.States.Select(s => ImageDigest(AvatarArt.Face("faces-robot", s))).Distinct().Count();
-            var folkDigests = AvatarTemplates.States.Select(s => ImageDigest(AvatarArt.Face("folk-flat", s))).Distinct().Count();
-            Check("every live state renders a distinct face image (faces-robot & folk-flat)",
-                robotDigests == 6 && folkDigests == 6, $"robot={robotDigests} folk={folkDigests}");
-            var pickTile = tplTiles.First(b => !AutomationProperties.GetName(b).EndsWith(", chosen"));
+            Check("every robot state renders a distinct face", robotDigests == 6);
+            Check("all four approved stills are available", AvatarTemplates.All.All(t => AvatarArt.Face(t.Id, AvatarState.Idle) is not null));
+            var pickTile = tplTiles.Single(b => ((TemplateTile)b.DataContext).Id == "faces-hollow");
             var pickedId = ((TemplateTile)pickTile.DataContext).Id;
             await ClickAsync(pickTile);
             Check("picking a template lights up Save", El<Button>("SaveIdentity").IsEnabled);
@@ -702,13 +703,13 @@ public static class UiTest
             Check("its status line starts empty", El<TextBlock>("FreeAvatarStatus").Text == "");
             await ShotAsync("16-panel-identity-templates");
 
-            // Letter option works
-            El<RadioButton>("StyleGlyph").IsChecked = true;
+            // Murmur keeps the letter and its optional animation.
+            await ClickAsync(tplTiles.Single(b => ((TemplateTile)b.DataContext).Id == AvatarTemplates.Letter));
             await SettleAsync();
             await TypeAsync("PanelGlyph", "W");
             await ClickAsync("Save identity");
             await UntilAsync("letter identity saved", () => El<TextBlock>("SavedIdentity").Visibility == Visibility.Visible);
-            Check("switching to Letter draws the bot as a letter glyph", AvatarsFor.Picks.GetValueOrDefault("wren") == AvatarTemplates.Letter);
+            Check("switching to Murmur saves the letter avatar", AvatarsFor.Picks.GetValueOrDefault("wren") == AvatarTemplates.Letter);
 
             // Drawn-as Picture is clickable even with no picture yet, and upload + remove work end to end
             var stylePic = El<RadioButton>("StyleImage");
@@ -759,9 +760,11 @@ public static class UiTest
                     await UntilAsync("the panel reopens on Wren as faces-robot", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
                     var video = El<MediaElement>("PanelAvatarVideo");
                     var still = El<Image>("PanelAvatar");
+                    var wrenState = AvatarsFor.State(session.Bots.Single(b => b.Id == "wren"));
+                    var stateClip = $"faces-robot/{AvatarTemplates.FileName(wrenState)}.mp4";
                     Check("faces-robot + animations on: the chat-header avatar plays its live-state clip, not the still face",
                         video.Visibility == Visibility.Visible && still.Visibility == Visibility.Collapsed
-                        && video.Source is not null && video.Source!.LocalPath.Replace('\\', '/').EndsWith("faces-robot/idle.mp4", StringComparison.OrdinalIgnoreCase));
+                        && video.Source is not null && video.Source!.LocalPath.Replace('\\', '/').EndsWith(stateClip, StringComparison.OrdinalIgnoreCase), video.Source?.LocalPath ?? "no clip");
                     await ShotAsync("16c-panel-avatar-video-on");
 
                     // the owner's animations-off switch (Voice section) falls straight back to the still face — no reopen needed
@@ -784,12 +787,12 @@ public static class UiTest
                     El<ToggleButton>("SecVoice").IsChecked = false;
                     await SettleAsync();
 
-                    // any other template (here folk-flat) never gets a video, whatever the live state
-                    AvatarsFor.Picks = new Dictionary<string, string>(picksBackup) { ["wren"] = "folk-flat" };
+                    // any other template (here faces-hollow) never gets a video, whatever the live state
+                    AvatarsFor.Picks = new Dictionary<string, string>(picksBackup) { ["wren"] = "faces-hollow" };
                     await ClickAsync("Close panel");
                     await ClickAsync("Settings");
-                    await UntilAsync("the panel reopens on Wren as folk-flat", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
-                    Check("a non-faces-robot template (folk-flat) never shows a video, only the still face",
+                    await UntilAsync("the panel reopens on Wren as faces-hollow", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
+                    Check("a non-faces-robot template (faces-hollow) never shows a video, only the still face",
                         video.Visibility != Visibility.Visible && still.Visibility == Visibility.Visible);
                     await ShotAsync("16e-panel-avatar-other-template-stills-only");
                 }
@@ -1082,7 +1085,7 @@ public static class UiTest
             await UntilServiceAsync("the new name is on the service", async () => (await api.BotAsync(paired.Token, "chief")).Bot.Name == "Boss");
             var boss = (await api.BotAsync(paired.Token, "chief")).Bot;
             Check("the chief's name and blurb reached the service", boss.Name == "Boss" && boss.Role == "runs the crew");
-            try { await UntilAsync("the sidebar and the chat title follow", () => Named<Button>("bot Boss").Count == 1 && El<TextBlock>("ChatTitle").Text == "Boss"); }
+            try { await UntilAsync("the identity save finishes in the sidebar, chat, and panel", () => Named<Button>("bot Boss").Count == 1 && El<TextBlock>("ChatTitle").Text == "Boss" && El<TextBlock>("PanelTitle").Text == "Boss" && El<TextBlock>("SavedIdentity").Visibility == Visibility.Visible); }
             catch (TimeoutException)
             {
                 Say($"      DIAG: ChatTitle='{El<TextBlock>("ChatTitle").Text}' PanelTitle='{El<TextBlock>("PanelTitle").Text}' Err='{El<TextBlock>("ErrorText").Text}' Bots=[{string.Join(", ", Named<Button>("bot ", startsWith: true).Select(AutomationProperties.GetName))}]");
