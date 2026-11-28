@@ -382,7 +382,7 @@ public partial class MainWindow : Window
         NoticeBar.Visibility = Visibility.Collapsed; // a notice belongs to the chat it was shown in
         var privateHere = view == View.Private;
         PrivateBar.Visibility = privateHere ? Visibility.Visible : Visibility.Collapsed;
-        ComposerBox.BorderBrush = (System.Windows.Media.Brush)FindResource(privateHere ? "Gold" : "Line");
+        ComposerBox.BorderBrush = (System.Windows.Media.Brush)FindResource(privateHere ? "Gold" : "Edge");
         _chatSignature = "";
         Render();
         AnimateNavigation(leaving, view, returning);

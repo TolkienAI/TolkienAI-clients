@@ -1172,7 +1172,7 @@ public sealed class ChatWidgetOptionVm : Observable
     {
         "primary" => "Accent",
         "danger" => "Bad",
-        _ => "Line",
+        _ => "Edge",
     }];
 }
 

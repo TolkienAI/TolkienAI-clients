@@ -389,8 +389,8 @@ public static class UiTest
             // Palette: ink-violet, warm ivory, copper actions and lavender status.
             static string HexOf(string key) => ((SolidColorBrush)Application.Current.Resources[key]).Color.ToString().ToUpperInvariant();
             Check("palette uses TolkienAI's ink-violet, ivory, copper and lavender tokens",
-                HexOf("Bg") == "#FF17151E" && HexOf("Surface") == "#FF211E2A" && HexOf("Text") == "#FFF4EDF3"
-                && HexOf("Gold") == "#FFF3B68F" && HexOf("Accent") == "#FFF3B68F" && HexOf("Sage") == "#FFC8B8F0",
+                HexOf("Bg") == "#FF14131B" && HexOf("Surface") == "#FF1C1A25" && HexOf("Text") == "#FFF3EEF4"
+                && HexOf("Gold") == "#FFF0A26B" && HexOf("Accent") == "#FFF0A26B" && HexOf("Sage") == "#FFBCAAF5",
                 $"{HexOf("Bg")} {HexOf("Surface")} {HexOf("Text")} {HexOf("Gold")} {HexOf("Sage")}");
             var forbiddenTeal = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "#FF5FC9C3", "#FF84C4B1", "#FF4FD1C5", "#FF38B2AC", "#FF008080", "#FF2DD4BF", "#FF14B8A6" };
             var tealResources = Application.Current.Resources.Keys.Cast<object>()
@@ -1193,10 +1193,61 @@ public static class UiTest
             await ShotAsync("26b-app-settings-150-percent", dpi: 144);
             var relayCode = El<PasswordBox>("ConnectorRelayCode");
             var pairPhone = El<Button>("ConnectorPairRelayButton");
+
+            // Colour and states: copper is for the one thing ready to do; a disabled button stays readable;
+            // every button names a keyboard focus ring; inputs have an edge you can see.
+            static Color Tone(string key) => ((SolidColorBrush)Application.Current.Resources[key]).Color;
+            static double Lum(Color c)
+            {
+                static double Ch(byte v) { var s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+                return 0.2126 * Ch(c.R) + 0.7152 * Ch(c.G) + 0.0722 * Ch(c.B);
+            }
+            static double Contrast(Color a, Color b) => (Math.Max(Lum(a), Lum(b)) + 0.05) / (Math.Min(Lum(a), Lum(b)) + 0.05);
+            static Color Over(Color top, Color under, double alpha) => Color.FromRgb(
+                (byte)Math.Round(top.R * alpha + under.R * (1 - alpha)),
+                (byte)Math.Round(top.G * alpha + under.G * (1 - alpha)),
+                (byte)Math.Round(top.B * alpha + under.B * (1 - alpha)));
+            List<string> CopperButtons() => Tree(El<Grid>("SettingsOverlay")).OfType<Button>()
+                .Where(b => Showing(b) && b.Background is SolidColorBrush fill && fill.Color == Tone("Accent"))
+                .Select(b => (AutomationProperties.GetName(b) is { Length: > 0 } n ? n : b.Content?.ToString()) ?? "?").ToList();
+
+            var settingsSave = El<Button>("SettingsSave");
+            var saveFill = (settingsSave.Background as SolidColorBrush)?.Color ?? Colors.Transparent;
+            var saveInk = Over((settingsSave.Foreground as SolidColorBrush)?.Color ?? Colors.Transparent, saveFill, 0.6);
+            Check("a disabled Save is a quiet grey button, not dimmed copper, and its label is still readable (4.5:1 or better)",
+                !settingsSave.IsEnabled && saveFill == Tone("Surface") && Contrast(saveInk, saveFill) >= 4.5,
+                $"enabled {settingsSave.IsEnabled}, fill {saveFill}, label {saveInk}, contrast {Contrast(saveInk, saveFill):0.0}");
+            var copperAtRest = CopperButtons();
+            Check("Settings at rest shows no filled copper button: nothing is ready to submit yet",
+                copperAtRest.Count == 0, string.Join(", ", copperAtRest));
+            var ringless = Tree(_root).OfType<ButtonBase>()
+                .Where(b => Showing(b) && b.Focusable && b.FocusVisualStyle is null)
+                .Select(b => $"{b.GetType().Name} {AutomationProperties.GetName(b)} {b.Name}".Trim()).Distinct().ToList();
+            Check("every visible button, tab, switch and check names a keyboard focus ring",
+                ringless.Count == 0 && ReferenceEquals(settingsSave.FocusVisualStyle, Application.Current.Resources["FocusRing"]),
+                string.Join(" | ", ringless.Take(12)));
+            Check("the focus ring (drawn outside the button, on the page), text and input edges meet their contrast floors",
+                Contrast(Tone("Focus"), Tone("Bg")) >= 3
+                && Contrast(Tone("Edge"), Tone("Bg")) >= 3 && Contrast(Tone("Edge"), Tone("Surface")) >= 3
+                && Contrast(Tone("Text"), Tone("Surface")) >= 7 && Contrast(Tone("TextDim"), Tone("Surface")) >= 4.5
+                && Contrast(Tone("TextFaint"), Tone("Surface")) >= 4.5 && Contrast(Tone("OnAccent"), Tone("Accent")) >= 4.5,
+                $"focus/page {Contrast(Tone("Focus"), Tone("Bg")):0.0}, "
+                + $"edge/page {Contrast(Tone("Edge"), Tone("Bg")):0.0}, edge/surface {Contrast(Tone("Edge"), Tone("Surface")):0.0}, "
+                + $"faint/surface {Contrast(Tone("TextFaint"), Tone("Surface")):0.0}, on-copper {Contrast(Tone("OnAccent"), Tone("Accent")):0.0}");
+            var maxThreadsBox = El<TextBox>("SettingsMaxThreads");
+            Check("Settings inputs use the visible edge, not the decorative line",
+                (maxThreadsBox.BorderBrush as SolidColorBrush)?.Color == Tone("Edge") && (relayCode.BorderBrush as SolidColorBrush)?.Color == Tone("Edge"));
+
             relayCode.Password = "654";
             var pairPhoneEarly = pairPhone.IsEnabled;
             relayCode.Password = "654321";
             Check("Pair phone waits for all six digits", !pairPhoneEarly && pairPhone.IsEnabled);
+            await SettleAsync();
+            var copperReady = CopperButtons();
+            Check("with six digits entered, Pair phone is the only filled copper button in Settings",
+                copperReady.Count == 1 && ReferenceEquals(pairPhone.Background, Application.Current.Resources["Accent"]),
+                string.Join(", ", copperReady));
+            await ShotAsync("26c-app-settings-pair-ready");
             await ClickAsync("Close app settings");
             Check("App settings clears the masked phone code when dismissed", relayCode.Password.Length == 0);
 
@@ -1488,6 +1539,11 @@ public static class UiTest
                 !mixedTexts.Any(t => t.Contains("ya29.ui_secret_never_shown") || t.Contains("xoxb-ui-secret-never-shown")));
             El<ScrollViewer>("SettingsScroll").ScrollToVerticalOffset(220);
             await SettleAsync();
+            var signIns = Tree(El<ItemsControl>("SettingsConnectorsList")).OfType<Button>()
+                .Where(b => Showing(b) && Equals(b.Content, "Sign in to connect")).ToList();
+            Check("Sign in to connect is an outlined button on every unconnected app, never filled copper",
+                signIns.Count >= 2 && signIns.All(b => b.Background is SolidColorBrush { Color.A: 0 }),
+                $"{signIns.Count} buttons: {string.Join(", ", signIns.Select(b => b.Background))}");
             await ShotAsync("37-connectors-mixed-states");
             El<ScrollViewer>("SettingsScroll").ScrollToEnd();
             await SettleAsync();

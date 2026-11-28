@@ -114,7 +114,7 @@ public partial class MainWindow
     private static void Note(TextBlock line, string text, bool bad = false)
     {
         line.Text = text;
-        line.Foreground = (Brush)Application.Current.Resources[bad ? "Bad" : "Accent"];
+        line.Foreground = (Brush)Application.Current.Resources[bad ? "Bad" : "Ok"];
         line.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
