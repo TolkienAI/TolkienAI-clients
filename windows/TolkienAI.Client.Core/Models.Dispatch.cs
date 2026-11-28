@@ -139,7 +139,8 @@ public sealed class DispatchMachine
     [JsonPropertyName("ram_used_gb")] public double RamUsedGb { get; set; }
     [JsonPropertyName("ram_total_gb")] public double RamTotalGb { get; set; }
     [JsonPropertyName("ram_pct")] public double RamPct { get; set; }
-    [JsonPropertyName("disk_free_gb")] public double DiskFreeGb { get; set; }
+    /// <summary>Null when the service has no reading: an offline computer, or one whose heartbeat carries no disk figure.</summary>
+    [JsonPropertyName("disk_free_gb")] public double? DiskFreeGb { get; set; }
     [JsonPropertyName("headroom")] public string Headroom { get; set; } = "ok";
     [JsonPropertyName("headroom_label")] public string HeadroomLabel { get; set; } = "";
     [JsonPropertyName("safe_for_parallel")] public bool SafeForParallel { get; set; } = true;
@@ -846,6 +847,8 @@ public static class DispatchTextSanitizer
                 return $"Your TolkienAI service is taking a moment to answer. Keep Tailscale connected and choose Refresh to {actionLabel}.";
             if (api.HttpCode is 404 or 405 or 501)
                 return "Ready to deploy when your service updates to the latest version. Choose Refresh once your service restarts.";
+            if (api.Code == "bad_response")
+                return "This app could not read the Dispatch list your service sent, so the lists here may be out of date. Update TolkienAI on this PC, then choose Refresh.";
             var cleaned = Clean(api.Message);
             if (!string.IsNullOrWhiteSpace(cleaned)
                 && !cleaned.Contains("cannot", StringComparison.OrdinalIgnoreCase))

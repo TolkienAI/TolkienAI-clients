@@ -75,6 +75,25 @@ internal static class DispatchTests
               "current_job_id": null,
               "active_count": 2,
               "external_runs": []
+            },
+            {
+              "id": "precision",
+              "name": "precision",
+              "label": "Precision",
+              "online": false,
+              "status": "offline",
+              "status_label": "Offline",
+              "cpu_pct": 0.0,
+              "ram_used_gb": 0.0,
+              "ram_total_gb": 0.0,
+              "ram_pct": 0.0,
+              "disk_free_gb": null,
+              "headroom": "warn",
+              "headroom_label": "Asleep / offline",
+              "safe_for_parallel": false,
+              "current_job_id": null,
+              "active_count": 0,
+              "external_runs": []
             }
           ],
           "attention": [
@@ -258,7 +277,13 @@ internal static class DispatchTests
         var status = await api.DispatchStatusAsync("TOK-DISPATCH");
         t.Equal("dispatch status sends bearer token", "Bearer TOK-DISPATCH", canned.Seen[^1].Auth);
         t.Check("dispatch status parses connected machines and external runs",
-            status.Connected && status.ServiceSupported && status.Machines.Count == 2 && status.TotalExternalRuns == 1);
+            status.Connected && status.ServiceSupported && status.Machines.Count == 3 && status.TotalExternalRuns == 1);
+        // The service sends "disk_free_gb": null for an offline computer (dispatch_routes.py, _normalize_machine).
+        // That one null used to make the whole status unreadable, so the tab fell back to the preview with every list empty.
+        t.Check("dispatch status reads an offline computer whose disk reading is null, and keeps the live lists",
+            status.Machines[2] is { Online: false, DiskFreeGb: null, SafetyBadge: "Offline", IsSafeForParallel: false }
+            && status.Machines[0].DiskFreeGb == 142.0 && status.Machines[1].DiskFreeGb is null
+            && status.Running.Count > 0 && status.Attention.Count > 0);
         t.Equal("dispatch machine headroom & safety badge",
             ("Home Server (hermes)", "Safe for parallel", true, "Busy", false),
             (status.Machines[0].DisplayLabel, status.Machines[0].SafetyBadge, status.Machines[0].IsSafeForParallel,
@@ -373,6 +398,13 @@ internal static class DispatchTests
 
         var friendly404 = DispatchTextSanitizer.FriendlyProblem(new ApiException(404, "not_found", "The server answered 404."));
         var friendlyUnreach = DispatchTextSanitizer.FriendlyProblem(new ApiException(0, "unreachable", "Cannot reach TolkienAI."));
+        var friendlyUnreadable = DispatchTextSanitizer.FriendlyProblem(
+            new ApiException(200, "bad_response", "The server sent an answer this app cannot read (at $.machines[2].disk_free_gb)."));
+        t.Check("an unreadable answer says to update the app, not that it is a temporary hiccup",
+            friendlyUnreadable.Contains("Update TolkienAI", StringComparison.Ordinal)
+            && !friendlyUnreadable.Contains("hiccup", StringComparison.OrdinalIgnoreCase)
+            && !friendlyUnreadable.Contains("cannot", StringComparison.OrdinalIgnoreCase)
+            && !friendlyUnreadable.Contains("$.", StringComparison.Ordinal));
         t.Check("friendly problem translator avoids raw HTTP codes and dead-end 'cannot'",
             !friendly404.Contains("404", StringComparison.Ordinal)
             && !friendly404.Contains("cannot", StringComparison.OrdinalIgnoreCase)
