@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using TolkienAI.Client;
 
@@ -199,17 +200,41 @@ public partial class MainWindow
     /// <summary>Close keeps history and is restorable from the Closed view — it must never destroy anything.</summary>
     private async void OnMenuCloseThread(object sender, RoutedEventArgs e)
     {
-        if (_crew is null || MenuTarget(sender).Data is not ThreadRow row) return;
+        var (data, target) = MenuTarget(sender);
+        if (_crew is null || data is not ThreadRow row) return;
         try
         {
             await _crew.CloseThreadAsync(row.Id);
+            var leaving = _view == View.Threads ? target : null;
+            await CollapseRowAsync(leaving);
             RenderThreads();
-            if (_view == View.Threads) AnimateViewIn(ThreadsView, offset: -7);
+            RestoreRow(leaving);
             if (DetailPanel.Visibility == Visibility.Visible) RenderPanel(refill: true);
             ShowToast("Thread closed. Find it again under Closed.");
         }
         catch (ApiException ex) when (ex.IsMissingEndpoint()) { ShowToast("This service cannot close threads yet."); }
         catch (ApiException ex) { ShowError(ex); }
+    }
+
+    /// <summary>The row being closed shrinks and fades on its own; the rest of the list stays still.</summary>
+    private static Task CollapseRowAsync(FrameworkElement? row)
+    {
+        if (row is null || !UiMotion.Enabled || row.ActualHeight <= 0) return Task.CompletedTask;
+        var done = new TaskCompletionSource();
+        row.IsHitTestVisible = false;
+        var shrink = new DoubleAnimation(row.ActualHeight, 0, UiMotion.Exit) { EasingFunction = UiMotion.In };
+        shrink.Completed += (_, _) => done.TrySetResult();
+        row.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, UiMotion.Exit) { EasingFunction = UiMotion.In });
+        row.BeginAnimation(MaxHeightProperty, shrink);
+        return done.Task;
+    }
+
+    private static void RestoreRow(FrameworkElement? row)
+    {
+        if (row is null) return;
+        row.BeginAnimation(MaxHeightProperty, null);
+        row.BeginAnimation(OpacityProperty, null);
+        row.IsHitTestVisible = true;
     }
 
     private async void OnMenuReopenThread(object sender, RoutedEventArgs e)

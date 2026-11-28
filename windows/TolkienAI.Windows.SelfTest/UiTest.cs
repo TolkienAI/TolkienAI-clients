@@ -275,6 +275,7 @@ public static class UiTest
     {
         var app = new App();
         app.InitializeComponent();          // the palette and styles; StartupUri is not used (no window is shown)
+        UiMotion.ForceForTest = false;      // transitions land at once, so a pane that is leaving is never counted as showing
         Dispatcher.CurrentDispatcher.UnhandledException += (_, e) => { Say("      UNHANDLED in a handler: " + e.Exception); e.Handled = true; };
         _window = new MainWindow();
         _root = (FrameworkElement)_window.Content;
@@ -420,8 +421,8 @@ public static class UiTest
             await ClickAsync("Settings for TolkienAI");
             await UntilAsync("chief panel opens in Simple", () => El<Border>("DetailPanel").Visibility == Visibility.Visible);
             var simpleSections = Tree(_root).OfType<ToggleButton>().Where(Showing).Select(AutomationProperties.GetName).Where(n => n.EndsWith(" section")).ToList();
-            Check("Simple mode shows the 6 essential settings sections (including free local Voice)",
-                simpleSections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Recall section", "Voice section", "History section" }),
+            Check("Simple mode shows the 7 essential settings sections (including basic permissions and free local Voice)",
+                simpleSections.SequenceEqual(new[] { "Overview section", "Identity section", "Soul section", "Recall section", "Permissions section", "Voice section", "History section" }),
                 string.Join(", ", simpleSections));
             await ShotAsync("01b-simple-panel");
             await ClickAsync(El<Button>("PanelModeSwitch"));
@@ -640,6 +641,11 @@ public static class UiTest
             modeAdv.IsChecked = true;
             await SettleAsync();
             Check("top-bar switch turns Advanced on", _window.Advanced);
+            var strip = El<ScrollViewer>("NavStrip");
+            Check("the top strip has no scrollbar, and offers More exactly when places do not fit",
+                strip.HorizontalScrollBarVisibility == ScrollBarVisibility.Hidden
+                && (El<Button>("NavMore").Visibility == Visibility.Visible) == (strip.ExtentWidth > strip.ViewportWidth + 0.5),
+                $"extent={strip.ExtentWidth} viewport={strip.ViewportWidth}");
 
             // the bot detail panel: read, then a real edit (PATCH)
             await ClickAsync("map bot Wren");
@@ -763,11 +769,15 @@ public static class UiTest
                     await UntilAsync("the panel reopens on Wren as faces-robot", () => El<Border>("DetailPanel").Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
                     var video = El<MediaElement>("PanelAvatarVideo");
                     var still = El<Image>("PanelAvatar");
-                    var wrenState = AvatarsFor.State(session.Bots.Single(b => b.Id == "wren"));
-                    var stateClip = $"faces-robot/{AvatarTemplates.FileName(wrenState)}.mp4";
+                    string AvatarDetail() => $"video={video.Visibility} still={still.Visibility} clip={video.Source?.LocalPath ?? "(none)"} "
+                        + $"state={AvatarsFor.State(session.Bots.First(b => b.Id == "wren"))}";
+                    // Wren has just finished tasks, so the clip to expect is the one for its state now, not always idle.
+                    var wrenState = AvatarsFor.State(session.Bots.First(b => b.Id == "wren"));
+                    var stateClip = $"faces-robot/{RobotEmotionVideos.FileNameFor(wrenState)}";
                     Check("faces-robot + animations on: the chat-header avatar plays its live-state clip, not the still face",
                         video.Visibility == Visibility.Visible && still.Visibility == Visibility.Collapsed
-                        && video.Source is not null && video.Source!.LocalPath.Replace('\\', '/').EndsWith(stateClip, StringComparison.OrdinalIgnoreCase), video.Source?.LocalPath ?? "no clip");
+                        && video.Source is not null && video.Source!.LocalPath.Replace('\\', '/').EndsWith(stateClip, StringComparison.OrdinalIgnoreCase),
+                        AvatarDetail());
                     await ShotAsync("16c-panel-avatar-video-on");
 
                     // the owner's animations-off switch (Voice section) falls straight back to the still face — no reopen needed
@@ -779,7 +789,10 @@ public static class UiTest
                     animToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, animToggle));
                     await SettleAsync();
                     Check("switching animated avatars off falls back to the still face immediately",
-                        video.Visibility != Visibility.Visible && still.Visibility == Visibility.Visible);
+                        video.Visibility != Visibility.Visible && still.Visibility == Visibility.Visible,
+                        AvatarDetail() + $" switch={animToggle.IsChecked} saved: " + string.Join(", ",
+                            prefsField.GetValue(_window)!.GetType().GetProperties().Where(p => p.Name.Contains("Anim"))
+                                .Select(p => $"{p.Name}={p.GetValue(prefsField.GetValue(_window))}")));
                     await ShotAsync("16d-panel-avatar-video-off-switch");
 
                     animToggle.IsChecked = true;
@@ -1010,8 +1023,8 @@ public static class UiTest
             Button Row(string name) => Named<Button>("bot " + name)[0];    // rows are regenerated whenever the list re-renders
             var wrenRow = Row("Wren");
             var chiefRow = Row("TolkienAI");
-            Check("a bot's row: Open settings panel, New thread, Pop out live output, Pause / Resume bot, Stop work, Delete bot",
-                Headers(wrenRow).SequenceEqual(new[] { "Open settings panel", "New thread", "Pop out live output", "Pause / Resume bot", "Stop work", "Delete bot" }), string.Join(", ", Headers(wrenRow)));
+            Check("a bot's row: Open settings panel, New thread, Pop out live output, Ask for advice, Pause / Resume bot, Stop work, Delete bot",
+                Headers(wrenRow).SequenceEqual(new[] { "Open settings panel", "New thread", "Pop out live output", "Ask for advice", "Pause / Resume bot", "Stop work", "Delete bot" }), string.Join(", ", Headers(wrenRow)));
             Check("the chief's row: Open settings panel, New conversation", Headers(chiefRow).SequenceEqual(new[] { "Open settings panel", "New conversation" }), string.Join(", ", Headers(chiefRow)));
             await ClickItemAsync(Row("Wren"), "Open settings panel");
             await UntilAsync("Wren's panel opens from the menu", () => panelBox.Visibility == Visibility.Visible && El<TextBlock>("PanelTitle").Text == "Wren");
@@ -1179,7 +1192,11 @@ public static class UiTest
             await ShotAsync("26-app-settings");
             await ShotAsync("26b-app-settings-150-percent", dpi: 144);
             var relayCode = El<PasswordBox>("ConnectorRelayCode");
+            var pairPhone = El<Button>("ConnectorPairRelayButton");
+            relayCode.Password = "654";
+            var pairPhoneEarly = pairPhone.IsEnabled;
             relayCode.Password = "654321";
+            Check("Pair phone waits for all six digits", !pairPhoneEarly && pairPhone.IsEnabled);
             await ClickAsync("Close app settings");
             Check("App settings clears the masked phone code when dismissed", relayCode.Password.Length == 0);
 
@@ -1528,6 +1545,33 @@ public static class UiTest
                 smsCard.HasPhonePreview && smsCard.PhoneRecipient == "+15558675309" && smsCard.PhoneFullBody == fullSmsText);
             Check("§3 Call ApprovalCard exposes FULL phone number and states no AI call-answering",
                 callCard.HasPhonePreview && callCard.PhoneRecipient == "+14155550192" && callCard.PhonePreviewHeader.Contains("no AI call-answering", StringComparison.OrdinalIgnoreCase));
+
+            Say();
+            Say("=== 11. Transitions with motion on: nothing is left half-faded or unclickable ===");
+            UiMotion.ForceForTest = true;
+            var paneNames = new[] { "ChatView", "LiveWorkView", "TeamView", "StatusView", "VaultView", "PairDeviceView" };
+            foreach (var tab in new[] { "NavInbox", "NavLiveWork", "NavTeam", "NavStatus", "NavVault", "NavPairDevice" })
+            {
+                El<RadioButton>(tab).IsChecked = true;      // faster than one transition
+                await SettleAsync();
+            }
+            await Task.Delay(700);
+            await SettleAsync();
+            var panes = paneNames.Select(n => El<FrameworkElement>(n)).ToList();
+            Check("rapid place switching ends with one whole, clickable pane",
+                panes[^1].Visibility == Visibility.Visible && panes.SkipLast(1).All(p => p.Visibility != Visibility.Visible)
+                && panes.All(p => p.Opacity == 1 && p.IsHitTestVisible),
+                string.Join(" | ", panes.Select((p, i) => $"{paneNames[i]} {p.Visibility} {p.Opacity:0.00} hit={p.IsHitTestVisible}")));
+            var settingsOverlay = El<Grid>("SettingsOverlay");
+            await ClickAsync("App settings");
+            await Task.Delay(500);
+            await SettleAsync();
+            Check("Settings finishes opening whole and clickable",
+                settingsOverlay.Visibility == Visibility.Visible && settingsOverlay.Opacity == 1 && settingsOverlay.IsHitTestVisible);
+            await ClickAsync("Close app settings");
+            await UntilAsync("Settings finishes closing", () => settingsOverlay.Visibility == Visibility.Collapsed, timeoutMs: 3000);
+            Check("Settings finishes closing and is ready to open again", settingsOverlay.Opacity == 1 && settingsOverlay.IsHitTestVisible);
+            UiMotion.ForceForTest = false;
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or ApiException)
         {

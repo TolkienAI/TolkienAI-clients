@@ -284,7 +284,7 @@
 
                     <!-- Simple or Advanced: one click, no restart, remembered on this PC -->
                     <Border DockPanel.Dock="Right" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                            CornerRadius="4" Padding="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                            CornerRadius="4" Padding="2" Margin="16,0,0,0" VerticalAlignment="Center"
                             ToolTip="Simple shows what most days need. Advanced shows every setting. Switch any time.">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="ModeSimple" Style="{StaticResource Segment}" GroupName="UiMode" Checked="OnModePicked"
@@ -309,8 +309,9 @@
                             </RadioButton>
                         </StackPanel>
                     </Border>
+                    <!-- The switch beside it already says the mode; kept in the tree at no width. -->
                     <TextBlock x:Name="ModeViewBadge" DockPanel.Dock="Right" Text="Simple view" Foreground="{StaticResource TextFaint}"
-                               FontSize="11.5" VerticalAlignment="Center" Margin="0,0,10,0" AutomationProperties.Name="Active view mode" />
+                               Width="0" VerticalAlignment="Center" AutomationProperties.Name="Active view mode" />
 
                     <!-- "+ New" (a bot or a task) and what is waiting for the owner -->
                     <Button x:Name="NewButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="OnNew" Padding="12,7" Margin="8,0,0,0"
@@ -335,12 +336,19 @@
                     </Button>
 
                     <!-- The places, as tabs. The open bot's page is the bench below. -->
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Focusable="False"
-                                  PreviewMouseWheel="OnTabStripWheel" Margin="0,0,8,0">
-                    <ScrollViewer.Resources>
-                        <Style TargetType="ScrollBar" BasedOn="{StaticResource TabStripBar}" />
-                    </ScrollViewer.Resources>
-                    <StackPanel Orientation="Horizontal">
+                    <DockPanel Margin="0,0,8,0">
+                    <!-- Shown only when places do not fit: lists the ones that are not fully visible. -->
+                    <Button x:Name="NavMore" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnNavMore" Padding="9,6"
+                            Margin="4,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="More places"
+                            AutomationProperties.Name="More places">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="More" FontSize="12.5" VerticalAlignment="Center" />
+                            <Viewbox Width="12" Height="12" Margin="5,1,0,0"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoChevron}" /></Viewbox>
+                        </StackPanel>
+                    </Button>
+                    <ScrollViewer x:Name="NavStrip" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                  Focusable="False" PreviewMouseWheel="OnTabStripWheel" ScrollChanged="OnNavStripChanged">
+                    <StackPanel x:Name="NavTabs" Orientation="Horizontal" ToggleButton.Checked="OnNavTabChecked">
                         <RadioButton x:Name="NavInbox" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav" IsChecked="True"
                                      AutomationProperties.Name="Conversations">
                             <TextBlock Text="Conversations" />
@@ -348,7 +356,12 @@
                         <RadioButton x:Name="NavPrivate" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
                                      ToolTip="Private chat with the LLM (brain): nothing saved to history or memory"
                                      AutomationProperties.Name="Private">
-                            <TextBlock Text="Private" Foreground="{StaticResource Gold}" />
+                            <StackPanel Orientation="Horizontal">
+                                <Viewbox Width="12" Height="12" Margin="0,0,6,0" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource Icon}" Data="{StaticResource IcoLock}" Stroke="{StaticResource Text}" />
+                                </Viewbox>
+                                <TextBlock Text="Private" />
+                            </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavDispatch" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
                                      ToolTip="Dispatch: deploy tasks in one click, watch queues across your computers, and view your Kindred Circle"
@@ -409,6 +422,7 @@
                         </RadioButton>
                     </StackPanel>
                     </ScrollViewer>
+                    </DockPanel>
                 </DockPanel>
             </Border>
 

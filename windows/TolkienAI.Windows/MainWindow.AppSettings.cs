@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls;
+using System.Windows.Media.Animation;
 
 namespace TolkienAI.Windows;
 
@@ -11,6 +12,7 @@ namespace TolkienAI.Windows;
 public partial class MainWindow
 {
     private IInputElement? _focusBeforeSettings;
+    private int _settingsGen;
 
     private void OnSettingsOpen(object sender, RoutedEventArgs e)
     {
@@ -19,9 +21,11 @@ public partial class MainWindow
         SettingsSaved.Visibility = Visibility.Collapsed;
         SettingsSave.IsEnabled = false;
         if (ConnectorRelayFeedback is not null) ConnectorRelayFeedback.Visibility = Visibility.Collapsed;
+        PrepareRelayCodeField();
+        OnToastTick(null, EventArgs.Empty);     // a pending toast must not sit on top of the dialog
         _focusBeforeSettings = Keyboard.FocusedElement;
         SettingsScroll.ScrollToTop();
-        SettingsOverlay.Visibility = Visibility.Visible;
+        ShowSettingsOverlay();
         SettingsCloseButton.Focus();
         _ = LoadConnectorsAsync();
     }
@@ -32,9 +36,48 @@ public partial class MainWindow
     {
         ConnectorRelayCode.Clear();
         ConnectorAuthCodeBox.Clear();
-        SettingsOverlay.Visibility = Visibility.Collapsed;
+        HideSettingsOverlay();
         _focusBeforeSettings?.Focus();
         _focusBeforeSettings = null;
+    }
+
+    private void ShowSettingsOverlay()
+    {
+        _settingsGen++;
+        SettingsOverlay.BeginAnimation(OpacityProperty, null);
+        SettingsOverlay.IsHitTestVisible = true;
+        SettingsOverlay.Visibility = Visibility.Visible;
+        if (!UiMotion.Enabled) return;
+
+        SettingsOverlay.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0, 1, UiMotion.ScrimIn) { FillBehavior = FillBehavior.Stop });
+        // The dialog rises into place. It is never scaled: scaling blurs text mid-flight.
+        AnimateViewIn(SettingsOverlay.Children.OfType<FrameworkElement>().LastOrDefault());
+    }
+
+    private void HideSettingsOverlay()
+    {
+        var generation = ++_settingsGen;
+        if (!UiMotion.Enabled || SettingsOverlay.Visibility != Visibility.Visible)
+        {
+            FinishHidingSettings();
+            return;
+        }
+
+        SettingsOverlay.IsHitTestVisible = false;
+        var fade = new DoubleAnimation(1, 0, UiMotion.Exit) { EasingFunction = UiMotion.In };
+        fade.Completed += (_, _) =>
+        {
+            if (generation == _settingsGen) FinishHidingSettings();
+        };
+        SettingsOverlay.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void FinishHidingSettings()
+    {
+        SettingsOverlay.Visibility = Visibility.Collapsed;
+        SettingsOverlay.IsHitTestVisible = true;
+        SettingsOverlay.BeginAnimation(OpacityProperty, null);
     }
 
     private void OnSettingsMaxThreadsChanged(object sender, TextChangedEventArgs e)

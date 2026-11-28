@@ -63,7 +63,7 @@ public partial class MainWindow
         }
         PanelModeLine.Text = advanced
             ? "Showing every setting (Advanced)."
-            : "Simple shows the essentials (including free local Voice). Skills, library, routines, access, LLM (brain), permissions, commands and usage are in Advanced.";
+            : "Simple shows the essentials (including permissions and free local Voice). Skills, library, routines, access, LLM (brain), commands and usage are in Advanced.";
         PanelModeAction.Text = advanced ? "Back to Simple" : "Show every setting";
         PanelModeIcon.Data = (System.Windows.Media.Geometry)FindResource(advanced ? "IcoSimple" : "IcoAdvanced");
         System.Windows.Automation.AutomationProperties.SetName(PanelModeSwitch, PanelModeAction.Text);
