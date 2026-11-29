@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -183,7 +184,7 @@ public partial class MainWindow
     private bool _dispatchOutputTimerHooked;
     private bool _dispatchRefreshing;
     private bool _dispatchDeploying;
-    private bool _dispatchPollingOutput;
+    private CancellationTokenSource? _dispatchOutputRequest;
 
     private DispatchStatus? _dispatchStatus;
     private DateTimeOffset _dispatchLoadedAt = DateTimeOffset.UtcNow;
@@ -219,6 +220,14 @@ public partial class MainWindow
     private void StopDispatchTimers()
     {
         _dispatchOutputPoll.Stop();
+        CancelDispatchOutputRequest();
+    }
+
+    private void CancelDispatchOutputRequest()
+    {
+        var request = _dispatchOutputRequest;
+        _dispatchOutputRequest = null;
+        request?.Cancel();
     }
 
     private void UpdateDispatchDrawerPollState()
@@ -229,7 +238,7 @@ public partial class MainWindow
                          && DispatchOutputPane?.Visibility == Visibility.Visible
                          && !string.IsNullOrEmpty(_dispatchSelectedOutputKey);
         if (shouldPoll) _dispatchOutputPoll.Start();
-        else _dispatchOutputPoll.Stop();
+        else StopDispatchTimers();
     }
 
     private async Task RefreshDispatchBadgeQuietAsync()
@@ -1425,6 +1434,7 @@ public partial class MainWindow
 
         DispatchOutputPane.Visibility = Visibility.Visible;
         UpdateDispatchDrawerPollState();
+        await PollSelectedDispatchOutputAsync();
     }
 
     private void OnCloseDispatchDrawer(object sender, RoutedEventArgs e) => CloseDispatchDrawer();
@@ -1454,21 +1464,23 @@ public partial class MainWindow
 
     internal async Task SelectDispatchJobOutputAsync(string jobId, bool preferReport = false)
     {
+        ResetDispatchOutputDrawer();
         _dispatchSelectedOutputKey = $"job:{jobId}";
         _dispatchSelectedJobId = jobId;
         _dispatchSelectedExtMachine = null;
         _dispatchSelectedExtPid = 0;
         _dispatchShowReportTab = preferReport;
 
-        DispatchOutConfirmBar.Visibility = Visibility.Collapsed;
+        DispatchOutTitle.Text = $"Task #{jobId}";
         DispatchOutputPane.Visibility = Visibility.Visible;
         RenderDispatch(force: true);
-        await PollSelectedDispatchOutputAsync();
         UpdateDispatchDrawerPollState();
+        await PollSelectedDispatchOutputAsync();
     }
 
     internal async Task SelectDispatchExternalOutputAsync(string machine, int pid, string title, string machineLabel)
     {
+        ResetDispatchOutputDrawer();
         _dispatchSelectedOutputKey = $"ext:{machine}:{pid}";
         _dispatchSelectedJobId = null;
         _dispatchSelectedExtMachine = machine;
@@ -1477,12 +1489,29 @@ public partial class MainWindow
 
         DispatchOutTitle.Text = title;
         DispatchOutMachine.Text = machineLabel;
-        DispatchOutTabBar.Visibility = Visibility.Collapsed;
-        DispatchOutConfirmBar.Visibility = Visibility.Collapsed;
         DispatchOutputPane.Visibility = Visibility.Visible;
         RenderDispatch(force: true);
-        await PollSelectedDispatchOutputAsync();
         UpdateDispatchDrawerPollState();
+        await PollSelectedDispatchOutputAsync();
+    }
+
+    private void ResetDispatchOutputDrawer()
+    {
+        CancelDispatchOutputRequest();
+        _dispatchLastLogText = "";
+        _dispatchLastReportText = "";
+        _dispatchLastHasReport = false;
+        _dispatchShowReportTab = false;
+        DispatchOutText.Text = "";
+        DispatchOutMachine.Text = "";
+        DispatchOutElapsed.Text = "";
+        SetDispatchOutputActivity("Loading task output…");
+        DispatchOutStateText.Text = "Loading";
+        DispatchOutStateText.Foreground = (Brush)FindResource("TextDim");
+        DispatchOutStatePill.Background = (Brush)FindResource("SurfaceHi");
+        DispatchOutTabBar.Visibility = Visibility.Collapsed;
+        DispatchOutAskStopBtn.Visibility = Visibility.Collapsed;
+        DispatchOutConfirmBar.Visibility = Visibility.Collapsed;
     }
 
     private async void OnDispatchOutRefresh(object sender, RoutedEventArgs e) =>
@@ -1510,24 +1539,35 @@ public partial class MainWindow
             DispatchOutScroll.ScrollToTop();
     }
 
+    private void SetDispatchOutputActivity(string message)
+    {
+        if (DispatchOutActivityLine.Text == message) return;
+        DispatchOutActivityLine.Text = message;
+        UIElementAutomationPeer.CreatePeerForElement(DispatchOutActivityLine)?
+            .RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
     private async Task PollSelectedDispatchOutputAsync()
     {
-        if (_client is null || _pairing is null || _dispatchPollingOutput || string.IsNullOrEmpty(_dispatchSelectedOutputKey))
+        if (_client is null || _pairing is null || _dispatchOutputRequest is not null
+            || DispatchOutputPane.Visibility != Visibility.Visible || string.IsNullOrEmpty(_dispatchSelectedOutputKey))
             return;
 
-        _dispatchPollingOutput = true;
+        using var request = new CancellationTokenSource();
+        _dispatchOutputRequest = request;
         var res = Application.Current.Resources;
         try
         {
             if (!string.IsNullOrEmpty(_dispatchSelectedJobId))
             {
-                var outRes = await _client.DispatchJobOutputAsync(_pairing.Token, _dispatchSelectedJobId!);
+                var outRes = await _client.DispatchJobOutputAsync(_pairing.Token, _dispatchSelectedJobId!, request.Token);
+                if (request.IsCancellationRequested) return;
                 var title = DispatchTextSanitizer.Clean(outRes.Title);
                 if (!string.IsNullOrWhiteSpace(title)) DispatchOutTitle.Text = title;
                 DispatchOutMachine.Text = DispatchTextSanitizer.FriendlyMachineLabel(outRes.Machine, outRes.MachineLabel);
-                DispatchOutActivityLine.Text = !string.IsNullOrWhiteSpace(outRes.StatusText)
+                SetDispatchOutputActivity(!string.IsNullOrWhiteSpace(outRes.StatusText)
                     ? outRes.StatusText
-                    : "Reading task output…";
+                    : "Reading task output…");
 
                 var st = (outRes.Status ?? "").ToLowerInvariant();
                 var isRunning = st == "running" || string.Equals(outRes.State, "working", StringComparison.OrdinalIgnoreCase);
@@ -1561,13 +1601,14 @@ public partial class MainWindow
             }
             else if (!string.IsNullOrEmpty(_dispatchSelectedExtMachine) && _dispatchSelectedExtPid > 0)
             {
-                var extOut = await _client.DispatchExternalOutputAsync(_pairing.Token, _dispatchSelectedExtMachine!, _dispatchSelectedExtPid);
+                var extOut = await _client.DispatchExternalOutputAsync(_pairing.Token, _dispatchSelectedExtMachine!, _dispatchSelectedExtPid, request.Token);
+                if (request.IsCancellationRequested) return;
                 if (!string.IsNullOrWhiteSpace(extOut.Title))
                     DispatchOutTitle.Text = DispatchTextSanitizer.Clean(extOut.Title);
                 DispatchOutMachine.Text = DispatchTextSanitizer.FriendlyMachineLabel(extOut.Machine, extOut.MachineLabel);
-                DispatchOutActivityLine.Text = !string.IsNullOrWhiteSpace(extOut.StatusText)
+                SetDispatchOutputActivity(!string.IsNullOrWhiteSpace(extOut.StatusText)
                     ? extOut.StatusText
-                    : "Streaming active session output";
+                    : "Streaming active session output");
                 DispatchOutStateText.Text = extOut.StopRequested ? "Stopping" : "Active session";
                 DispatchOutStateText.Foreground = (Brush)res[extOut.StopRequested ? "Warn" : "Gold"];
                 DispatchOutStatePill.Background = (Brush)res["GoldDim"];
@@ -1583,11 +1624,13 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            DispatchOutActivityLine.Text = DispatchTextSanitizer.FriendlyProblem(ex, "read live output");
+            if (!request.IsCancellationRequested)
+                SetDispatchOutputActivity(DispatchTextSanitizer.FriendlyProblem(ex, "read live output"));
         }
         finally
         {
-            _dispatchPollingOutput = false;
+            if (ReferenceEquals(_dispatchOutputRequest, request))
+                _dispatchOutputRequest = null;
         }
     }
 

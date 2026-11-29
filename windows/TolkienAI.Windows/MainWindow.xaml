@@ -3258,9 +3258,9 @@
                                                     ToolTip="Close live output pane" AutomationProperties.Name="Close live output pane">
                                                 <Viewbox Width="16" Height="16"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoClose}" /></Viewbox>
                                             </Button>
-                                            <Border x:Name="DispatchOutStatePill" DockPanel.Dock="Right" Background="{StaticResource GoldDim}"
+                                            <Border x:Name="DispatchOutStatePill" DockPanel.Dock="Right" Background="{StaticResource SurfaceHi}"
                                                     CornerRadius="6" Padding="8,2" Margin="0,0,8,0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="DispatchOutStateText" Text="Working" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
+                                                <TextBlock x:Name="DispatchOutStateText" Text="Ready" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextDim}" />
                                             </Border>
                                             <TextBlock x:Name="DispatchOutTitle" Text="Select a task" FontSize="14.5" FontWeight="SemiBold"
                                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -3270,7 +3270,7 @@
                                                        Foreground="{StaticResource Gold}" />
                                             <TextBlock x:Name="DispatchOutMachine" FontSize="11.5" Foreground="{StaticResource TextDim}" TextTrimming="CharacterEllipsis" />
                                         </DockPanel>
-                                        <TextBlock x:Name="DispatchOutActivityLine" FontSize="12" Foreground="{StaticResource AccentHi}"
+                                        <TextBlock x:Name="DispatchOutActivityLine" FontSize="12" Foreground="{StaticResource AccentHi}" AutomationProperties.LiveSetting="Polite"
                                                    TextWrapping="Wrap" Margin="0,5,0,0" />
 
                                         <!-- Log vs Summary Report switcher -->
