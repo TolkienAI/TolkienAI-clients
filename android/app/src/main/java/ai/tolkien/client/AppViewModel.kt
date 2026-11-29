@@ -218,6 +218,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Uploaded avatar pictures fetched so far, by [Avatar.imageKey]. */
     val avatarPicks = mutableStateMapOf<String, String>().apply { putAll(prefs.avatarPicks()) }
+    var animatedAvatarsEnabled by mutableStateOf(prefs.animatedAvatarsEnabled); private set
     val avatarImages = mutableStateMapOf<String, ImageBitmap>()
     private val fetching = mutableSetOf<String>()
     /** Each bot's alert switches as the service keeps them (voice.alerts); absent = this phone's own switches. */
@@ -304,7 +305,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settingsCtl = null
         templatesCtl = null
         templates = TemplatesState()
-        avatarPicks.clear(); avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
+        avatarPicks.clear(); animatedAvatarsEnabled = true; avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
         botReasoningDefaults.clear(); botFastModeDefaults.clear(); chatReasoningOverrides.clear(); chatFastModeOverrides.clear()
         crew = CrewState(); nav = NavState(); reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
@@ -1208,6 +1209,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setPrivate(on: Boolean) { prefs.privateMode = on; privateMode = on }
     fun pickChatBrain(name: String) { prefs.chatBrain = name; chatBrain = name }
+    fun setAnimatedAvatars(on: Boolean) { prefs.animatedAvatarsEnabled = on; animatedAvatarsEnabled = on }
 
     // ---- reasoning levels & Fast mode ----
 

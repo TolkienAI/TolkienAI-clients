@@ -46,10 +46,27 @@ class AvatarImages(val images: Map<String, ImageBitmap>, val request: (Avatar) -
 
 val LocalAvatarImages = staticCompositionLocalOf { AvatarImages(emptyMap()) {} }
 val LocalAvatarPick = staticCompositionLocalOf<(String) -> String?> { { null } }
+val LocalAnimatedAvatars = staticCompositionLocalOf { true }
 
 @Composable
 fun avatarAppearance(botId: String?, isChief: Boolean): BuiltInAvatar =
     BuiltInAvatar.resolve(botId?.let(LocalAvatarPick.current), isChief)
+
+/** Matches desktop AvatarsFor.Letter: explicit glyph first, else first letter of bot name, uppercased. */
+fun murmurLetter(glyph: String, botName: String = ""): Char? =
+    glyph.trim().firstOrNull()?.uppercaseChar() ?: botName.trim().firstOrNull()?.uppercaseChar()
+
+@androidx.annotation.RawRes
+fun avatarMotionClip(appearance: BuiltInAvatar, glyph: String, status: String?, botName: String = ""): Int? = when (appearance) {
+    BuiltInAvatar.Robot -> if (status == "typing") R.raw.avatar_motion_robot_typing else RobotState.resolve(status).clip
+    BuiltInAvatar.Murmur -> if (status == "failed") null else when (murmurLetter(glyph, botName)) {
+        'M' -> R.raw.avatar_motion_murmur_m
+        'E' -> R.raw.avatar_motion_murmur_e
+        'T' -> R.raw.avatar_motion_murmur_t
+        else -> null
+    }
+    BuiltInAvatar.Hollow, BuiltInAvatar.Facet -> null
+}
 
 fun avatarFrame(shape: String, size: Dp): Shape = when (shape) {
     "square" -> RectangleShape
@@ -93,23 +110,20 @@ private enum class RobotState(val still: Int, val clip: Int?) {
 }
 
 @Composable
-fun BuiltInAvatarArt(appearance: BuiltInAvatar, size: Dp, status: String? = null) {
+fun BuiltInAvatarArt(
+    appearance: BuiltInAvatar,
+    size: Dp,
+    status: String? = null,
+    contentDescription: String? = "${appearance.label} avatar",
+) {
     val still = if (appearance == BuiltInAvatar.Robot) RobotState.resolve(status).still else appearance.still
-    Image(painterResource(still), null, Modifier.size(size).clip(CircleShape))
+    Image(painterResource(still), contentDescription, Modifier.size(size).clip(CircleShape))
 }
 
 @Composable
-fun AvatarMotion(appearance: BuiltInAvatar, glyph: String, status: String?, size: Dp) {
-    val clip = when (appearance) {
-        BuiltInAvatar.Robot -> if (status == "typing") R.raw.avatar_motion_robot_typing else RobotState.resolve(status).clip
-        BuiltInAvatar.Murmur -> if (status == "failed") null else when (glyph.firstOrNull()?.uppercaseChar()) {
-            'M' -> R.raw.avatar_motion_murmur_m
-            'E' -> R.raw.avatar_motion_murmur_e
-            'T' -> R.raw.avatar_motion_murmur_t
-            else -> null
-        }
-        BuiltInAvatar.Hollow, BuiltInAvatar.Facet -> null
-    } ?: return
+fun AvatarMotion(appearance: BuiltInAvatar, glyph: String, status: String?, size: Dp, botName: String = "") {
+    val clip = avatarMotionClip(appearance, glyph, status, botName) ?: return
+    val animatedOn = LocalAnimatedAvatars.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val context = LocalContext.current
     var active by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -119,7 +133,7 @@ fun AvatarMotion(appearance: BuiltInAvatar, glyph: String, status: String?, size
         onDispose { lifecycle.removeObserver(observer) }
     }
     var failed by remember(clip) { mutableStateOf(false) }
-    if (!active || failed || !animationsEnabled(context)) return
+    if (!active || failed || !animatedOn || !animationsEnabled(context)) return
     var opened by remember(clip) { mutableStateOf(false) }
     LaunchedEffect(clip, opened) {
         if (!opened) {
@@ -128,7 +142,7 @@ fun AvatarMotion(appearance: BuiltInAvatar, glyph: String, status: String?, size
         }
     }
     androidx.compose.runtime.key(clip) {
-        LocalCenterCropVideo(clip, appearance.label, onOpened = { opened = true },
+        LocalCenterCropVideo(clip, "${appearance.label} animated avatar", onOpened = { opened = true },
             onCompleted = {}, onFailed = { failed = true }, modifier = Modifier.size(size).clip(CircleShape), loop = true)
     }
 }

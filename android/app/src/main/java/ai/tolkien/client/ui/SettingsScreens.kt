@@ -996,6 +996,18 @@ private fun VoiceSection(vm: AppViewModel) {
             )
             Faint(if (conversationOn) "Listening for \"$phrase\" in TolkienAI's own chat. Say it, then your message, and the reply plays back — no need to touch the screen." else "Off by default. When on, TolkienAI keeps the microphone listening for the wake phrase while its chat is open.")
         }
+        SettingCard("Avatars on this phone") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Animate the avatar in chat headers", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = vm.animatedAvatarsEnabled,
+                    onCheckedChange = { on -> vm.setAnimatedAvatars(on) },
+                    enabled = !vm.working,
+                    modifier = Modifier.semantics { contentDescription = "Animate the avatar in chat headers" },
+                )
+            }
+            Faint("When on, Robot and Murmur (M, E, T) play a quiet looping clip in chat headers. When off, the still avatar is always shown.")
+        }
     }
 }
 

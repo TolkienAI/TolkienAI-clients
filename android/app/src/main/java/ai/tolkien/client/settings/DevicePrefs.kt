@@ -150,6 +150,11 @@ class DevicePrefs(context: Context) {
         editor.apply()
     }
 
+    /** Animated avatar motion clips in chat headers — ON by default, matching desktop LocalPrefs. */
+    var animatedAvatarsEnabled: Boolean
+        get() = prefs.getBoolean("animated_avatars_enabled", true)
+        set(v) { prefs.edit().putBoolean("animated_avatars_enabled", v).apply() }
+
     fun clear() = prefs.edit().clear().apply()
 }
 

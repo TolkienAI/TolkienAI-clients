@@ -121,7 +121,7 @@ fun IdentitySection(vm: AppViewModel) {
     }) {
         Surface(color = cs.surfaceContainer, shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                BotAvatar(look, 132.dp, appearance = picked)
+                BotAvatar(look, 132.dp, appearance = picked, botName = name)
                 if (canPicture) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !vm.working) {
                         Icon(Ico.Upload, null, modifier = Modifier.size(18.dp)); Text("  Upload picture")
@@ -149,7 +149,7 @@ fun IdentitySection(vm: AppViewModel) {
                 BuiltInAvatar.entries.forEach { appearance ->
                     Tile(selected = !showPicture && picked == appearance, label = appearance.label,
                         onClick = { pickedId = appearance.id; showPicture = false }) {
-                        BuiltInAvatarArt(appearance, 46.dp)
+                        BuiltInAvatarArt(appearance, 46.dp, contentDescription = null)
                     }
                 }
                 if (start.imageUrl.isNotBlank()) {

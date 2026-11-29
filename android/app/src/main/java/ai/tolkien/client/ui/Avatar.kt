@@ -57,6 +57,7 @@ fun BotAvatar(
     isChief: Boolean = false,
     animate: Boolean = false,
     appearance: BuiltInAvatar = avatarAppearance(botId, isChief),
+    botName: String = "",
 ) {
     val pictures = LocalAvatarImages.current
     val img = if (avatar.hasImage) pictures.images[avatar.imageKey] else null
@@ -65,11 +66,11 @@ fun BotAvatar(
     val ground = MaterialTheme.colorScheme.background
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         if (img != null) {
-            Image(img, null,
+            Image(img, "${botName.ifBlank { "Bot" }} picture",
                 Modifier.fillMaxSize().clip(avatarFrame(avatar.shape, size)), contentScale = ContentScale.Crop)
         } else {
             BuiltInAvatarArt(appearance, size, status)
-            if (animate && !avatar.hasImage) AvatarMotion(appearance, avatar.glyph, status, size)
+            if (animate && !avatar.hasImage) AvatarMotion(appearance, avatar.glyph, status, size, botName = botName)
         }
         if (dot != null) Canvas(Modifier.fillMaxSize()) {
             val s = this.size.minDimension

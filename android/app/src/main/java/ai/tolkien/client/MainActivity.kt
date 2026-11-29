@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                     if (!vm.paired) PairingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(
                         ai.tolkien.client.ui.LocalAvatarImages provides ai.tolkien.client.ui.AvatarImages(vm.avatarImages, vm::requestAvatar),
                         ai.tolkien.client.ui.LocalAvatarPick provides vm.avatarPicks::get,
+                        ai.tolkien.client.ui.LocalAnimatedAvatars provides vm.animatedAvatarsEnabled,
                     ) { AppShell(vm) }
 
                     // Onboarding video never auto-plays (only the splash does on launch); it shows only
@@ -282,7 +283,7 @@ private fun Header(vm: AppViewModel, onStopAll: () -> Unit) {
                     screen == Screen.Chat || (screen == Screen.Chief && bot == null) -> BrandMark(30.dp)
                     aboutBot && bot != null -> BotAvatar(if (screen == Screen.Settings) vm.settings.settings.valueOrNull?.look ?: bot.avatar else bot.avatar,
                         32.dp, status = ai.tolkien.client.ui.avatarStatus(bot, screen == Screen.Chief && vm.sending),
-                        botId = bot.id, isChief = bot.isChief, animate = screen == Screen.Thread || screen == Screen.Chief)
+                        botId = bot.id, isChief = bot.isChief, animate = screen == Screen.Thread || screen == Screen.Chief, botName = bot.name)
                 }
                 Column {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -417,7 +418,7 @@ private fun ThreadChat(vm: AppViewModel) {
         empty = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(32.dp)) {
-                BotAvatar(bot.avatar, 84.dp, botId = bot.id, isChief = bot.isChief)
+                BotAvatar(bot.avatar, 84.dp, botId = bot.id, isChief = bot.isChief, botName = bot.name)
                 Text("A new thread with ${bot.name}", style = MaterialTheme.typography.titleLarge)
                 Text("Say what you need done. ${bot.name} works one task at a time and the chief reports back when it is finished.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
