@@ -185,6 +185,8 @@ public partial class MainWindow
     private bool _dispatchRefreshing;
     private bool _dispatchDeploying;
     private CancellationTokenSource? _dispatchOutputRequest;
+    private DateTimeOffset _dispatchNextStreamAttempt;
+    private bool _dispatchStreamUnsupported;
 
     private DispatchStatus? _dispatchStatus;
     private DateTimeOffset _dispatchLoadedAt = DateTimeOffset.UtcNow;
@@ -214,7 +216,7 @@ public partial class MainWindow
     {
         if (_dispatchOutputTimerHooked) return;
         _dispatchOutputTimerHooked = true;
-        _dispatchOutputPoll.Tick += async (_, _) => await PollSelectedDispatchOutputAsync();
+        _dispatchOutputPoll.Tick += async (_, _) => await UpdateSelectedDispatchOutputAsync();
     }
 
     private void StopDispatchTimers()
@@ -1498,6 +1500,8 @@ public partial class MainWindow
     private void ResetDispatchOutputDrawer()
     {
         CancelDispatchOutputRequest();
+        _dispatchNextStreamAttempt = default;
+        _dispatchStreamUnsupported = false;
         _dispatchLastLogText = "";
         _dispatchLastReportText = "";
         _dispatchLastHasReport = false;
@@ -1514,8 +1518,11 @@ public partial class MainWindow
         DispatchOutConfirmBar.Visibility = Visibility.Collapsed;
     }
 
-    private async void OnDispatchOutRefresh(object sender, RoutedEventArgs e) =>
+    private async void OnDispatchOutRefresh(object sender, RoutedEventArgs e)
+    {
+        CancelDispatchOutputRequest();
         await PollSelectedDispatchOutputAsync();
+    }
 
     private void OnDispatchOutTab(object sender, RoutedEventArgs e)
     {
@@ -1547,6 +1554,83 @@ public partial class MainWindow
             .RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
+    internal async Task UpdateSelectedDispatchOutputAsync()
+    {
+        if (_dispatchOutputRequest is not null || DispatchOutputPane.Visibility != Visibility.Visible) return;
+        if (_client is null || _pairing is null || _dispatchSelectedJobId is not { Length: > 0 } jobId
+            || _dispatchStreamUnsupported || DateTimeOffset.UtcNow < _dispatchNextStreamAttempt)
+        {
+            await PollSelectedDispatchOutputAsync();
+            return;
+        }
+
+        using var request = new CancellationTokenSource();
+        _dispatchOutputRequest = request;
+        TaskProgressStreamOutcome outcome;
+        try
+        {
+            outcome = await _client.StreamDispatchJobOutputAsync(_pairing.Token, jobId, snapshot =>
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (ReferenceEquals(_dispatchOutputRequest, request) && !request.IsCancellationRequested)
+                        ApplyDispatchJobOutput(snapshot);
+                }, DispatcherPriority.Background, request.Token).Task, request.Token);
+        }
+        finally
+        {
+            if (ReferenceEquals(_dispatchOutputRequest, request))
+                _dispatchOutputRequest = null;
+        }
+
+        if (request.IsCancellationRequested) return;
+        _dispatchStreamUnsupported = outcome == TaskProgressStreamOutcome.UnsupportedEndpoint;
+        if (outcome == TaskProgressStreamOutcome.Disconnected)
+            _dispatchNextStreamAttempt = DateTimeOffset.UtcNow.AddSeconds(15);
+        if (outcome != TaskProgressStreamOutcome.Completed)
+            await PollSelectedDispatchOutputAsync();
+    }
+
+    private void ApplyDispatchJobOutput(DispatchJobOutput outRes)
+    {
+        var res = Application.Current.Resources;
+        var title = DispatchTextSanitizer.Clean(outRes.Title);
+        if (!string.IsNullOrWhiteSpace(title)) DispatchOutTitle.Text = title;
+        DispatchOutMachine.Text = DispatchTextSanitizer.FriendlyMachineLabel(outRes.Machine, outRes.MachineLabel);
+        SetDispatchOutputActivity(!string.IsNullOrWhiteSpace(outRes.StatusText)
+            ? outRes.StatusText
+            : "Reading task output…");
+
+        var st = (outRes.Status ?? "").ToLowerInvariant();
+        var isRunning = st == "running" || string.Equals(outRes.State, "working", StringComparison.OrdinalIgnoreCase);
+        DispatchOutStateText.Text = isRunning ? "Working" : st == "done" ? "Done" : string.IsNullOrWhiteSpace(st) ? "Ready" : char.ToUpperInvariant(st[0]) + st[1..];
+        DispatchOutStateText.Foreground = (Brush)res[isRunning ? "Gold" : st == "done" ? "Sage" : "TextDim"];
+        DispatchOutStatePill.Background = (Brush)res[isRunning ? "GoldDim" : "SurfaceHi"];
+        if (!isRunning) DispatchOutElapsed.Text = "";
+
+        _dispatchLastLogText = outRes.CleanOutputText;
+        _dispatchLastReportText = outRes.CleanReportText;
+        _dispatchLastHasReport = outRes.HasReport || !string.IsNullOrWhiteSpace(_dispatchLastReportText);
+
+        DispatchOutTabBar.Visibility = _dispatchLastHasReport ? Visibility.Visible : Visibility.Collapsed;
+        if (_dispatchShowReportTab && _dispatchLastHasReport)
+            DispatchOutTabReport.IsChecked = true;
+        else
+        {
+            _dispatchShowReportTab = false;
+            DispatchOutTabLog.IsChecked = true;
+        }
+
+        if (string.IsNullOrWhiteSpace(_dispatchLastLogText) && _dispatchLastHasReport)
+        {
+            _dispatchShowReportTab = true;
+            if (DispatchOutTabReport is not null) DispatchOutTabReport.IsChecked = true;
+        }
+
+        DispatchOutAskStopBtn.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
+        if (!isRunning) DispatchOutConfirmBar.Visibility = Visibility.Collapsed;
+        ApplySelectedOutputBuffer();
+    }
+
     private async Task PollSelectedDispatchOutputAsync()
     {
         if (_client is null || _pairing is null || _dispatchOutputRequest is not null
@@ -1562,42 +1646,7 @@ public partial class MainWindow
             {
                 var outRes = await _client.DispatchJobOutputAsync(_pairing.Token, _dispatchSelectedJobId!, request.Token);
                 if (request.IsCancellationRequested) return;
-                var title = DispatchTextSanitizer.Clean(outRes.Title);
-                if (!string.IsNullOrWhiteSpace(title)) DispatchOutTitle.Text = title;
-                DispatchOutMachine.Text = DispatchTextSanitizer.FriendlyMachineLabel(outRes.Machine, outRes.MachineLabel);
-                SetDispatchOutputActivity(!string.IsNullOrWhiteSpace(outRes.StatusText)
-                    ? outRes.StatusText
-                    : "Reading task output…");
-
-                var st = (outRes.Status ?? "").ToLowerInvariant();
-                var isRunning = st == "running" || string.Equals(outRes.State, "working", StringComparison.OrdinalIgnoreCase);
-                DispatchOutStateText.Text = isRunning ? "Working" : st == "done" ? "Done" : string.IsNullOrWhiteSpace(st) ? "Ready" : char.ToUpperInvariant(st[0]) + st[1..];
-                DispatchOutStateText.Foreground = (Brush)res[isRunning ? "Gold" : st == "done" ? "Sage" : "TextDim"];
-                DispatchOutStatePill.Background = (Brush)res[isRunning ? "GoldDim" : "SurfaceHi"];
-                if (!isRunning) DispatchOutElapsed.Text = "";
-
-                _dispatchLastLogText = outRes.CleanOutputText;
-                _dispatchLastReportText = outRes.CleanReportText;
-                _dispatchLastHasReport = outRes.HasReport || !string.IsNullOrWhiteSpace(_dispatchLastReportText);
-
-                DispatchOutTabBar.Visibility = _dispatchLastHasReport ? Visibility.Visible : Visibility.Collapsed;
-                if (_dispatchShowReportTab && _dispatchLastHasReport)
-                    DispatchOutTabReport.IsChecked = true;
-                else
-                {
-                    _dispatchShowReportTab = false;
-                    DispatchOutTabLog.IsChecked = true;
-                }
-
-                if (string.IsNullOrWhiteSpace(_dispatchLastLogText) && _dispatchLastHasReport)
-                {
-                    _dispatchShowReportTab = true;
-                    if (DispatchOutTabReport is not null) DispatchOutTabReport.IsChecked = true;
-                }
-
-                DispatchOutAskStopBtn.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
-                if (!isRunning) DispatchOutConfirmBar.Visibility = Visibility.Collapsed;
-                ApplySelectedOutputBuffer();
+                ApplyDispatchJobOutput(outRes);
             }
             else if (!string.IsNullOrEmpty(_dispatchSelectedExtMachine) && _dispatchSelectedExtPid > 0)
             {

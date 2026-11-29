@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using System.IO;
 using System.Text.Json;
 using TolkienAI.Client;
@@ -304,6 +306,37 @@ internal static class DispatchTests
             jobOut.CleanOutputText);
         t.Equal("dispatch job output reads summary report", "# Summary\nAll checks green.", jobOut.CleanReportText);
 
+        using var streamApi = new ApiClient("https://example.ts.net", new JobEventsFixture(
+            HttpStatusCode.OK,
+            """
+            : keepalive
+
+            event: output
+            data: {"job_id":42,"status":"running","output":"first line"}
+
+            event: output
+            data: {"job_id":42,"status":"done","output":"second line","report":"finished"}
+
+            event: output
+            data: {"job_id":43,"status":"running","output":"another job"}
+
+            """ + "\n"));
+        var snapshots = new List<DispatchJobOutput>();
+        var streamOutcome = await streamApi.StreamDispatchJobOutputAsync("TOK-DISPATCH", "42", snapshot =>
+        {
+            snapshots.Add(snapshot);
+            return Task.CompletedTask;
+        });
+        t.Seq("dispatch events handle keepalives and render running and final snapshots",
+            new[] { "running:first line", "done:second line" }, snapshots.Select(s => $"{s.Status}:{s.CleanOutputText}"));
+        t.Equal("dispatch events include the final report", "finished", snapshots.LastOrDefault()?.CleanReportText);
+        t.Equal("dispatch events reject progress from a different job", TaskProgressStreamOutcome.Disconnected, streamOutcome);
+        using var legacyStreamApi = new ApiClient("https://example.ts.net", new JobEventsFixture(HttpStatusCode.NotImplemented));
+        t.Equal("dispatch events detect a legacy service",
+            TaskProgressStreamOutcome.UnsupportedEndpoint,
+            await legacyStreamApi.StreamDispatchJobOutputAsync("TOK-DISPATCH", "42", _ =>
+                throw new InvalidOperationException("Legacy service sent a snapshot.")));
+
         // One-click Deploy defaults to interactive (never silent "-p") and approve_now=true
         var deployReq = new DispatchDeployRequest
         {
@@ -457,5 +490,21 @@ internal static class DispatchTests
             dir = dir.Parent;
         }
         return null;
+    }
+
+    private sealed class JobEventsFixture(HttpStatusCode status, string frames = "") : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri?.PathAndQuery != "/api/v1/dispatch/jobs/42/events"
+                || request.Headers.Authorization?.ToString() != "Bearer TOK-DISPATCH"
+                || !request.Headers.Accept.Any(value => value.MediaType == "text/event-stream"))
+                throw new InvalidOperationException("Bad Dispatch event request.");
+
+            return Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = new StringContent(frames, Encoding.UTF8, "text/event-stream"),
+            });
+        }
     }
 }

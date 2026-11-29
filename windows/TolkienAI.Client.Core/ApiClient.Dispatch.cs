@@ -1,3 +1,6 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+
 namespace TolkienAI.Client;
 
 public sealed partial class ApiClient
@@ -53,6 +56,61 @@ public sealed partial class ApiClient
                 Output = "Waiting for live Dispatch log stream.",
                 HasOutput = false,
             };
+        }
+    }
+
+    /// <summary>Reads full job-output snapshots from the Dispatch event stream.</summary>
+    public async Task<TaskProgressStreamOutcome> StreamDispatchJobOutputAsync(
+        string token, string jobId, Func<DispatchJobOutput, Task> onSnapshot, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get, $"/api/v1/dispatch/jobs/{Uri.EscapeDataString(jobId)}/events");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        idle.CancelAfter(DefaultTimeout);
+
+        try
+        {
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, idle.Token)
+                .ConfigureAwait(false);
+            if ((int)response.StatusCode is 404 or 405 or 501)
+                return TaskProgressStreamOutcome.UnsupportedEndpoint;
+            if (!response.IsSuccessStatusCode ||
+                !string.Equals(response.Content.Headers.ContentType?.MediaType, "text/event-stream",
+                    StringComparison.OrdinalIgnoreCase))
+                return TaskProgressStreamOutcome.Disconnected;
+
+            using var stream = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
+            using var reader = new StreamReader(stream);
+            string? snapshotJson = null;
+            var receivedSnapshot = false;
+            while (await reader.ReadLineAsync(idle.Token).ConfigureAwait(false) is { } line)
+            {
+                idle.CancelAfter(DefaultTimeout);
+                if (line.StartsWith("data: ", StringComparison.Ordinal))
+                    snapshotJson = line[6..];
+                else if (line.Length == 0 && snapshotJson is not null)
+                {
+                    var snapshot = JsonSerializer.Deserialize<DispatchJobOutput>(snapshotJson, Json);
+                    snapshotJson = null;
+                    if (snapshot is null || snapshot.JobId != jobId)
+                        return TaskProgressStreamOutcome.Disconnected;
+                    ct.ThrowIfCancellationRequested();
+                    snapshot.StatusText = DispatchTextSanitizer.Clean(snapshot.StatusText);
+                    await onSnapshot(snapshot).ConfigureAwait(false);
+                    receivedSnapshot = true;
+                }
+            }
+            return receivedSnapshot ? TaskProgressStreamOutcome.Completed : TaskProgressStreamOutcome.Disconnected;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return TaskProgressStreamOutcome.Cancelled;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
+        {
+            return TaskProgressStreamOutcome.Disconnected;
         }
     }
 
