@@ -27,3 +27,6 @@ appsettings.local.json
 appsettings.*.local.json
 google-services.json
 local.env
+windows/TolkienAI.Installer/stage/
+windows/TolkienAI.Installer/HarvestedPayload.wxs
+windows/installer/dist/

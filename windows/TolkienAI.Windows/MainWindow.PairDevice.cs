@@ -55,6 +55,24 @@ public partial class MainWindow
         }
         catch (ApiException ex) when (ex.IsMissingEndpoint())
         {
+            if (LocalServiceBridge.HasInstalledLocalService || LocalServiceBridge.TestMintPhoneCodeOverride is not null)
+            {
+                try
+                {
+                    var local = await LocalServiceBridge.MintPhoneCodeAsync(deviceName, _pairing.BaseUrl);
+                    ShowActivePairingQr(local.Code, deviceName, local.TtlSeconds, local.QrBaseUrl);
+                    PairDeviceNote.Text = local.PlainGuidance;
+                    PairDeviceNote.Visibility = Visibility.Visible;
+                    return;
+                }
+                catch (Exception localEx)
+                {
+                    ClearActivePairingCode();
+                    PairDeviceNote.Text = PlainWordsSanitizer.FriendlyMessage(localEx);
+                    PairDeviceNote.Visibility = Visibility.Visible;
+                    return;
+                }
+            }
             ClearActivePairingCode();
             PairManualCommand.Text = $"tolkienai pair --name \"{deviceName}\"";
             PairManualFallback.Visibility = Visibility.Visible;
@@ -95,13 +113,14 @@ public partial class MainWindow
         ShowActivePairingQr(raw, deviceName, 600);
     }
 
-    internal void ShowActivePairingQr(string code, string deviceName, int ttlSeconds)
+    internal void ShowActivePairingQr(string code, string deviceName, int ttlSeconds, string? baseUrlOverride = null)
     {
         if (_pairing is null) return;
         _pairActiveCode = code.Trim().ToUpperInvariant();
         _pairExpiresAt = DateTimeOffset.UtcNow.AddSeconds(ttlSeconds);
 
-        var payload = QrCodeEncoder.PairingUrl(_pairing.BaseUrl, _pairActiveCode, deviceName);
+        var qrBase = !string.IsNullOrWhiteSpace(baseUrlOverride) ? baseUrlOverride! : _pairing.BaseUrl;
+        var payload = QrCodeEncoder.PairingUrl(qrBase, _pairActiveCode, deviceName);
         var matrix = QrCodeEncoder.Encode(payload);
         PairQrImage.Source = BuildQrDrawingImage(matrix);
         PairCodeDisplay.Text = _pairActiveCode;

@@ -1,0 +1,84 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="TolkienAI"
+           Manufacturer="TolkienAI"
+           Version="$(var.InstallerVersion)"
+           UpgradeCode="7E94D81C-41F0-4E9B-9E88-A1230F5B9C42"
+           Scope="perUser"
+           Compressed="yes">
+
+    <SummaryInformation Description="TolkienAI Desktop and Local Windows Service Installer"
+                        Manufacturer="TolkienAI" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of TolkienAI is already installed."
+                  AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="TolkienAIIcon" SourceFile="..\TolkienAI.Windows\Assets\tolkienai.ico" />
+    <Property Id="ARPPRODUCTICON" Value="TolkienAIIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/tolkienai" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="TolkienAI" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="TolkienAI" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="ShortcutsGroup">
+      <Component Id="StartMenuShortcutCmp" Directory="AppMenuFolder" Guid="8E41A95B-52D8-46C9-9301-9D381B7E6F01">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="TolkienAI"
+                  Description="TolkienAI Personal Agent"
+                  Target="[INSTALLFOLDER]app\TolkienAI.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="TolkienAIIcon" />
+        <RemoveFolder Id="CleanAppMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\TolkienAI\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="DesktopShortcutCmp" Directory="DesktopFolder" Guid="9C22B17E-61E9-4F0A-8412-5B492C8F7A02">
+        <Shortcut Id="DesktopShortcut"
+                  Name="TolkienAI"
+                  Description="TolkienAI Personal Agent"
+                  Target="[INSTALLFOLDER]app\TolkienAI.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="TolkienAIIcon" />
+        <RegistryValue Root="HKCU" Key="Software\TolkienAI\Installer" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Complete" Title="TolkienAI Desktop and Service" Level="1">
+      <ComponentGroupRef Id="HarvestedPayloadGroup" />
+      <ComponentGroupRef Id="ShortcutsGroup" />
+    </Feature>
+
+    <!-- Minimal 1-click WiX UI when launched interactively by double-click (also works 100% silently with /qn) -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+
+    <!-- Register & start the local Windows service right after files land; stop & unregister cleanly before removal -->
+    <CustomAction Id="ConfigureAndStartService"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]service-host\TolkienAI.ServiceHost.exe&quot; install --root &quot;[INSTALLFOLDER]&quot;"
+                  Execute="immediate"
+                  Return="check" />
+
+    <CustomAction Id="StopAndRemoveService"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[INSTALLFOLDER]service-host\TolkienAI.ServiceHost.exe&quot; uninstall --root &quot;[INSTALLFOLDER]&quot;"
+                  Execute="immediate"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="StopAndRemoveService" Before="InstallValidate" Condition="Installed AND (REMOVE=&quot;ALL&quot; OR WIX_UPGRADE_DETECTED)" />
+      <Custom Action="ConfigureAndStartService" After="InstallFinalize" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

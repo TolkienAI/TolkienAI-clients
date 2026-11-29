@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     //   MainWindow.Settings.cs  the panel's settings sections (identity … custom commands)
     private enum View { Chief, Threads, Thread, Team, History, Status, Templates, Private, Dispatch, LiveWork, WorkBoard, Vault, PairDevice }
 
-    private readonly ITokenStore _store = new CredentialTokenStore();
+    private readonly ITokenStore _store = new CredentialTokenStore(InstallRuntimeConfig.Current.EffectiveCredentialTarget);
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private ApiClient? _client;
@@ -58,6 +58,7 @@ public partial class MainWindow : Window
                 foreach (var card in waiting) card.Tick(now);
             VaultIdleTick();
             PairDeviceTick();
+            FirstRunSetupTick();
         };
     }
 
@@ -119,7 +120,13 @@ public partial class MainWindow : Window
         InitAutoUpdateToggle();
         _ = CheckForUpdatesOnLaunchAsync();
         if (!paired) { SplashReady(); return; }
-        if (!_skipWalkthroughCheckForTest) await MaybeShowWalkthroughAsync();
+        if (!_skipWalkthroughCheckForTest)
+        {
+            if (!_prefs.FirstRunSetupCompleted)
+                await ShowFirstRunSetupAsync();
+            else
+                await MaybeShowWalkthroughAsync();
+        }
         await RefreshChiefAsync();
         try { await _crew!.LoadChiefHistoryAsync(); } catch (ApiException) { /* an empty chat is fine */ }
         try { await _crew!.RefreshTeamAsync(); } catch (ApiException ex) { ShowError(ex); }
@@ -190,7 +197,11 @@ public partial class MainWindow : Window
         }
         else
         {
-            PairUrl.Focus();
+            RefreshUnpairedWelcomeSurface();
+            if (LocalSetupBox?.Visibility == Visibility.Visible)
+                LocalStartSetupButton.Focus();
+            else
+                PairUrl.Focus();
         }
     }
 

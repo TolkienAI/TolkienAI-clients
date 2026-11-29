@@ -38,6 +38,8 @@ public sealed class LocalPrefs
     [JsonPropertyName("skipped_update_version")] public string? SkippedUpdateVersion { get; set; }
     /// <summary>Stops a skipped first-run tutorial appearing again automatically. The owner can always open it again from app settings.</summary>
     [JsonPropertyName("walkthrough_dismissed")] public bool WalkthroughDismissed { get; set; }
+    /// <summary>True once the single-machine first-run setup (phone pairing + AI model / Ollama) has been completed or skipped.</summary>
+    [JsonPropertyName("first_run_setup_completed")] public bool FirstRunSetupCompleted { get; set; }
     /// <summary>True once this PC has shown the first-run 11.8 s onboarding launch video (later launches play the short 4 s splash).</summary>
     [JsonPropertyName("onboarding_launch_video_seen")] public bool OnboardingLaunchVideoSeen { get; set; }
     /// <summary>Local emoji reactions on chat messages (message key -> list of emojis). No secrets.</summary>
@@ -83,7 +85,9 @@ public sealed class LocalPrefs
         Save();
     }
 
-    private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
+    private static string File => !string.IsNullOrWhiteSpace(InstallRuntimeConfig.Current.PrefsPath)
+        ? InstallRuntimeConfig.Current.PrefsPath!
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TolkienAI", "desktop.json");
 
     /// <summary>Set by the headless self-test so it never reads or writes the owner's real file.</summary>
     internal static bool InMemoryOnly { get; set; }

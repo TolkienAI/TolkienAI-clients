@@ -49,6 +49,7 @@ SignInHandoffTests.Run(t);
 MascotReactionsTests.Run(t);
 await ClusterClientsTests.RunAsync(t);
 await DispatchTests.RunAsync(t);
+await FirstRunSetupTests.RunAsync(t);
 Console.WriteLine(t.Failures == 0 ? $"ALL PASS ({t.Passed} checks)" : $"{t.Failures} FAILED of {t.Passed + t.Failures}");
 return t.Failures == 0 ? 0 : 1;
 

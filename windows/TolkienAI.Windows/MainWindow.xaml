@@ -211,22 +211,47 @@
     <Grid>
         <!-- ===== Pairing: shown until this PC holds a token ===== -->
         <Grid x:Name="PairPanel" Visibility="Collapsed">
-            <Border Style="{StaticResource Sheet}" Width="460" VerticalAlignment="Center" Padding="34,30">
+            <Border Style="{StaticResource Sheet}" Width="490" VerticalAlignment="Center" Padding="34,30">
                 <StackPanel>
                     <Image Source="{StaticResource BrandMark}" Width="64" Height="64" HorizontalAlignment="Left" />
                     <TextBlock Text="Welcome to TolkienAI" FontFamily="{StaticResource Serif}" FontSize="27" Margin="0,16,0,8" />
                     <Border Height="1" Width="72" HorizontalAlignment="Left" Background="{StaticResource Rule}" Margin="0,0,0,12" />
-                    <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,20"
-                               Text="Pair this PC with your agent. Tailscale must be on. Make a one-time code on the machine running the service (tolkienai pair), then enter it here — it works once." />
-                    <TextBlock Style="{StaticResource Label}" Text="TAILNET ADDRESS" />
-                    <TextBox x:Name="PairUrl" Text="https://" Margin="0,6,0,14" Background="{StaticResource Bg}" />
-                    <TextBlock Style="{StaticResource Label}" Text="ONE-TIME CODE" />
-                    <TextBox x:Name="PairCode" Margin="0,6,0,20" Background="{StaticResource Bg}" Tag="ABCD-2345"
-                             FontFamily="Cascadia Mono, Consolas" FontSize="16" CharacterCasing="Upper" />
-                    <Button x:Name="PairButton" Style="{StaticResource Primary}" Content="Pair this PC" Click="OnPair"
-                            IsDefault="True" HorizontalContentAlignment="Center" Padding="14,10" />
-                    <TextBlock x:Name="PairError" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,12,0,0"
-                               Visibility="Collapsed" />
+
+                    <!-- Single-machine welcome: shown when TolkienAI is installed on this computer (no terminal needed) -->
+                    <StackPanel x:Name="LocalSetupBox" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,18" TextWrapping="Wrap"
+                                   Text="TolkienAI is installed on this computer. Let's connect your workspace, pair your phone if you'd like, and choose your AI model — all right here, with no terminal." />
+                        <TextBlock Style="{StaticResource Label}" Text="YOUR NAME (OPTIONAL)" />
+                        <TextBox x:Name="LocalOwnerNameBox" Margin="0,6,0,18" Background="{StaticResource Bg}"
+                                 AutomationProperties.Name="Your name" />
+                        <Button x:Name="LocalStartSetupButton" Style="{StaticResource Primary}" Content="Set up on this computer"
+                                Click="OnStartLocalSetup" HorizontalContentAlignment="Center" Padding="14,10"
+                                AutomationProperties.Name="Set up on this computer" />
+                        <TextBlock x:Name="LocalSetupProgress" Style="{StaticResource Dim}" Margin="0,12,0,0"
+                                   TextWrapping="Wrap" Visibility="Collapsed" />
+                        <TextBlock x:Name="LocalSetupError" Foreground="{StaticResource Bad}" TextWrapping="Wrap"
+                                   Margin="0,12,0,0" Visibility="Collapsed" />
+                        <Button Style="{StaticResource Ghost}" Content="Connect to TolkienAI on another computer instead"
+                                Click="OnShowRemotePairForm" HorizontalAlignment="Left" Margin="0,14,0,0" Padding="4,4" />
+                    </StackPanel>
+
+                    <!-- Remote pairing form: shown when connecting to a separate server -->
+                    <StackPanel x:Name="RemotePairBox">
+                        <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,20"
+                                   Text="Pair this PC with your agent. Tailscale must be on. Make a one-time code on the machine running the service, then enter it here — it works once." />
+                        <TextBlock Style="{StaticResource Label}" Text="TAILNET ADDRESS" />
+                        <TextBox x:Name="PairUrl" Text="https://" Margin="0,6,0,14" Background="{StaticResource Bg}" />
+                        <TextBlock Style="{StaticResource Label}" Text="ONE-TIME CODE" />
+                        <TextBox x:Name="PairCode" Margin="0,6,0,20" Background="{StaticResource Bg}" Tag="ABCD-2345"
+                                 FontFamily="Cascadia Mono, Consolas" FontSize="16" CharacterCasing="Upper" />
+                        <Button x:Name="PairButton" Style="{StaticResource Primary}" Content="Pair this PC" Click="OnPair"
+                                IsDefault="True" HorizontalContentAlignment="Center" Padding="14,10" />
+                        <TextBlock x:Name="PairError" Foreground="{StaticResource Bad}" TextWrapping="Wrap" Margin="0,12,0,0"
+                                   Visibility="Collapsed" />
+                        <Button x:Name="RemoteBackToLocalBtn" Style="{StaticResource Ghost}" Content="← Back to setup on this computer"
+                                Click="OnBackToLocalSetup" HorizontalAlignment="Left" Margin="0,12,0,0" Padding="4,4" Visibility="Collapsed" />
+                    </StackPanel>
+
                     <DockPanel Margin="0,18,0,0">
                         <Viewbox Width="16" Height="16" Margin="0,1,8,0" VerticalAlignment="Top">
                             <Path Style="{StaticResource Icon}" Data="{StaticResource IcoLock}" Stroke="{StaticResource Accent}" />
@@ -2244,6 +2269,8 @@
                                         <TextBlock Style="{StaticResource Label}" Text="WALKTHROUGH" Margin="0,0,0,8" />
                                         <TextBlock Style="{StaticResource Dim}" Text="A short tour of permissions, approvals, and the fastest ways to give your team work." />
                                         <WrapPanel Margin="0,10,0,0">
+                                            <Button Content="Run first-run setup" Click="OnReopenFirstRunSetup" Margin="0,0,8,6"
+                                                    AutomationProperties.Name="Run first-run setup" />
                                             <Button Content="Show the tutorial again" Click="OnShowWalkthroughAgain" Margin="0,0,8,6"
                                                     AutomationProperties.Name="Show tutorial again" />
                                             <Button Content="Watch welcome video" Click="OnReplayWelcomeVideo" Margin="0,0,0,6"
@@ -4812,6 +4839,256 @@
                                     AutomationProperties.Name="Skip walkthrough" />
                             <Button x:Name="WalkthroughNext" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Next" Click="OnWalkthroughNext"
                                     AutomationProperties.Name="Walkthrough next" />
+                        </DockPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- ===== Single-machine First-Run Setup: phone pairing + cloud model keys or local Ollama (plain words, no terminal). ===== -->
+        <Grid x:Name="FirstRunSetupOverlay" Visibility="Collapsed" Background="{StaticResource Scrim}" AutomationProperties.Name="First-run setup">
+            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Rule}" BorderThickness="1" CornerRadius="6"
+                    Width="660" MaxHeight="660" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="30,26">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12" LastChildFill="False">
+                            <TextBlock Text="FIRST-RUN SETUP" Style="{StaticResource Label}" DockPanel.Dock="Left" />
+                            <TextBlock x:Name="FirstRunStepIndicator" DockPanel.Dock="Right" Style="{StaticResource Dim}" />
+                        </DockPanel>
+                        <TextBlock x:Name="FirstRunSetupTitle" FontFamily="{StaticResource Serif}" FontSize="25" TextWrapping="Wrap" />
+                        <TextBlock x:Name="FirstRunSetupSubtitle" Style="{StaticResource Dim}" FontSize="13.5" LineHeight="21" TextWrapping="Wrap" Margin="0,8,0,18" />
+
+                        <!-- Step 1: Pair your phone -->
+                        <StackPanel x:Name="FirstRunPhoneStepPanel">
+                            <TextBlock x:Name="FirstRunPhonePairedBadge" Foreground="{StaticResource Ok}" FontWeight="SemiBold"
+                                       Margin="0,0,0,12" Visibility="Collapsed" />
+                            <Border Style="{StaticResource Card}" Padding="18,16">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Label}" Text="PHONE NICKNAME" />
+                                    <DockPanel Margin="0,6,0,0">
+                                        <Button x:Name="FirstRunGenerateQrBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}"
+                                                Content="Show QR code for my phone" Click="OnFirstRunGeneratePhoneQr" Margin="10,0,0,0"
+                                                AutomationProperties.Name="First-run show phone QR" />
+                                        <TextBox x:Name="FirstRunPhoneNameBox" Text="My Phone" Background="{StaticResource Bg}"
+                                                 AutomationProperties.Name="First-run phone name" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="FirstRunPhoneFeedback" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" />
+
+                                    <Border x:Name="FirstRunQrCard" Background="{StaticResource Bg}" BorderBrush="{StaticResource Gold}"
+                                            BorderThickness="1" CornerRadius="4" Padding="18,16" Margin="0,14,0,0" Visibility="Collapsed">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="18" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="White" CornerRadius="4" Padding="8" Width="172" Height="172" VerticalAlignment="Top">
+                                                <Image x:Name="FirstRunQrImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                                       AutomationProperties.Name="Phone pairing QR code" />
+                                            </Border>
+                                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                <TextBlock Style="{StaticResource Label}" Text="ONE-TIME PAIRING CODE" />
+                                                <TextBox x:Name="FirstRunQrCodeText" Style="{StaticResource Selectable}"
+                                                         FontFamily="Cascadia Mono, Consolas" FontSize="22" FontWeight="SemiBold"
+                                                         Foreground="{StaticResource Gold}" Margin="0,4,0,8" />
+                                                <TextBlock x:Name="FirstRunQrCountdown" Foreground="{StaticResource Warn}" FontSize="12.5" Margin="0,0,0,10" />
+                                                <TextBlock x:Name="FirstRunPhoneGuidanceText" Style="{StaticResource Dim}" FontSize="12.5" TextWrapping="Wrap" />
+                                                <Button Content="Check if phone connected" Click="OnFirstRunRefreshPhones"
+                                                        HorizontalAlignment="Left" Margin="0,12,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Step 2: Add model keys or point at local Ollama -->
+                        <StackPanel x:Name="FirstRunModelStepPanel" Visibility="Collapsed">
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource Card}" Padding="14,12">
+                                    <RadioButton x:Name="FirstRunModeCloudRadio" GroupName="FirstRunModelMode" IsChecked="True"
+                                                 Checked="OnFirstRunModelModeChanged" AutomationProperties.Name="First-run cloud key mode">
+                                        <StackPanel Margin="4,0,0,0">
+                                            <TextBlock Text="Add a cloud model key" FontWeight="SemiBold" Foreground="{StaticResource Text}" />
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"
+                                                       Text="Gemini (free key), OpenAI, Claude, Groq, OpenRouter, or DeepSeek." />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Border>
+                                <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14,12">
+                                    <RadioButton x:Name="FirstRunModeOllamaRadio" GroupName="FirstRunModelMode"
+                                                 Checked="OnFirstRunModelModeChanged" AutomationProperties.Name="First-run local Ollama mode">
+                                        <StackPanel Margin="4,0,0,0">
+                                            <TextBlock Text="Use local Ollama" FontWeight="SemiBold" Foreground="{StaticResource Text}" />
+                                            <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"
+                                                       Text="Runs privately on this computer — no account and no key needed." />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Border>
+                            </Grid>
+
+                            <!-- Cloud key setup -->
+                            <Border x:Name="FirstRunCloudPane" Style="{StaticResource Card}" Padding="18,16">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Button x:Name="FirstRunOpenProviderBtn" DockPanel.Dock="Right" Content="Get a free Gemini key"
+                                                Click="OnFirstRunOpenProviderPage" VerticalAlignment="Top" Margin="10,0,0,0" />
+                                        <TextBlock Style="{StaticResource Label}" Text="AI PROVIDER" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <ListBox x:Name="FirstRunProviderCombo" DisplayMemberPath="Name"
+                                             Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+                                             BorderBrush="{StaticResource Edge}" BorderThickness="1" Padding="4"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             SelectionChanged="OnFirstRunProviderSelectionChanged"
+                                             AutomationProperties.Name="First-run AI provider">
+                                        <ListBox.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                        </ListBox.ItemsPanel>
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Padding" Value="10,6" />
+                                                <Setter Property="Margin" Value="2" />
+                                                <Setter Property="Foreground" Value="{StaticResource Text}" />
+                                                <Setter Property="Background" Value="{StaticResource Surface}" />
+                                                <Setter Property="Cursor" Value="Hand" />
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem">
+                                                            <Border x:Name="Pill" Background="{TemplateBinding Background}"
+                                                                    BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                                    CornerRadius="4" Padding="{TemplateBinding Padding}">
+                                                                <ContentPresenter />
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsSelected" Value="True">
+                                                                    <Setter TargetName="Pill" Property="Background" Value="{StaticResource GoldDim}" />
+                                                                    <Setter TargetName="Pill" Property="BorderBrush" Value="{StaticResource Gold}" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                    </ListBox>
+                                    <TextBlock x:Name="FirstRunProviderSubtitle" Style="{StaticResource Dim}" FontSize="12.5" Margin="0,8,0,12" TextWrapping="Wrap" />
+
+                                    <StackPanel x:Name="FirstRunVaultCreatePanel" Margin="0,0,0,12">
+                                        <TextBlock Style="{StaticResource Label}" Text="CHOOSE A VAULT PASSPHRASE (LOCKS YOUR KEYS ON THIS PC)" />
+                                        <TextBlock Style="{StaticResource Dim}" FontSize="12" Margin="0,3,0,8" TextWrapping="Wrap"
+                                                   Text="At least 8 characters. TolkienAI encrypts your key with this passphrase and never stores it in plain text." />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="12" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Text="Passphrase" Margin="0,0,0,4" />
+                                                <PasswordBox x:Name="FirstRunVaultPassphraseBox" Background="{StaticResource Bg}"
+                                                             AutomationProperties.Name="First-run vault passphrase" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Text="Type passphrase again" Margin="0,0,0,4" />
+                                                <PasswordBox x:Name="FirstRunVaultConfirmBox" Background="{StaticResource Bg}"
+                                                             AutomationProperties.Name="First-run confirm vault passphrase" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="FirstRunVaultUnlockPanel" Margin="0,0,0,12" Visibility="Collapsed">
+                                        <TextBlock Style="{StaticResource Label}" Text="UNLOCK YOUR KEY VAULT" />
+                                        <PasswordBox x:Name="FirstRunVaultUnlockBoxInput" Margin="0,6,0,0" Background="{StaticResource Bg}"
+                                                     AutomationProperties.Name="First-run unlock vault passphrase" />
+                                    </StackPanel>
+
+                                    <TextBlock x:Name="FirstRunKeyHintText" Style="{StaticResource Label}" Text="PASTE YOUR API KEY" />
+                                    <DockPanel Margin="0,6,0,0">
+                                        <Button x:Name="FirstRunSaveKeyBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}"
+                                                Content="Save key" Click="OnFirstRunSaveCloudKey" Margin="10,0,0,0"
+                                                AutomationProperties.Name="First-run save model key" />
+                                        <PasswordBox x:Name="FirstRunApiKeyBox" Background="{StaticResource Bg}"
+                                                     AutomationProperties.Name="First-run API key" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Local Ollama setup -->
+                            <Border x:Name="FirstRunOllamaPane" Style="{StaticResource Card}" Padding="18,16" Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Label}" Text="LOCAL OLLAMA ON THIS COMPUTER" />
+                                    <TextBlock x:Name="FirstRunOllamaStatusText" Style="{StaticResource Dim}" Margin="0,6,0,12" TextWrapping="Wrap" />
+
+                                    <StackPanel x:Name="FirstRunOllamaModelsPanel" Visibility="Collapsed" Margin="0,0,0,12">
+                                        <TextBlock Style="{StaticResource Label}" Text="CHOOSE AN INSTALLED MODEL" />
+                                        <DockPanel Margin="0,6,0,0">
+                                            <Button x:Name="FirstRunUseOllamaBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}"
+                                                    Content="Use this local model" Click="OnFirstRunUseOllama" VerticalAlignment="Top" Margin="10,0,0,0"
+                                                    AutomationProperties.Name="First-run use Ollama" />
+                                            <ListBox x:Name="FirstRunOllamaModelCombo"
+                                                     Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+                                                     BorderBrush="{StaticResource Edge}" BorderThickness="1" Padding="4" MaxHeight="110"
+                                                     AutomationProperties.Name="First-run Ollama model" />
+                                        </DockPanel>
+                                    </StackPanel>
+
+                                    <WrapPanel>
+                                        <Button x:Name="FirstRunStartOllamaBtn" Style="{StaticResource Primary}" Content="Start Ollama"
+                                                Click="OnFirstRunStartOllama" Margin="0,0,8,0" Visibility="Collapsed"
+                                                AutomationProperties.Name="First-run start Ollama" />
+                                        <Button x:Name="FirstRunGetOllamaBtn" Content="Download Ollama (ollama.com)"
+                                                Click="OnFirstRunGetOllama" Margin="0,0,8,0" Visibility="Collapsed" />
+                                        <Button x:Name="FirstRunCheckOllamaBtn" Content="Check again" Click="OnFirstRunCheckOllama"
+                                                AutomationProperties.Name="First-run check Ollama" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock x:Name="FirstRunModelFeedback" TextWrapping="Wrap" Margin="0,12,0,0" FontWeight="SemiBold" Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <!-- Step 3: Summary & safe tools finish -->
+                        <StackPanel x:Name="FirstRunFinishStepPanel" Visibility="Collapsed">
+                            <Border Style="{StaticResource Card}" Padding="18,16" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Label}" Text="THIS COMPUTER" />
+                                    <TextBlock x:Name="FirstRunSummaryPc" Margin="0,3,0,12" />
+                                    <TextBlock Style="{StaticResource Label}" Text="PHONE" />
+                                    <TextBlock x:Name="FirstRunSummaryPhone" Style="{StaticResource Dim}" Margin="0,3,0,12" TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource Label}" Text="AI MODEL" />
+                                    <TextBlock x:Name="FirstRunSummaryModel" Style="{StaticResource Dim}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="16,14">
+                                <StackPanel>
+                                    <TextBlock Text="How TolkienAI keeps you in charge" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                    <TextBlock Style="{StaticResource Dim}" FontSize="13" TextWrapping="Wrap"
+                                               Text="Bots may read allowed workspace files and run approved read-only checks. Anything that changes files, runs a new command, or sends a message waits for your yes or no first — and 10 minutes with no answer means no." />
+                                    <WrapPanel Margin="0,14,0,0">
+                                        <Button x:Name="FirstRunFinishToolsBtn" Style="{StaticResource Primary}"
+                                                Content="Finish setup and turn on safe tools" Click="OnFirstRunFinishWithTools"
+                                                Margin="0,0,10,6" AutomationProperties.Name="Finish first-run setup" />
+                                        <Button Content="Finish in chat-only mode" Click="OnFirstRunFinishChatOnly"
+                                                Margin="0,0,0,6" AutomationProperties.Name="Finish first-run chat only" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <DockPanel Margin="0,22,0,0" LastChildFill="False">
+                            <Button x:Name="FirstRunBackBtn" DockPanel.Dock="Left" Content="Back" Click="OnFirstRunBack"
+                                    Padding="16,9" AutomationProperties.Name="First-run back" />
+                            <Button x:Name="FirstRunSkipStepBtn" DockPanel.Dock="Right" Content="Skip for now"
+                                    Click="OnFirstRunSkipStep" Padding="16,9" Margin="10,0,0,0"
+                                    AutomationProperties.Name="First-run skip step" />
+                            <Button x:Name="FirstRunNextBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}"
+                                    Content="Next" Click="OnFirstRunNext" Padding="20,9"
+                                    AutomationProperties.Name="First-run next" />
                         </DockPanel>
                     </StackPanel>
                 </ScrollViewer>

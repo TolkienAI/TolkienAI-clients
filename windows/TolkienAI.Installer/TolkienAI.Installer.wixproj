@@ -1,0 +1,13 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <OutputType>Package</OutputType>
+    <OutputName>TolkienAI-$(InstallerVersion)-win-x64</OutputName>
+    <InstallerVersion Condition="'$(InstallerVersion)' == ''">0.5.8</InstallerVersion>
+    <DefineConstants>InstallerVersion=$(InstallerVersion)</DefineConstants>
+    <SuppressValidation>true</SuppressValidation>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>
