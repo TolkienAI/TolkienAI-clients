@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>TolkienAI.Windows</RootNamespace>
     <AssemblyName>TolkienAI</AssemblyName>
-    <Version>0.5.8</Version>
+    <Version>0.5.9</Version>
     <!-- Our own mark, drawn by tools/make-icon.ps1. -->
     <ApplicationIcon>Assets/tolkienai.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
