@@ -11,3 +11,19 @@ obj/
 *.user
 .idea/
 .kotlin/
+
+# Secrets and local config - never commit
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+*secrets*.json
+appsettings.local.json
+appsettings.*.local.json
+google-services.json
+local.env
