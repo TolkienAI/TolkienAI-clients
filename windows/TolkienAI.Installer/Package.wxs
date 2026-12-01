@@ -1,5 +1,6 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="TolkienAI"
            Manufacturer="TolkienAI"
            Version="$(var.InstallerVersion)"
@@ -15,6 +16,10 @@
                   Schedule="afterInstallInitialize" />
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="TOLKIENINSTALLFOLDERPATH">
+      <RegistrySearch Id="FindInstallFolderPath" Root="HKCU" Key="Software\TolkienAI\Installer" Name="InstallFolderPath" Type="raw" />
+    </Property>
 
     <Icon Id="TolkienAIIcon" SourceFile="..\TolkienAI.Windows\Assets\tolkienai.ico" />
     <Property Id="ARPPRODUCTICON" Value="TolkienAIIcon" />
@@ -54,9 +59,21 @@
       </Component>
     </ComponentGroup>
 
+    <!-- Clean uninstall: remove the whole install folder, including files generated at runtime
+         (Python bytecode caches, service logs) that MSI does not track. User data lives outside
+         INSTALLFOLDER (LocalAppData\TolkienAI) and is preserved. -->
+    <ComponentGroup Id="CleanupGroup">
+      <Component Id="RemoveInstallFolderCmp" Directory="INSTALLFOLDER" Guid="A3F8C1D2-6B4E-4F5A-9C2D-1E7B8A0F3D56">
+        <util:RemoveFolderEx On="uninstall" Property="TOLKIENINSTALLFOLDERPATH" />
+        <RegistryValue Root="HKCU" Key="Software\TolkienAI\Installer" Name="RemoveInstallFolder" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\TolkienAI\Installer" Name="InstallFolderPath" Type="string" Value="[INSTALLFOLDER]" />
+      </Component>
+    </ComponentGroup>
+
     <Feature Id="Complete" Title="TolkienAI Desktop and Service" Level="1">
       <ComponentGroupRef Id="HarvestedPayloadGroup" />
       <ComponentGroupRef Id="ShortcutsGroup" />
+      <ComponentGroupRef Id="CleanupGroup" />
     </Feature>
 
     <!-- Minimal 1-click WiX UI when launched interactively by double-click (also works 100% silently with /qn) -->
