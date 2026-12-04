@@ -128,6 +128,38 @@ public sealed class ChatMessage : Observable
     public Brush BubbleBrush => IsError ? (Brush)Application.Current.Resources["BadSurface"] : Brushes.Transparent;
     /// <summary>The rule in the margin beside a bot's words: gold, or red for an error.</summary>
     public Brush RuleBrush => (Brush)Application.Current.Resources[IsError ? "Bad" : "Rule"];
+    /// <summary>Files sent with this message (sent side only — the service never echoes files back).</summary>
+    public List<AttachmentChipRow> Attachments { get; init; } = new();
+    public bool HasAttachments => Attachments.Count > 0;
+}
+
+/// <summary>One file chip on a sent message: name, size, a save/open action, and its own busy/error state.</summary>
+public sealed class AttachmentChipRow : Observable
+{
+    private bool _saving;
+    private string? _error;
+
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string SizeLabel { get; init; } = "";
+    public string KindBadge { get; init; } = "";
+    /// <summary>Carried for Save As — this file was never written to disk under its own name.</summary>
+    public string Base64Data { get; init; } = "";
+    public bool IsSaving
+    {
+        get => _saving;
+        set { if (_saving == value) return; _saving = value; Changed(); Changed(nameof(CanSave)); Changed(nameof(StatusText)); Changed(nameof(HasStatus)); }
+    }
+    public string? Error
+    {
+        get => _error;
+        set { _error = value; Changed(); Changed(nameof(HasError)); Changed(nameof(StatusText)); Changed(nameof(HasStatus)); }
+    }
+    public bool HasError => !string.IsNullOrEmpty(_error);
+    public bool CanSave => !_saving;
+    /// <summary>Announced to screen readers as it changes, not just shown with an icon.</summary>
+    public string StatusText => HasError ? $"Could not save {Name}: {_error}" : IsSaving ? $"Saving {Name}…" : "";
+    public bool HasStatus => StatusText.Length > 0;
 }
 
 /// <summary>A bot at work on an open task: the three dots, its status and what it is doing now.</summary>

@@ -117,5 +117,12 @@ public static class AttachmentsTests
         {
             try { Directory.Delete(tmpDir, true); } catch { }
         }
+
+        // ChatItem carries its sent attachments for the UI to render as chips.
+        var bare = new ChatItem(ChatItemKind.Message, "m1") { FromOwner = true, Text = "hi" };
+        t.Check("ChatItem: Attachments defaults to empty", bare.Attachments.Count == 0);
+        var withFile = bare with { Attachments = new[] { new ChatAttachment("a1", "f.txt", "text/plain", 2, "aGk=") } };
+        t.Check("ChatItem: Attachments round-trips", withFile.Attachments.Count == 1 && withFile.Attachments[0].Name == "f.txt");
+        t.Check("ChatItem: original record unaffected by the 'with' copy", bare.Attachments.Count == 0);
     }
 }

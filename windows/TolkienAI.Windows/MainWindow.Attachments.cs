@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using Microsoft.Win32;
 using TolkienAI.Client;
@@ -42,6 +43,45 @@ public partial class MainWindow
             ShowNotice(string.Join(" ", errors));
         else if (_stagedAttachments.Count > 0)
             ClearError();
+    }
+
+    /// <summary>Files dragged onto the compose box go through the same picker validation as OpenFileDialog.</summary>
+    private void OnDraftDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths || paths.Length == 0) return;
+        AddUserPickedFiles(paths);
+        e.Handled = true;
+    }
+
+    private void OnDraftDragEnter(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    /// <summary>A sent attachment's chip: it was never written to disk under its own name, so this is always Save As.</summary>
+    private void OnOpenAttachmentChip(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: AttachmentChipRow chip }) return;
+        chip.Error = null;
+        var dlg = new SaveFileDialog { FileName = chip.Name, Title = $"Save {chip.Name}" };
+        if (dlg.ShowDialog(this) != true) return;
+        chip.IsSaving = true;
+        try
+        {
+            var bytes = Convert.FromBase64String(chip.Base64Data);
+            File.WriteAllBytes(dlg.FileName, bytes);
+            ShowNotice($"Saved {chip.Name}.");
+        }
+        catch (Exception ex)
+        {
+            chip.Error = ex.Message;
+        }
+        finally
+        {
+            chip.IsSaving = false;
+        }
     }
 
     private void OnRemoveAttachment(object sender, RoutedEventArgs e)

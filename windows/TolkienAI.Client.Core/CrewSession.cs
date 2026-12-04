@@ -389,7 +389,7 @@ public sealed class CrewSession
         if (!confirmWarning || _pendingOwnerKey is null)
         {
             _pendingOwnerKey = Key("me");
-            AddLocal(new ChatItem(ChatItemKind.Message, _pendingOwnerKey) { FromOwner = true, Text = shown, At = Now() });
+            AddLocal(new ChatItem(ChatItemKind.Message, _pendingOwnerKey) { FromOwner = true, Text = shown, At = Now(), Attachments = attachments ?? Array.Empty<ChatAttachment>() });
         }
         Sending = true;
         Raise();
@@ -466,7 +466,7 @@ public sealed class CrewSession
         if (!confirmWarning || _pendingOwnerKey is null)
         {
             _pendingOwnerKey = Key("me");
-            AddLocal(new ChatItem(ChatItemKind.Message, _pendingOwnerKey) { FromOwner = true, Text = shown, At = Now(), Footer = "private" });
+            AddLocal(new ChatItem(ChatItemKind.Message, _pendingOwnerKey) { FromOwner = true, Text = shown, At = Now(), Footer = "private", Attachments = attachments ?? Array.Empty<ChatAttachment>() });
         }
         Sending = true;
         Raise();
@@ -533,7 +533,7 @@ public sealed class CrewSession
         {
             _pendingPrivateKey = Key("pv");
             _privateLocal.Add(new LocalLine(new ChatItem(ChatItemKind.Message, _pendingPrivateKey)
-                { FromOwner = true, Text = shown, At = Now(), Footer = "private" }, 0));
+                { FromOwner = true, Text = shown, At = Now(), Footer = "private", Attachments = attachments ?? Array.Empty<ChatAttachment>() }, 0));
             Raise();
         }
         SendingPrivate = true;
@@ -667,7 +667,7 @@ public sealed class CrewSession
             Note($"Not sent — there are no bots in {whom} yet. Make one with + New.");
             return;
         }
-        AddLocal(new ChatItem(ChatItemKind.Message, Key("me")) { FromOwner = true, Text = typed, At = Now() });
+        AddLocal(new ChatItem(ChatItemKind.Message, Key("me")) { FromOwner = true, Text = typed, At = Now(), Attachments = attachments ?? Array.Empty<ChatAttachment>() });
         var said = new List<string>();
         foreach (var bot in bots)
         {

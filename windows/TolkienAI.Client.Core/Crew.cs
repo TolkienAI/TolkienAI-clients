@@ -210,6 +210,8 @@ public sealed record ChatItem(ChatItemKind Kind, string Key)
     public int VoiceNoteDurationSeconds { get; init; }
     /// <summary>Deliverable: the library path a finished task's own words named.</summary>
     public string DeliverablePath { get; init; } = "";
+    /// <summary>Message: files attached when this message was sent (sent side only; the service never echoes files back).</summary>
+    public IReadOnlyList<ChatAttachment> Attachments { get; init; } = Array.Empty<ChatAttachment>();
 }
 
 /// <summary>

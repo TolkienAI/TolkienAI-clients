@@ -624,7 +624,7 @@ public partial class MainWindow : Window
 
         // The thread itself. Redrawn only when something in it changed, so reading and selecting are not disturbed.
         var signature = (chief ? "chief" : isPrivate ? "private" : _crew.OpenThreadId) + "#" + string.Join("|", items.Select(i =>
-            $"{i.Key}:{i.Text.Length}:{i.Status}:{i.Approval?.Status}:{i.Footer.Length}"));
+            $"{i.Key}:{i.Text.Length}:{i.Status}:{i.Approval?.Status}:{i.Footer.Length}:{i.Attachments.Count}"));
         if (signature == _chatSignature) return;
         _chatSignature = signature;
         _rows = items.Select(i => (object)(i.Kind switch
@@ -667,6 +667,14 @@ public partial class MainWindow : Window
             IsError = i.IsError,
             IsPinned = IsMessagePinned(i.Key),
             Reactions = BuildReactionChips(i.Key),
+            Attachments = i.Attachments.Select(a => new AttachmentChipRow
+            {
+                Id = a.Id,
+                Name = a.Name,
+                SizeLabel = a.SizeLabel,
+                KindBadge = a.KindBadge,
+                Base64Data = a.Base64Data,
+            }).ToList(),
         };
     }
 
