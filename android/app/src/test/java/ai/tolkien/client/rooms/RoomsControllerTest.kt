@@ -80,10 +80,11 @@ class RoomsControllerTest {
 
     @Test fun sendTracksSendingAndStoresTheResult() = withServer { s, c ->
         s.on("POST /api/v1/rooms/r-1/messages", 200,
-            """{"ok":true,"bot":"wren","name":"Wren","how":"mention","text":"On it.","why":null,"confidence":null,"task":null}""")
+            """{"ok":true,"room":"r-1","mode":"manual","answered_by":"wren","name":"Wren","how":"mention","why":"you named it","said":"Handed to Wren.","task":null}""")
         assertTrue(!c.state.sending)
         val result = runBlocking { c.send("r-1", "@wren hi") }
-        assertEquals("Wren", result.name); assertEquals(result, c.state.lastResult); assertTrue(!c.state.sending)
+        assertEquals("Wren", result.name); assertEquals(result, c.state.lastResult)
+        assertEquals("@wren hi", c.state.lastSentText); assertTrue(!c.state.sending)
     }
 
     @Test fun sendClearsSendingOnFailureAndRethrows() = withServer { s, c ->
