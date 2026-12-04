@@ -298,3 +298,40 @@ data class BotFields(
 ) {
     val isEmpty: Boolean get() = this == BotFields()
 }
+
+// ---- Rooms (tolkienai/router/rooms.py + web/router_routes.py): a named group chat with a member-bot
+// list, a mode (manual | auto) and a lead (always the Chief, id "chief"). GET needs "chat"; create/
+// edit/delete need "approvals" — the service answers 403 for a device that lacks it, surfaced as any
+// other ApiException. [members] never includes the lead. ----
+
+data class Room(
+    val id: String, val name: String, val members: List<String>,
+    /** manual | auto */
+    val mode: String, val lead: String, val createdAt: String,
+) {
+    val isAuto: Boolean get() = mode.equals("auto", ignoreCase = true)
+
+    companion object {
+        fun from(o: JsonObject) = Room(
+            o.str("id"), o.str("name"), o.strList("members"),
+            o.str("mode", "manual"), o.str("lead", "chief"), o.str("created_at"),
+        )
+    }
+}
+
+/**
+ * Who answered a room message, and why: [how] is one of mention | task | auto | lead (never raises; an
+ * unreachable decision layer or no clear fit falls back to the lead). [confidence] is set only for an
+ * auto pick. [task] is set when the room's /task routing created a task.
+ */
+data class RoomMessageResult(
+    val bot: String, val name: String, val how: String, val why: String,
+    val text: String, val confidence: Double?, val task: CrewTask?,
+) {
+    companion object {
+        fun from(o: JsonObject) = RoomMessageResult(
+            o.str("bot"), o.str("name"), o.str("how"), o.str("why"), o.str("text"),
+            o.optDouble("confidence"), o.obj("task")?.let(CrewTask::from),
+        )
+    }
+}

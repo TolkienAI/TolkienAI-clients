@@ -205,6 +205,45 @@ open class ApiClient(
             merge?.bool("started"), merge?.str("note") ?: "")
     }
 
+    // ---- Rooms: a named group chat the Chief always leads (section above the crew in the contract) ----
+
+    private fun roomPath(id: String) = "/api/v1/rooms/${enc(id)}"
+
+    /** GET /api/v1/rooms. */
+    suspend fun rooms(token: String): List<Room> = call("GET", "/api/v1/rooms", token, null).objs("rooms").map(Room::from)
+
+    /** GET /api/v1/rooms/{id}. */
+    suspend fun room(token: String, id: String): Room =
+        Room.from(call("GET", roomPath(id), token, null).obj("room") ?: JsonObject(emptyMap()))
+
+    /** POST /api/v1/rooms {name, members, mode?}. [members] are bot ids; the Chief is never sent, it is always the lead. */
+    suspend fun createRoom(token: String, name: String, members: List<String>, mode: String = "manual"): Room {
+        val body = JsonObject(mapOf(
+            "name" to JsonPrimitive(name),
+            "members" to JsonArray(members.map(::JsonPrimitive)),
+            "mode" to JsonPrimitive(mode),
+        ))
+        return Room.from(call("POST", "/api/v1/rooms", token, body).obj("room") ?: JsonObject(emptyMap()))
+    }
+
+    /** PUT /api/v1/rooms/{id}: send only what changes. */
+    suspend fun editRoom(token: String, id: String, name: String? = null, members: List<String>? = null, mode: String? = null): Room {
+        val body = linkedMapOf<String, JsonElement>()
+        name?.let { body["name"] = JsonPrimitive(it) }
+        members?.let { body["members"] = JsonArray(it.map(::JsonPrimitive)) }
+        mode?.let { body["mode"] = JsonPrimitive(it) }
+        return Room.from(call("PUT", roomPath(id), token, JsonObject(body)).obj("room") ?: JsonObject(emptyMap()))
+    }
+
+    /** DELETE /api/v1/rooms/{id}. */
+    suspend fun deleteRoom(token: String, id: String) { call("DELETE", roomPath(id), token, null) }
+
+    /** POST /api/v1/rooms/{id}/messages {text}: who answers — named, /task, Auto pick, or the lead. */
+    suspend fun sendRoomMessage(token: String, id: String, text: String): RoomMessageResult =
+        RoomMessageResult.from(call(
+            "POST", roomPath(id) + "/messages", token, JsonObject(mapOf("text" to JsonPrimitive(text))), timeoutMs = chatTimeoutMs,
+        ))
+
     internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     /** Android's HttpURLConnection takes every verb the contract uses, PATCH included. */

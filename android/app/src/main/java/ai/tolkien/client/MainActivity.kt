@@ -216,6 +216,7 @@ private fun AppShell(vm: AppViewModel) {
                     Screen.Library -> LibraryScreen(vm)
                     Screen.Routines -> RoutinesScreen(vm)
                     Screen.Templates -> ai.tolkien.client.ui.TemplatesScreen(vm)
+                    Screen.Rooms -> ai.tolkien.client.ui.RoomsScreen(vm)
                 }
             }
         }
@@ -277,6 +278,7 @@ private fun Header(vm: AppViewModel, onStopAll: () -> Unit) {
                     Screen.Library -> "Library" to "the service's workspace files"
                     Screen.Routines -> "Routines" to "tasks on a schedule"
                     Screen.Templates -> "Templates" to "ready-made bots and teams"
+                    Screen.Rooms -> "Rooms" to "a named group chat the chief leads"
                 }
                 when {
                     screen == Screen.Chat || (screen == Screen.Chief && bot == null) -> BrandMark(30.dp)

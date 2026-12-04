@@ -77,6 +77,9 @@ import ai.tolkien.client.voice.AndroidVoiceSpeaker
 import ai.tolkien.client.voice.VoiceAutoSpeakTracker
 import ai.tolkien.client.templates.TemplatesController
 import ai.tolkien.client.templates.TemplatesState
+import ai.tolkien.client.rooms.RoomsController
+import ai.tolkien.client.rooms.RoomsState
+import ai.tolkien.client.api.Room
 import android.app.Application
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -236,6 +239,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var templatesCtl: TemplatesController? = null
     /** The Templates page: the list, and the template being confirmed. */
     var templates by mutableStateOf(TemplatesState()); private set
+    private var roomsCtl: RoomsController? = null
+    /** The Rooms page: the list, the room open in the editor/chat pane, and the last send result. */
+    var rooms by mutableStateOf(RoomsState()); private set
     private var pollJob: kotlinx.coroutines.Job? = null
 
     init {
@@ -304,6 +310,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settingsCtl = null
         templatesCtl = null
         templates = TemplatesState()
+        roomsCtl = null
+        rooms = RoomsState()
         avatarPicks.clear(); avatarImages.clear(); fetching.clear(); alertFlags.clear(); chiefChoices = emptyList(); settingsService = null
         botReasoningDefaults.clear(); botFastModeDefaults.clear(); chatReasoningOverrides.clear(); chatFastModeOverrides.clear()
         crew = CrewState(); nav = NavState(); reviewOpen = false; newSheet = null; notice = null; flash = null
@@ -321,6 +329,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         controller = CrewController(c, ::token, sessionId) { crew = it }
         settingsCtl = SettingsController(c, ::token) { settings = it }
         templatesCtl = TemplatesController(c, ::token) { templates = it }
+        roomsCtl = RoomsController(c, ::token) { rooms = it }
         val url = store.baseUrl
         relayApi = url?.let { runCatching { RelayApiClient(it, allowLoopback = BuildConfig.ALLOW_LOOPBACK) }.getOrNull() }
         relayEngine = relayApi?.let { gw ->
@@ -774,6 +783,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun ctl(): CrewController = controller ?: throw ApiException(0, "not_paired", "This phone is not paired.")
     private fun tctl(): TemplatesController = templatesCtl ?: throw ApiException(0, "not_paired", "This phone is not paired.")
+    private fun rctl(): RoomsController = roomsCtl ?: throw ApiException(0, "not_paired", "This phone is not paired.")
     private fun sctl(): SettingsController = settingsCtl ?: throw ApiException(0, "not_paired", "This phone is not paired.")
 
     // ---- the team ----
@@ -808,6 +818,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Screen.Library -> run(quiet = true) { sctl().loadLibrary() }
             Screen.Routines -> run(quiet = true) { sctl().loadRoutines() }
             Screen.Templates -> run(quiet = true) { tctl().refresh() }
+            Screen.Rooms -> run(quiet = true) { rctl().refresh() }
             Screen.Connectors -> refreshConnectors(quiet = true)
             else -> Unit
         }
@@ -1203,6 +1214,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun showMessage(text: String) { flash = text }
+
+    // ---- rooms ----
+
+    fun reloadRooms() = run(quiet = true) { rctl().refresh() }
+    fun selectRoom(room: Room?) { roomsCtl?.select(room) }
+
+    fun createRoom(name: String, members: List<String>, mode: String = "manual") = act("Room created.") {
+        rctl().create(name, members, mode)
+    }
+
+    fun editRoom(id: String, name: String? = null, members: List<String>? = null, mode: String? = null) = act("Saved.") {
+        rctl().edit(id, name, members, mode)
+    }
+
+    fun deleteRoom(id: String) = act("Deleted.") { rctl().delete(id) }
+
+    fun sendRoomMessage(id: String, text: String) = run(quiet = true) { rctl().send(id, text) }
 
     // ---- this phone's own settings ----
 
