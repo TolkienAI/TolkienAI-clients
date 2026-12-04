@@ -293,6 +293,11 @@
                         <Viewbox Width="18" Height="18"><Path Style="{StaticResource Icon}" Data="{StaticResource IcoGear}" /></Viewbox>
                     </Button>
 
+                    <!-- Rooms: a named group chat the Chief leads, with the rest of the crew as members -->
+                    <Button x:Name="RoomsBtn" DockPanel.Dock="Right" Style="{StaticResource Ghost}" Click="OnOpenRooms" Content="Rooms"
+                            Padding="9,6" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Rooms: group chats the Chief leads"
+                            AutomationProperties.Name="Rooms" />
+
                     <!-- The owner: initials; the name and this PC on hover -->
                     <Border DockPanel.Dock="Right" Width="32" Height="32" CornerRadius="16" Background="{StaticResource GoldDim}"
                             BorderBrush="{StaticResource Rule}" BorderThickness="1" Margin="8,0,0,0" VerticalAlignment="Center"

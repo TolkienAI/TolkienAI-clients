@@ -1,0 +1,147 @@
+<Window x:Class="TolkienAI.Windows.RoomsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rooms" Width="920" MinWidth="760" Height="640" MinHeight="480"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        FontFamily="Segoe UI" FontSize="13.5" WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
+        AutomationProperties.Name="Rooms">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
+    </Window.Resources>
+    <Grid Margin="18,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+            <TextBlock Text="Rooms" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock Text="A named group chat: say @name to pick who answers, /task to queue work, or let Auto pick."
+                       Foreground="{StaticResource TextFaint}" FontSize="11.5" Margin="14,4,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: the room list -->
+            <DockPanel Grid.Column="0">
+                <Button x:Name="NewRoomBtn" DockPanel.Dock="Top" Style="{StaticResource Primary}" Content="+ New room"
+                        Click="OnNewRoom" Margin="0,0,0,10" HorizontalAlignment="Stretch" Padding="0,8"
+                        AutomationProperties.Name="Make a new room" />
+
+                <TextBlock x:Name="ListLoadingText" DockPanel.Dock="Top" Text="Loading rooms…" Foreground="{StaticResource TextDim}"
+                           Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="ListErrorText" DockPanel.Dock="Top" Text="" Foreground="{StaticResource Bad}" TextWrapping="Wrap"
+                           Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" />
+                <TextBlock x:Name="ListEmptyText" DockPanel.Dock="Top"
+                           Text="No rooms yet — make one to get the team talking together." Foreground="{StaticResource TextFaint}"
+                           TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+
+                <ListBox x:Name="RoomsList" Background="Transparent" BorderThickness="0" SelectionChanged="OnRoomSelected"
+                         AutomationProperties.Name="Room list">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="2,6">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                <TextBlock FontSize="11" Foreground="{StaticResource TextFaint}">
+                                    <TextBlock.Text>
+                                        <MultiBinding StringFormat="{}{0} member(s) · {1}">
+                                            <Binding Path="Members.Count" />
+                                            <Binding Path="Mode" />
+                                        </MultiBinding>
+                                    </TextBlock.Text>
+                                </TextBlock>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <!-- Right: the selected (or new) room -->
+            <Border Grid.Column="2" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    CornerRadius="10" Padding="16">
+                <Grid>
+                    <TextBlock x:Name="NoSelectionText" Text="Pick a room on the left, or make a new one."
+                               Foreground="{StaticResource TextFaint}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+
+                    <DockPanel x:Name="EditorPanel" Visibility="Collapsed">
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock x:Name="EditorHeader" Text="New room" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                            <TextBlock Text="NAME" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <TextBox x:Name="NameBox" Tag="Writers" TextChanged="OnNameChanged"
+                                     AutomationProperties.Name="Room name" />
+
+                            <TextBlock Text="MEMBERS" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,4" />
+                            <TextBlock Text="The lead is always the Chief — pick who else is in this room."
+                                       Foreground="{StaticResource TextFaint}" FontSize="11" Margin="0,0,0,6" TextWrapping="Wrap" />
+                            <ItemsControl x:Name="MembersList" AutomationProperties.Name="Room members" />
+
+                            <TextBlock Text="MODE" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,4" />
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="ModeManual" GroupName="RoomMode" Content="Manual — say @name to pick who answers"
+                                             IsChecked="True" Checked="OnFieldChanged" Margin="0,0,18,0"
+                                             AutomationProperties.Name="Manual mode" />
+                                <RadioButton x:Name="ModeAuto" GroupName="RoomMode" Content="Auto — the room picks who fits best"
+                                             Checked="OnFieldChanged" AutomationProperties.Name="Auto mode" />
+                            </StackPanel>
+
+                            <Border x:Name="EditorErrorBar" Background="{StaticResource BadSurface}" BorderBrush="{StaticResource Bad}"
+                                    BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,14,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="EditorErrorText" Foreground="{StaticResource Bad}" FontSize="12" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Assertive" />
+                            </Border>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                <Button x:Name="SaveBtn" Style="{StaticResource Primary}" Content="Create room" Click="OnSave"
+                                        Padding="14,6" AutomationProperties.Name="Save room" />
+                                <Button x:Name="DeleteBtn" Style="{StaticResource Danger}" Content="Delete room" Click="OnDelete"
+                                        Padding="14,6" Margin="10,0,0,0" Visibility="Collapsed" AutomationProperties.Name="Delete room" />
+                                <TextBlock x:Name="SavingText" Text="Saving…" Foreground="{StaticResource TextDim}" VerticalAlignment="Center"
+                                           Margin="12,0,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+
+                            <!-- Chat strip: only for a room that already exists -->
+                            <StackPanel x:Name="ChatPanel" Visibility="Collapsed" Margin="0,18,0,0">
+                                <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,0,0,14" />
+                                <TextBlock Text="SEND A MESSAGE" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <DockPanel>
+                                    <Button x:Name="SendBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Send"
+                                            Click="OnSend" Padding="14,6" Margin="8,0,0,0" IsEnabled="False"
+                                            AutomationProperties.Name="Send room message" />
+                                    <TextBox x:Name="MessageBox" Tag="@name a question, /task to assign, or just say something"
+                                             TextChanged="OnMessageChanged" KeyDown="OnMessageKeyDown"
+                                             AutomationProperties.Name="Room message" />
+                                </DockPanel>
+
+                                <TextBlock x:Name="SendingText" Text="Sending…" Foreground="{StaticResource TextDim}" FontSize="12"
+                                           Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                                <Border x:Name="SendErrorBar" Background="{StaticResource BadSurface}" BorderBrush="{StaticResource Bad}"
+                                        BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,8,0,0" Visibility="Collapsed">
+                                    <TextBlock x:Name="SendErrorText" Foreground="{StaticResource Bad}" FontSize="12" TextWrapping="Wrap"
+                                               AutomationProperties.LiveSetting="Assertive" />
+                                </Border>
+
+                                <Border x:Name="ResultCard" Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}"
+                                        BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,10,0,0" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock x:Name="ResultWho" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                                        <TextBlock x:Name="ResultWhy" Foreground="{StaticResource TextFaint}" FontSize="11.5"
+                                                   TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        <TextBlock x:Name="ResultText" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                        <TextBlock x:Name="ResultTask" Foreground="{StaticResource TextDim}" FontSize="11.5"
+                                                   TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

@@ -264,6 +264,24 @@ public partial class MainWindow
         win.Show();
     }
 
+    private RoomsWindow? _roomsWindow;
+
+    private void OnOpenRooms(object sender, RoutedEventArgs e)
+    {
+        if (_client is null || _crew is null) return;
+        if (_roomsWindow is not null)
+        {
+            if (_roomsWindow.WindowState == WindowState.Minimized) _roomsWindow.WindowState = WindowState.Normal;
+            _roomsWindow.Activate();
+            return;
+        }
+        var win = new RoomsWindow(_client, Token, _crew.Bots);
+        if (IsLoaded && IsVisible) win.Owner = this;
+        win.Closed += (_, _) => _roomsWindow = null;
+        _roomsWindow = win;
+        win.Show();
+    }
+
     private async void OnMenuStopBot(object sender, RoutedEventArgs e)
     {
         if (_crew is null || BotIdOf(MenuTarget(sender).Data) is not { } id) return;
