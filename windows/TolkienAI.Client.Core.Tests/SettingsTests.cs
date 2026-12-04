@@ -56,6 +56,16 @@ public static class SettingsTests
         t.Equal("a schedule's body: weekly", """{"kind":"weekly","at":"08:30","days":["mon","fri"]}""",
             JsonSerializer.Serialize(new Schedule { Kind = "weekly", At = "08:30", Days = new() { "mon", "fri" } }.ToBody()));
         t.Equal("a schedule's body: hourly", """{"kind":"hourly","hours":3}""", JsonSerializer.Serialize(new Schedule { Kind = "hourly", Hours = 3 }.ToBody()));
+        t.Equal("a schedule's body: once", """{"kind":"once","at":"2026-01-01 08:00"}""",
+            JsonSerializer.Serialize(new Schedule { Kind = "once", At = "2026-01-01 08:00" }.ToBody()));
+        t.Equal("a schedule's body: limit_reset with a named provider", """{"kind":"limit_reset","brain":"anthropic"}""",
+            JsonSerializer.Serialize(new Schedule { Kind = "limit_reset", Brain = "anthropic" }.ToBody()));
+        t.Equal("a schedule's body: limit_reset with no provider is the engine's own limit",
+            """{"kind":"limit_reset","brain":null}""", JsonSerializer.Serialize(new Schedule { Kind = "limit_reset" }.ToBody()));
+        t.Equal("a schedule's body: until", """{"kind":"until","condition":"the deploy finished","minutes":15}""",
+            JsonSerializer.Serialize(new Schedule { Kind = "until", Condition = "the deploy finished", Minutes = 15 }.ToBody()));
+        t.Equal("…until defaults its check interval to 30 minutes", """{"kind":"until","condition":"it is done","minutes":30}""",
+            JsonSerializer.Serialize(new Schedule { Kind = "until", Condition = "it is done" }.ToBody()));
 
         Console.WriteLine("--- bot settings: the API calls (the real service's replies, canned)");
         var canned = new Canned()

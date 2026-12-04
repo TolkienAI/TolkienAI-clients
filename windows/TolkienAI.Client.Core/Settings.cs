@@ -393,12 +393,18 @@ public sealed class LibraryText
 
 public sealed class Schedule
 {
-    /// <summary>daily | weekly | hourly | cron</summary>
+    /// <summary>daily | weekly | hourly | cron | once | limit_reset | until</summary>
     [JsonPropertyName("kind")] public string Kind { get; set; } = "daily";
     [JsonPropertyName("at")] public string? At { get; set; }
     [JsonPropertyName("days")] public List<string>? Days { get; set; }
     [JsonPropertyName("hours")] public int? Hours { get; set; }
     [JsonPropertyName("cron")] public string? Cron { get; set; }
+    /// <summary>limit_reset only: the provider to wait on, or null for the engine's own limit.</summary>
+    [JsonPropertyName("brain")] public string? Brain { get; set; }
+    /// <summary>until only: the condition the bot checks for on each run.</summary>
+    [JsonPropertyName("condition")] public string? Condition { get; set; }
+    /// <summary>until only: minutes between checks (5-1440).</summary>
+    [JsonPropertyName("minutes")] public int? Minutes { get; set; }
 
     public Dictionary<string, object?> ToBody()
     {
@@ -406,6 +412,14 @@ public sealed class Schedule
         if (Kind == "cron")
         {
             body["cron"] = CronSchedule.Normalize(Cron);
+            return body;
+        }
+        if (Kind == "once") { body["at"] = At ?? ""; return body; }
+        if (Kind == "limit_reset") { body["brain"] = string.IsNullOrWhiteSpace(Brain) ? null : Brain; return body; }
+        if (Kind == "until")
+        {
+            body["condition"] = Condition ?? "";
+            body["minutes"] = Minutes ?? 30;
             return body;
         }
         if (Kind == "hourly") body["hours"] = Hours ?? 1;

@@ -3851,6 +3851,9 @@
                                             <RadioButton x:Name="RoutineWeekly" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Some days" Checked="OnRoutineKind" />
                                             <RadioButton x:Name="RoutineHourly" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Every few hours" Checked="OnRoutineKind" />
                                             <RadioButton x:Name="RoutineCron" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Cron" Checked="OnRoutineKind" AutomationProperties.Name="Cron schedule" />
+                                            <RadioButton x:Name="RoutineOnce" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Once" Checked="OnRoutineKind" AutomationProperties.Name="Once, at a fixed date and time" />
+                                            <RadioButton x:Name="RoutineLimitReset" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="When limit resets" Checked="OnRoutineKind" AutomationProperties.Name="Once, when a usage limit resets" />
+                                            <RadioButton x:Name="RoutineUntil" Style="{StaticResource Tab}" GroupName="RoutineKind" Content="Until" Checked="OnRoutineKind" AutomationProperties.Name="Checking repeatedly until a condition is true" />
                                         </WrapPanel>
                                         <StackPanel x:Name="RoutineCronPanel" Margin="0,8,0,0" Visibility="Collapsed">
                                             <TextBlock Text="5-field cron (minute hour day month weekday)" FontSize="11.5" Foreground="{StaticResource TextDim}" Margin="0,0,0,4" />
@@ -3884,6 +3887,28 @@
                                                      TextChanged="OnRoutineFormChanged" AutomationProperties.Name="Routine hours" />
                                             <TextBlock x:Name="RoutineHoursUnit" Text="hours" Foreground="{StaticResource TextDim}" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed" />
                                         </DockPanel>
+                                        <StackPanel x:Name="RoutineOncePanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                            <TextBlock Text="Date and time (YYYY-MM-DD HH:MM, this PC's local time)" FontSize="11.5" Foreground="{StaticResource TextDim}" Margin="0,0,0,4" />
+                                            <TextBox x:Name="RoutineOnceAt" Background="{StaticResource Bg}" HorizontalAlignment="Left" Width="180" TextChanged="OnRoutineFormChanged"
+                                                     AutomationProperties.Name="Date and time" Tag="2026-01-01 08:00" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="RoutineLimitResetPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                            <TextBlock Text="Provider to wait on, or leave blank for this engine's own limit" FontSize="11.5" Foreground="{StaticResource TextDim}" Margin="0,0,0,4" />
+                                            <TextBox x:Name="RoutineLimitBrain" Background="{StaticResource Bg}" HorizontalAlignment="Left" Width="180" TextChanged="OnRoutineFormChanged"
+                                                     AutomationProperties.Name="Provider" Tag="e.g. anthropic" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="RoutineUntilPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                            <TextBlock Text="Condition to check for" FontSize="11.5" Foreground="{StaticResource TextDim}" Margin="0,0,0,4" />
+                                            <TextBox x:Name="RoutineUntilCondition" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" VerticalContentAlignment="Top"
+                                                     Background="{StaticResource Bg}" TextChanged="OnRoutineFormChanged" AutomationProperties.Name="Condition"
+                                                     Tag="What should the bot check for?" />
+                                            <DockPanel Margin="0,6,0,0">
+                                                <TextBlock Text="check every" Foreground="{StaticResource TextDim}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBox x:Name="RoutineUntilMinutes" Width="50" Text="30" Background="{StaticResource Bg}" HorizontalAlignment="Left"
+                                                         TextChanged="OnRoutineFormChanged" AutomationProperties.Name="Minutes between checks" />
+                                                <TextBlock Text="minutes (5-1440)" Foreground="{StaticResource TextDim}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                            </DockPanel>
+                                        </StackPanel>
                                         <CheckBox x:Name="RoutineReportHere" Style="{StaticResource Check}" IsChecked="True" Margin="0,8,0,0">
                                             <TextBlock Text="Report each run in my chat with the chief on this PC" FontSize="12.5" TextWrapping="Wrap" />
                                         </CheckBox>

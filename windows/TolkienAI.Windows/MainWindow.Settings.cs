@@ -972,6 +972,8 @@ public partial class MainWindow
         UpdateRoutineForm();
     }
 
+    private static readonly Regex OnceAtPattern = new(@"^\d{4}-\d{2}-\d{2}[T ]([01]?\d|2[0-3]):[0-5]\d$");
+
     private Schedule? RoutineSchedule(out string problem)
     {
         problem = "";
@@ -987,6 +989,25 @@ public partial class MainWindow
             if (int.TryParse(RoutineHours.Text.Trim(), out var hours) && hours is >= 1 and <= 24) return new Schedule { Kind = "hourly", Hours = hours };
             problem = "Every 1 to 24 hours.";
             return null;
+        }
+        if (RoutineOnce?.IsChecked == true)
+        {
+            var onceAt = RoutineOnceAt?.Text.Trim() ?? "";
+            if (!OnceAtPattern.IsMatch(onceAt)) { problem = "Give the date and time as YYYY-MM-DD HH:MM."; return null; }
+            return new Schedule { Kind = "once", At = onceAt };
+        }
+        if (RoutineLimitReset?.IsChecked == true)
+        {
+            var brain = RoutineLimitBrain?.Text.Trim() ?? "";
+            return new Schedule { Kind = "limit_reset", Brain = brain.Length > 0 ? brain : null };
+        }
+        if (RoutineUntil?.IsChecked == true)
+        {
+            var condition = RoutineUntilCondition?.Text.Trim() ?? "";
+            if (condition.Length == 0) { problem = "Say what the bot should check for."; return null; }
+            if (!int.TryParse(RoutineUntilMinutes?.Text.Trim(), out var minutes) || minutes is < 5 or > 1440)
+            { problem = "Check every 5 to 1440 minutes."; return null; }
+            return new Schedule { Kind = "until", Condition = condition, Minutes = minutes };
         }
         var at = RoutineAt?.Text.Trim() ?? "";
         if (!Regex.IsMatch(at, @"^([01]?\d|2[0-3]):[0-5]\d$")) { problem = "Give the time as HH:MM, e.g. 08:30."; return null; }
@@ -1004,9 +1025,15 @@ public partial class MainWindow
         if (AddRoutine is null || RoutineDays is null) return;
         var hourly = RoutineHourly.IsChecked == true;
         var cron = RoutineCron?.IsChecked == true;
+        var once = RoutineOnce?.IsChecked == true;
+        var limitReset = RoutineLimitReset?.IsChecked == true;
+        var until = RoutineUntil?.IsChecked == true;
         RoutineDays.Visibility = RoutineWeekly.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (RoutineCronPanel is not null) RoutineCronPanel.Visibility = cron ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var el in new FrameworkElement[] { RoutineAtLabel, RoutineAt }) el.Visibility = (hourly || cron) ? Visibility.Collapsed : Visibility.Visible;
+        if (RoutineOncePanel is not null) RoutineOncePanel.Visibility = once ? Visibility.Visible : Visibility.Collapsed;
+        if (RoutineLimitResetPanel is not null) RoutineLimitResetPanel.Visibility = limitReset ? Visibility.Visible : Visibility.Collapsed;
+        if (RoutineUntilPanel is not null) RoutineUntilPanel.Visibility = until ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var el in new FrameworkElement[] { RoutineAtLabel, RoutineAt }) el.Visibility = (hourly || cron || once || limitReset || until) ? Visibility.Collapsed : Visibility.Visible;
         foreach (var el in new FrameworkElement[] { RoutineHoursLabel, RoutineHours, RoutineHoursUnit }) el.Visibility = hourly ? Visibility.Visible : Visibility.Collapsed;
         if (cron && RoutineCronPreview is not null)
         {
@@ -1016,7 +1043,8 @@ public partial class MainWindow
         }
         var ok = RoutineSchedule(out var problem) is not null && RoutineText.Text.Trim().Length > 0;
         AddRoutine.IsEnabled = ok && !_working;
-        RoutineError.Visibility = problem.Length > 0 && (RoutineText.Text.Trim().Length > 0 || cron) ? Visibility.Visible : Visibility.Collapsed;
+        var showKindError = cron || once || until;
+        RoutineError.Visibility = problem.Length > 0 && (RoutineText.Text.Trim().Length > 0 || showKindError) ? Visibility.Visible : Visibility.Collapsed;
         RoutineError.Text = problem;
     }
 
