@@ -321,17 +321,19 @@ data class Room(
 
 /**
  * Who answered a room message, and why: [how] is one of mention | task | auto | lead (never raises; an
- * unreachable decision layer or no clear fit falls back to the lead). [confidence] is set only for an
- * auto pick. [task] is set when the room's /task routing created a task.
+ * unreachable decision layer or no clear fit falls back to the lead). The server never echoes the
+ * message itself — [said] is only the chief's own statement about a hand-off (set when [how] isn't
+ * "lead"); show the locally-typed message, not [said], as what was sent. [task] is set when the room's
+ * /task routing created a task.
  */
 data class RoomMessageResult(
     val bot: String, val name: String, val how: String, val why: String,
-    val text: String, val confidence: Double?, val task: CrewTask?,
+    val said: String?, val task: CrewTask?,
 ) {
     companion object {
         fun from(o: JsonObject) = RoomMessageResult(
-            o.str("bot"), o.str("name"), o.str("how"), o.str("why"), o.str("text"),
-            o.optDouble("confidence"), o.obj("task")?.let(CrewTask::from),
+            o.str("answered_by"), o.str("name"), o.str("how"), o.str("why"),
+            o.optStr("said"), o.obj("task")?.let(CrewTask::from),
         )
     }
 }

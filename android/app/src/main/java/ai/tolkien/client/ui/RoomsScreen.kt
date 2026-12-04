@@ -140,7 +140,7 @@ private fun RoomDetail(vm: AppViewModel, room: Room) {
         Caps("Members")
         if (room.members.isEmpty()) Faint("No members yet — edit the room to add some.")
         FlowRowMembers(vm, room.members)
-        vm.rooms.lastResult?.let { ResultCard(it) }
+        vm.rooms.lastResult?.let { ResultCard(it, vm.rooms.lastSentText ?: "") }
         OutlinedButton({ deleting = true }, Modifier.fillMaxWidth()) { Text("Delete room") }
     }
     if (editing) EditRoomDialog(vm, room) { editing = false }
@@ -189,9 +189,12 @@ private fun EditRoomDialog(vm: AppViewModel, room: Room, onDone: () -> Unit) {
     )
 }
 
-/** Who answered, and why: a named bot, /task routing, an auto pick (with its confidence), or the lead as a fallback. */
+/**
+ * Who answered, and why: a named bot, /task routing, an auto pick, or the lead as a fallback. The
+ * server never echoes the message, so [sentText] (what the owner actually typed) is shown instead.
+ */
 @Composable
-private fun ResultCard(r: ai.tolkien.client.api.RoomMessageResult) {
+private fun ResultCard(r: ai.tolkien.client.api.RoomMessageResult, sentText: String) {
     val cs = MaterialTheme.colorScheme
     Surface(color = cs.surfaceContainerLow, shape = MaterialTheme.shapes.medium, border = BorderStroke(1.dp, cs.outlineVariant),
         modifier = Modifier.fillMaxWidth()) {
@@ -201,12 +204,13 @@ private fun ResultCard(r: ai.tolkien.client.api.RoomMessageResult) {
                 Pill(when (r.how) {
                     "mention" -> "named"
                     "task" -> "/task"
-                    "auto" -> "auto pick" + (r.confidence?.let { " · %.0f%%".format(it * 100) } ?: "")
+                    "auto" -> "auto pick"
                     else -> "lead"
                 }, if (r.how == "auto") Tone.Accent else Tone.Neutral)
             }
-            Text(r.text, style = MaterialTheme.typography.bodyMedium)
+            if (sentText.isNotBlank()) Text(sentText, style = MaterialTheme.typography.bodyMedium)
             if (r.why.isNotBlank()) Faint(r.why)
+            r.said?.let { Faint(it) }
             r.task?.let { Faint("Handed off as a task: ${it.title.ifBlank { it.id }}") }
         }
     }

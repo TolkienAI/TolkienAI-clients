@@ -54,26 +54,26 @@ class ApiClientRoomsTest {
         assertEquals("DELETE", s.seen.single().method)
     }
 
-    @Test fun sendRoomMessageNamedBotCarriesHowAndText() = withServer { s, c ->
+    @Test fun sendRoomMessageNamedBotCarriesHowAndSaid() = withServer { s, c ->
         s.on("POST /api/v1/rooms/r-1/messages", 200,
-            """{"ok":true,"bot":"wren","name":"Wren","how":"mention","text":"On it.","why":null,"confidence":null,"task":null}""")
+            """{"ok":true,"room":"r-1","mode":"manual","answered_by":"wren","name":"Wren","how":"mention","why":"you named it","said":"Handed to Wren.","task":null}""")
         val result = runBlocking { c.sendRoomMessage("T", "r-1", "@wren draft the post") }
         assertEquals("""{"text":"@wren draft the post"}""", s.seen.single().body)
-        assertEquals("mention", result.how); assertEquals("Wren", result.name); assertNull(result.confidence); assertNull(result.task)
+        assertEquals("mention", result.how); assertEquals("Wren", result.name); assertEquals("Handed to Wren.", result.said); assertNull(result.task)
     }
 
-    @Test fun sendRoomMessageAutoPickCarriesConfidenceAndTask() = withServer { s, c ->
+    @Test fun sendRoomMessageAutoPickCarriesTask() = withServer { s, c ->
         s.on("POST /api/v1/rooms/r-1/messages", 200,
-            """{"ok":true,"bot":"wren","name":"Wren","how":"auto","why":"role matches \"post\"","text":"On it.","confidence":0.82,"task":$task}""")
+            """{"ok":true,"room":"r-1","mode":"auto","answered_by":"wren","name":"Wren","how":"auto","why":"role matches \"post\"","said":"Handed to Wren.","task":$task}""")
         val result = runBlocking { c.sendRoomMessage("T", "r-1", "draft the post") }
-        assertEquals("auto", result.how); assertEquals(0.82, result.confidence); assertEquals("t-1", result.task?.id)
+        assertEquals("auto", result.how); assertEquals("t-1", result.task?.id)
     }
 
     @Test fun sendRoomMessageFallsBackToTheLead() = withServer { s, c ->
         s.on("POST /api/v1/rooms/r-1/messages", 200,
-            """{"ok":true,"bot":"chief","name":"TolkienAI","how":"lead","why":null,"text":"Noted.","confidence":null,"task":null}""")
+            """{"ok":true,"room":"r-1","mode":"manual","answered_by":"chief","name":"TolkienAI","how":"lead","why":null,"task":null}""")
         val result = runBlocking { c.sendRoomMessage("T", "r-1", "hello") }
-        assertEquals("lead", result.how); assertEquals("chief", result.bot)
+        assertEquals("lead", result.how); assertEquals("chief", result.bot); assertNull(result.said)
     }
 
     @Test fun roomsPassesErrorsOnWhenTheDeviceLacksChat() = withServer { s, c ->
