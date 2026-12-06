@@ -440,6 +440,9 @@ fun TeamsScreen(vm: AppViewModel) {
                 OutlinedButton({ vm.go(Screen.TeamMap) }, shape = RoundedCornerShape(50)) {
                     Icon(Ico.Team, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Team map")
                 }
+                OutlinedButton({ vm.go(Screen.Rooms) }, shape = RoundedCornerShape(50)) {
+                    Icon(Ico.Chat, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Rooms")
+                }
                 OutlinedButton({ vm.go(Screen.History) }, shape = RoundedCornerShape(50)) {
                     Icon(Ico.History, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Approvals History")
                 }

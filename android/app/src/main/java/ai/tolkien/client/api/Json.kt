@@ -25,6 +25,10 @@ internal fun JsonObject.long(key: String): Long =
 
 internal fun JsonObject.dbl(key: String): Double = (this[key] as? JsonPrimitive)?.doubleOrNull ?: 0.0
 
+/** Unlike [str], a missing or null field reads as null rather than "". */
+internal fun JsonObject.optStr(key: String): String? =
+    (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+
 internal fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
 
 internal fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
