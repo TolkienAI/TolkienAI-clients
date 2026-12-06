@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -107,6 +108,12 @@ fun BotPage(vm: AppViewModel) {
     }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!bot.isChief && bot.firstRun && !vm.isFirstRunCardDismissed(bot.id)) item {
+                FirstRunSetupCard(vm, bot)
+            }
+            item {
+                AbilitiesSection(vm, bot)
+            }
             item {
                 val paused = vm.isBotPaused(bot.id)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,6 +163,72 @@ fun BotPage(vm: AppViewModel) {
                     colors = ButtonDefaults.filledTonalButtonColors()) {
                     Icon(Ico.Plus, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("New thread with ${bot.name}")
                 }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- basic abilities (off by default)
+
+/** One ability's title, description, and its on/off switch. */
+@Composable
+private fun AbilityRow(ability: ai.tolkien.client.crew.BasicAbilityInfo, on: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(ability.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                if (ability.needsApproval) Pill("asks first", Tone.Warn)
+            }
+            Text(ability.description, color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        }
+        Switch(checked = on, onCheckedChange = onToggle, enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = "${ability.title} ${if (on) "on" else "off"}" })
+    }
+}
+
+/** Whether [ability] is on for [bot]: the service's own abilities map, falling back to its tools list. */
+private fun abilityOn(bot: Bot, ability: ai.tolkien.client.crew.BasicAbilityInfo): Boolean =
+    bot.abilities[ability.id] ?: bot.tools.contains(ability.id)
+
+/** A persistent, always-reachable list of ability switches for this bot (not only on first run). */
+@Composable
+private fun AbilitiesSection(vm: AppViewModel, bot: Bot) {
+    val cs = MaterialTheme.colorScheme
+    val serverIds = bot.abilities.keys.ifEmpty { vm.crew.chief?.abilities?.keys ?: emptySet() }
+    val abilities = remember(serverIds) { ai.tolkien.client.crew.BasicAbilityCatalog.catalog(serverIds) }
+    Surface(color = cs.surfaceContainerLow, shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, cs.outlineVariant),
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Abilities", style = MaterialTheme.typography.titleSmall)
+            Text("Off by default. Switch any of these on so ${bot.name} can use it.", color = cs.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(4.dp))
+            abilities.forEach { a ->
+                AbilityRow(a, on = abilityOn(bot, a), enabled = !vm.working) { on -> vm.toggleBotAbility(bot, a.id, on) }
+            }
+        }
+    }
+}
+
+/** Shown once per bot: a prompt to turn on abilities before its first real task. */
+@Composable
+private fun FirstRunSetupCard(vm: AppViewModel, bot: Bot) {
+    val cs = MaterialTheme.colorScheme
+    val serverIds = bot.abilities.keys.ifEmpty { vm.crew.chief?.abilities?.keys ?: emptySet() }
+    val abilities = remember(serverIds) { ai.tolkien.client.crew.BasicAbilityCatalog.catalog(serverIds) }
+    Surface(color = cs.tertiaryContainer, shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Set up ${bot.name} before its first run", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.dismissFirstRunCard(bot.id) }) { Text("Dismiss") }
+            }
+            Text("All abilities start off. Turn on the ones ${bot.name} should use before you give it its first task.",
+                color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            abilities.forEach { a ->
+                AbilityRow(a, on = abilityOn(bot, a), enabled = !vm.working) { on -> vm.toggleBotAbility(bot, a.id, on) }
             }
         }
     }
