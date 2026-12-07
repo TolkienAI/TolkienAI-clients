@@ -248,6 +248,9 @@ internal fun scheduleJson(s: Schedule): JsonObject = when (s.kind) {
     "cron" -> o("kind" to JsonPrimitive("cron"), "cron" to JsonPrimitive(ai.tolkien.client.settings.CronSchedule.normalize(s.cron)))
     "hourly" -> o("kind" to JsonPrimitive("hourly"), "hours" to JsonPrimitive(s.hours))
     "weekly" -> o("kind" to JsonPrimitive("weekly"), "at" to JsonPrimitive(s.at), "days" to strs(s.days))
+    "once" -> o("kind" to JsonPrimitive("once"), "at" to JsonPrimitive(s.at))
+    "limit_reset" -> o("kind" to JsonPrimitive("limit_reset"), "brain" to (s.brain?.takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull))
+    "until" -> o("kind" to JsonPrimitive("until"), "condition" to JsonPrimitive(s.condition), "minutes" to JsonPrimitive(s.minutes))
     else -> o("kind" to JsonPrimitive("daily"), "at" to JsonPrimitive(s.at))
 }
 

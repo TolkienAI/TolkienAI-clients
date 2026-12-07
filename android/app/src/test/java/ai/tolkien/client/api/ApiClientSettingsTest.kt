@@ -274,6 +274,13 @@ class ApiClientSettingsTest {
         assertEquals("""{"bot":"wren","text":"Summarise my inbox","title":"","schedule":{"kind":"daily","at":"08:30"},"enabled":true,"session_id":"android-n-1"}""", s.seen.last().body)
         runBlocking { c.createRoutine("T", Routine("", "wren", "", "x", Schedule("hourly", hours = 3), "", false)) }
         assertTrue(s.seen.last().body.contains(""""schedule":{"kind":"hourly","hours":3}"""))
+        runBlocking { c.createRoutine("T", Routine("", "wren", "", "x", Schedule("until", condition = "the deploy finished", minutes = 15), "", false)) }
+        assertTrue(s.seen.last().body.contains(""""schedule":{"kind":"until","condition":"the deploy finished","minutes":15}"""))
+
+        s.on("GET /api/v1/routines", 200, """{"ok":true,"routines":[{"id":"r-2","bot":"wren","title":"","text":"wait it out",
+            "schedule":{"kind":"limit_reset","brain":"anthropic"},"when":"once, when anthropic's usage limit resets","enabled":true}],
+            "engine":{"running":true,"how":""}}""")
+        assertEquals(Schedule("limit_reset", brain = "anthropic"), runBlocking { c.routines("T") }.routines.single().schedule)
         s.on("PUT /api/v1/routines/r-1a2b3c4d", 200, """{"ok":true}""")
         runBlocking { c.setRoutineEnabled("T", "r-1a2b3c4d", false) }
         assertEquals("""{"enabled":false}""", s.seen.last().body)

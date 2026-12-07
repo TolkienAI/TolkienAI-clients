@@ -183,6 +183,7 @@ object Topics {
 
 object Routines {
     private val TIME = Regex("^([01]?\\d|2[0-3]):([0-5]\\d)$")
+    private val ONCE_AT = Regex("^\\d{4}-\\d{2}-\\d{2}[T ]([01]?\\d|2[0-3]):[0-5]\\d$")
 
     /** Why a routine cannot be saved yet, or null. */
     fun problem(r: ai.tolkien.client.api.Routine): String? = when {
@@ -190,7 +191,11 @@ object Routines {
         r.text.isBlank() -> "Say what the bot should do."
         r.schedule.kind == "cron" -> CronSchedule.validate(r.schedule.cron)
         r.schedule.kind == "hourly" && r.schedule.hours !in 1..24 -> "Every 1 to 24 hours."
-        r.schedule.kind != "hourly" && !TIME.matches(r.schedule.at) -> "Give the time as HH:MM on a 24-hour clock, e.g. 08:30."
+        r.schedule.kind == "once" && !ONCE_AT.matches(r.schedule.at) -> "Give the date and time as YYYY-MM-DD HH:MM."
+        r.schedule.kind == "until" && r.schedule.condition.isBlank() -> "Say what the bot should check for."
+        r.schedule.kind == "until" && r.schedule.minutes !in 5..1440 -> "Check every 5 to 1440 minutes."
+        r.schedule.kind !in setOf("hourly", "once", "limit_reset", "until") && !TIME.matches(r.schedule.at) ->
+            "Give the time as HH:MM on a 24-hour clock, e.g. 08:30."
         r.schedule.kind == "weekly" && r.schedule.days.isEmpty() -> "Pick at least one day."
         else -> null
     }
@@ -200,6 +205,9 @@ object Routines {
         "cron" -> CronSchedule.describe(s.cron)
         "hourly" -> if (s.hours == 1) "every hour" else "every ${s.hours} hours"
         "weekly" -> "every ${s.days.joinToString(", ") { it.replaceFirstChar { c -> c.titlecase(Locale.ROOT) } }} at ${s.at}"
+        "once" -> "once, at ${s.at}"
+        "limit_reset" -> s.brain?.takeIf { it.isNotBlank() }?.let { "once, when $it's usage limit resets" } ?: "once, when this engine's usage limit resets"
+        "until" -> "every ${s.minutes} minutes until ${s.condition}"
         else -> "every day at ${s.at}"
     }
 }

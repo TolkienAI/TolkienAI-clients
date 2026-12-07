@@ -84,6 +84,22 @@ class SettingsLogicTest {
         assertEquals("every 3 hours", Routines.describe(Schedule("hourly", hours = 3)))
     }
 
+    @Test fun routineFormRulesCoverOnceLimitResetAndUntil() {
+        val base = Routine("", "wren", "", "Summarise my inbox", Schedule("daily", "08:30"), "", true)
+        assertEquals("Give the date and time as YYYY-MM-DD HH:MM.", Routines.problem(base.copy(schedule = Schedule("once", "not a date"))))
+        assertNull(Routines.problem(base.copy(schedule = Schedule("once", "2026-01-01 08:00"))))
+        assertEquals("once, at 2026-01-01 08:00", Routines.describe(Schedule("once", "2026-01-01 08:00")))
+
+        assertNull(Routines.problem(base.copy(schedule = Schedule("limit_reset"))), "brain is optional")
+        assertEquals("once, when this engine's usage limit resets", Routines.describe(Schedule("limit_reset")))
+        assertEquals("once, when anthropic's usage limit resets", Routines.describe(Schedule("limit_reset", brain = "anthropic")))
+
+        assertEquals("Say what the bot should check for.", Routines.problem(base.copy(schedule = Schedule("until", minutes = 30))))
+        assertEquals("Check every 5 to 1440 minutes.", Routines.problem(base.copy(schedule = Schedule("until", condition = "the deploy finished", minutes = 2))))
+        assertNull(Routines.problem(base.copy(schedule = Schedule("until", condition = "the deploy finished", minutes = 30))))
+        assertEquals("every 30 minutes until the deploy finished", Routines.describe(Schedule("until", condition = "the deploy finished", minutes = 30)))
+    }
+
     @Test fun brainsThatAreNotReadySayWhy() {
         val opts = Brains.options(listOf(
             BrainStatus("gemini", "Gemini (free API tier)", "standard", "gemini-flash-latest", "ready", "", ""),
