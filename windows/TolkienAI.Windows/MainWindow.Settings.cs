@@ -943,7 +943,7 @@ public partial class MainWindow
             Id = r.Id, BotId = r.Bot, Text = r.Text, Title = r.Title,
             When = !string.IsNullOrWhiteSpace(r.When) ? r.When : (r.Schedule.Kind == "cron" ? CronSchedule.Describe(r.Schedule.Cron) : ""),
             Enabled = r.Enabled,
-            Next = r.Enabled ? $"next: {Times.Short(r.NextRunAt)}" : "switched off — it will not run",
+            Next = Words.NextStatus(r),
             Last = Words.LastRun(r), LastIsError = !string.IsNullOrEmpty(r.LastError),
         }).ToList();
         RoutinesEmpty.Visibility = list.Routines.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

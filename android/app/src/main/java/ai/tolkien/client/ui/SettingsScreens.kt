@@ -433,6 +433,7 @@ fun RoutinesBody(vm: AppViewModel, botId: String) {
                         if (r.title.isNotBlank() && r.title.trim() != r.text.trim()) Text(r.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val meta = listOfNotNull(if (botId.isBlank()) "for ${names[r.bot] ?: r.bot}" else null,
                             r.nextRunAt.takeIf { it.isNotBlank() && r.enabled }?.let { "next ${Times.short(it)}" },
+                            Routines.disabledStatus(r),
                             r.lastRunAt.takeIf { it.isNotBlank() }?.let { "last ran ${Times.short(it)}" },
                             r.runs.takeIf { it > 0 }?.let { plural(it, "run") })
                         if (meta.isNotEmpty()) Faint(meta.joinToString(" · "))
