@@ -67,6 +67,17 @@ public static class SettingsTests
         t.Equal("…until defaults its check interval to 30 minutes", """{"kind":"until","condition":"it is done","minutes":30}""",
             JsonSerializer.Serialize(new Schedule { Kind = "until", Condition = "it is done" }.ToBody()));
 
+        t.Equal("a one-off that never ran was switched off by hand", "switched off — it will not run",
+            Words.NextStatus(new Routine { Schedule = new Schedule { Kind = "once" }, Enabled = false, Runs = 0 }));
+        t.Equal("once/limit_reset auto-disable the moment they fire, so runs > 0 means it already ran",
+            "done — it already ran", Words.NextStatus(new Routine { Schedule = new Schedule { Kind = "once" }, Enabled = false, Runs = 1 }));
+        t.Check("an enabled routine always shows its next run, whatever its kind",
+            Words.NextStatus(new Routine { Schedule = new Schedule { Kind = "until", Condition = "the deploy finished" }, Enabled = true, Runs = 3, NextRunAt = "2026-01-01T08:00:00-0800" }).StartsWith("next:"));
+        t.Equal("\"until\" disables only when its bot resolves the condition as met", "resolved — the condition was met",
+            Words.NextStatus(new Routine { Schedule = new Schedule { Kind = "until", Condition = "the deploy finished" }, Enabled = false, Runs = 3 }));
+        t.Equal("an \"until\" switched off before its first check is just switched off", "switched off — it will not run",
+            Words.NextStatus(new Routine { Schedule = new Schedule { Kind = "until", Condition = "the deploy finished" }, Enabled = false, Runs = 0 }));
+
         Console.WriteLine("--- bot settings: the API calls (the real service's replies, canned)");
         var canned = new Canned()
             .On("GET /api/v1/bots", 200, Fixture("bots"))

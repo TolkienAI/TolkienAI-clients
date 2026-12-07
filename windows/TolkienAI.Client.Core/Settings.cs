@@ -600,6 +600,24 @@ public static class Words
         r.LastRunAt is null ? "has not run yet"
         : r.LastError is { Length: > 0 } e ? $"last run {Ago(r.LastRunAt)}: not handed out — {e}"
         : $"last run {Ago(r.LastRunAt)} · task {r.LastTaskId}";
+
+    /// <summary>
+    /// What a disabled one-shot routine's "next run" line should say: "once"/"limit_reset" always
+    /// disable themselves in the same step they fire, so a disabled one with runs &gt; 0 means it
+    /// already did its job, not that the owner switched it off. "until" disables only when its bot
+    /// calls resolve, so a disabled "until" with runs &gt; 0 means its condition was met. A disabled
+    /// routine with no runs — the only way one-shot kinds reach that state — was switched off by hand.
+    /// </summary>
+    public static string NextStatus(Routine r)
+    {
+        if (r.Enabled) return $"next: {Times.Short(r.NextRunAt)}";
+        if (r.Runs > 0)
+        {
+            if (r.Schedule.Kind == "until") return "resolved — the condition was met";
+            if (r.Schedule.Kind is "once" or "limit_reset") return "done — it already ran";
+        }
+        return "switched off — it will not run";
+    }
 }
 
 /// <summary>The approved default Soul text, pre-filled for bots and the Chief (verbatim — do not paraphrase).</summary>

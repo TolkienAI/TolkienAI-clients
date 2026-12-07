@@ -210,4 +210,21 @@ object Routines {
         "until" -> "every ${s.minutes} minutes until ${s.condition}"
         else -> "every day at ${s.at}"
     }
+
+    /**
+     * What a disabled one-shot routine's status chip should say: "once"/"limit_reset" always
+     * disable themselves in the same step they fire, so a disabled one with runs > 0 means it
+     * already did its job, not that the owner switched it off. "until" disables only when its
+     * bot calls resolve, so a disabled "until" with runs > 0 means its condition was met. A
+     * disabled routine with no runs — the only way one-shot kinds reach that state — was
+     * switched off by hand. Returns null when the routine is enabled (caller shows "next" instead).
+     */
+    fun disabledStatus(r: ai.tolkien.client.api.Routine): String? {
+        if (r.enabled) return null
+        if (r.runs > 0) {
+            if (r.schedule.kind == "until") return "resolved — the condition was met"
+            if (r.schedule.kind == "once" || r.schedule.kind == "limit_reset") return "done — it already ran"
+        }
+        return "switched off"
+    }
 }
