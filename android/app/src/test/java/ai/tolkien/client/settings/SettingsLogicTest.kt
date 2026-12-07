@@ -102,7 +102,7 @@ class SettingsLogicTest {
 
     @Test fun disabledStatusTellsApartDoneFromSwitchedOff() {
         val once = Routine("", "wren", "", "ping me", Schedule("once", "2026-01-01 08:00"), "", enabled = false, runs = 0)
-        assertEquals("switched off", Routines.disabledStatus(once), "never ran yet, so a person turned it off")
+        assertEquals("switched off — it will not run", Routines.disabledStatus(once), "never ran yet, so a person turned it off")
         assertEquals("done — it already ran", Routines.disabledStatus(once.copy(runs = 1)), "once/limit_reset auto-disable the moment they fire")
 
         val untilPending = Routine("", "wren", "", "watch the deploy", Schedule("until", condition = "deploy finished"), "", enabled = true, runs = 3)
@@ -112,7 +112,7 @@ class SettingsLogicTest {
         assertEquals("resolved — the condition was met", Routines.disabledStatus(untilResolved))
 
         val neverRanUntil = Routine("", "wren", "", "watch the deploy", Schedule("until", condition = "deploy finished"), "", enabled = false, runs = 0)
-        assertEquals("switched off", Routines.disabledStatus(neverRanUntil))
+        assertEquals("switched off — it will not run", Routines.disabledStatus(neverRanUntil))
     }
 
     @Test fun brainsThatAreNotReadySayWhy() {

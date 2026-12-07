@@ -225,6 +225,6 @@ object Routines {
             if (r.schedule.kind == "until") return "resolved — the condition was met"
             if (r.schedule.kind == "once" || r.schedule.kind == "limit_reset") return "done — it already ran"
         }
-        return "switched off"
+        return "switched off — it will not run"
     }
 }
