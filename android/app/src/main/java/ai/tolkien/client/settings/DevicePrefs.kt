@@ -49,6 +49,11 @@ class DevicePrefs(context: Context) {
         get() = prefs.getBoolean("onboarding_seen", false)
         set(v) { prefs.edit().putBoolean("onboarding_seen", v).apply() }
 
+    /** Bot ids whose one-time "set up this bot" first-run card the owner has dismissed on this phone. */
+    var dismissedFirstRunBots: Set<String>
+        get() = prefs.getStringSet("dismissed_first_run_bots", emptySet()) ?: emptySet()
+        set(v) { prefs.edit().putStringSet("dismissed_first_run_bots", v).apply() }
+
     /** Hands-free Conversation mode (wake phrase + continuous voice) -- OFF by default, this phone only. */
     var conversationModeEnabled: Boolean
         get() = prefs.getBoolean("conversation_mode_enabled", false)

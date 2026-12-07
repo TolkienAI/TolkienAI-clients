@@ -195,6 +195,10 @@ data class Bot(
     val reasoningLevel: String? = null,
     val fastMode: Boolean? = null,
     val paused: Boolean = false,
+    /** Which basic abilities (the "web family" and any others the service reports) are on for this bot. */
+    val abilities: Map<String, Boolean> = emptyMap(),
+    /** True for a bot (never the chief) that has never completed a task yet: show the one-time setup card. */
+    val firstRun: Boolean = false,
 ) {
     val effectiveReasoningLevel: String get() = ReasoningLevels.normalizeOrDefault(reasoningLevel)
     val isPaused: Boolean get() = paused || status.equals("paused", ignoreCase = true)
@@ -215,12 +219,15 @@ data class Bot(
                 reasoningLevel = ReasoningLevels.fromJson(o),
                 fastMode = o.optBool("fast_mode"),
                 paused = o.bool("paused") || o.str("status").equals("paused", ignoreCase = true),
+                abilities = o.boolMap("abilities"),
+                firstRun = o.bool("first_run"),
             )
         }
 
         /** What an app shows when the service is older than 0.5.0: the chief alone. */
         fun chiefOnly() = Bot("chief", "TolkienAI", "the chief", true, "", Avatar("#6fb39f", "T"), "idle", null, "", "",
-            emptyList(), "", null, 0, TaskCounts(), Bucket(), Bucket(), "", "")
+            emptyList(), "", null, 0, TaskCounts(), Bucket(), Bucket(), "", "",
+            abilities = emptyMap(), firstRun = false)
     }
 }
 

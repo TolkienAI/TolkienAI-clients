@@ -192,6 +192,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var onboardingSeen by mutableStateOf(prefs.onboardingSeen); private set
     /** True when the user explicitly tapped "Watch intro" / "Replay welcome video". */
     var replayingOnboarding by mutableStateOf(false); private set
+    /** Bot ids whose one-time "set up this bot" first-run card has been dismissed on this phone. */
+    var dismissedFirstRunBots by mutableStateOf(prefs.dismissedFirstRunBots); private set
 
     /** Phone relay & Connectors state (abilities start OFF by default). */
     var relayPaired by mutableStateOf(relayStore.isPaired); private set
@@ -316,7 +318,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         botReasoningDefaults.clear(); botFastModeDefaults.clear(); chatReasoningOverrides.clear(); chatFastModeOverrides.clear()
         crew = CrewState(); nav = NavState(); reviewOpen = false; newSheet = null; notice = null; flash = null
         settings = SettingsState(); section = null
-        privateMode = false; chatBrain = ""
+        privateMode = false; chatBrain = ""; dismissedFirstRunBots = emptySet()
         relayPaired = false; smsRelayEnabled = false; callsRelayEnabled = false; callLogSyncEnabled = false
         relayPairingCode = null; recentRelayCalls = emptyList(); connectorsJson = null; connectorsEndpointAvailable = true
         rebuildConnectors()
@@ -1143,6 +1145,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             notice = res.message
         }
+    }
+
+    // ---- basic abilities (one-click tool toggles; all OFF by default) ----
+
+    /** Switches [abilityId] on or off for [bot] by editing its tools list, the same PATCH other bot edits use. */
+    fun toggleBotAbility(bot: Bot, abilityId: String, enable: Boolean) {
+        if (working) return
+        val next = (if (enable) bot.tools + abilityId else bot.tools - abilityId).distinct()
+        val word = abilityId.replace('_', ' ')
+        act(if (enable) "Switched $word on for ${bot.name}." else "Switched $word off for ${bot.name}.") {
+            ctl().editBot(bot.id, BotFields(tools = next))
+        }
+    }
+
+    fun isFirstRunCardDismissed(botId: String): Boolean = botId in dismissedFirstRunBots
+
+    /** The owner dismissed the one-time "set up this bot" card for this bot; it will not show again. */
+    fun dismissFirstRunCard(botId: String) {
+        if (botId in dismissedFirstRunBots) return
+        val next = dismissedFirstRunBots + botId
+        prefs.dismissedFirstRunBots = next
+        dismissedFirstRunBots = next
     }
 
     fun stopAll() {
