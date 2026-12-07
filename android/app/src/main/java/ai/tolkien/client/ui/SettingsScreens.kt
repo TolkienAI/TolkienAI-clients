@@ -70,9 +70,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -466,8 +463,21 @@ private fun NewRoutine(vm: AppViewModel, fixedBot: String) {
     var days by rememberSaveable { mutableStateOf(listOf("mon")) }
     var hours by rememberSaveable { mutableStateOf("3") }
     var cron by rememberSaveable { mutableStateOf("0 9 * * 1-5") }
+    var onceAt by rememberSaveable { mutableStateOf("") }
+    var limitBrain by rememberSaveable { mutableStateOf("") }
+    var condition by rememberSaveable { mutableStateOf("") }
+    var minutes by rememberSaveable { mutableStateOf("30") }
     var bot by rememberSaveable { mutableStateOf(fixedBot) }
-    val schedule = Schedule(kind, at.trim(), if (kind == "weekly") days else emptyList(), hours.toIntOrNull() ?: 0, if (kind == "cron") cron.trim() else "")
+    val schedule = Schedule(
+        kind,
+        at = if (kind == "once") onceAt.trim() else at.trim(),
+        days = if (kind == "weekly") days else emptyList(),
+        hours = hours.toIntOrNull() ?: 0,
+        cron = if (kind == "cron") cron.trim() else "",
+        brain = if (kind == "limit_reset") limitBrain.trim().ifBlank { null } else null,
+        condition = if (kind == "until") condition.trim() else "",
+        minutes = if (kind == "until") (minutes.toIntOrNull() ?: 30) else 30,
+    )
     val draft = Routine("", bot, title.trim(), text.trim(), schedule, "", true)
     val problem = Routines.problem(draft)
     SettingCard("New routine") {
@@ -481,9 +491,18 @@ private fun NewRoutine(vm: AppViewModel, fixedBot: String) {
             placeholder = { Text("e.g. Summarise what changed in the workspace today") })
         OutlinedTextField(title, { if (it.length <= 60) title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title (optional)") })
         Caps("When")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("daily" to "Daily", "weekly" to "Weekly", "hourly" to "Hourly", "cron" to "Cron").forEachIndexed { i, (id, label) ->
-                SegmentedButton(kind == id, { kind = id }, SegmentedButtonDefaults.itemShape(i, 4)) { Text(label, maxLines = 1) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(
+                "daily" to "Daily", "weekly" to "Weekly", "hourly" to "Hourly", "cron" to "Cron",
+                "once" to "Once", "limit_reset" to "When limit resets", "until" to "Until",
+            ).forEach { (id, label) ->
+                FilterChip(kind == id, { kind = id }, label = { Text(label) },
+                    modifier = Modifier.semantics { contentDescription = when (id) {
+                        "once" -> "Once, at a fixed date and time"
+                        "limit_reset" -> "Once, when a usage limit resets"
+                        "until" -> "Checking repeatedly until a condition is true"
+                        else -> label
+                    } })
             }
         }
         when (kind) {
@@ -507,6 +526,16 @@ private fun NewRoutine(vm: AppViewModel, fixedBot: String) {
             }
             "hourly" -> OutlinedTextField(hours, { hours = it.filter(Char::isDigit).take(2) }, Modifier.width(160.dp), singleLine = true,
                 label = { Text("Every … hours") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            "once" -> OutlinedTextField(onceAt, { onceAt = it.take(16) }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Date and time (this device's local time)") }, placeholder = { Text("2026-01-01 08:00") })
+            "limit_reset" -> OutlinedTextField(limitBrain, { limitBrain = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Provider to wait on (optional)") }, placeholder = { Text("e.g. anthropic — leave blank for this engine's own limit") })
+            "until" -> {
+                OutlinedTextField(condition, { condition = it }, Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                    label = { Text("Condition to check for") }, placeholder = { Text("What should the bot check for?") })
+                OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(4) }, Modifier.width(160.dp), singleLine = true,
+                    label = { Text("Check every … minutes (5-1440)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            }
             else -> OutlinedTextField(at, { at = it.take(5) }, Modifier.width(160.dp), singleLine = true, label = { Text("At (24-hour)") },
                 placeholder = { Text("08:30") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         }

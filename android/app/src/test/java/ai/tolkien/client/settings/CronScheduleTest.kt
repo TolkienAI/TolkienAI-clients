@@ -52,6 +52,23 @@ class CronScheduleTest {
     }
 
     @Test
+    fun scheduleJsonCoversOnceLimitResetAndUntil() {
+        val once = scheduleJson(Schedule("once", at = "2026-01-01 08:00"))
+        assertEquals("once", once["kind"]?.jsonPrimitive?.content)
+        assertEquals("2026-01-01 08:00", once["at"]?.jsonPrimitive?.content)
+
+        val limitReset = scheduleJson(Schedule("limit_reset", brain = "anthropic"))
+        assertEquals("limit_reset", limitReset["kind"]?.jsonPrimitive?.content)
+        assertEquals("anthropic", limitReset["brain"]?.jsonPrimitive?.content)
+        assertEquals(kotlinx.serialization.json.JsonNull, scheduleJson(Schedule("limit_reset"))["brain"], "blank brain goes out as null")
+
+        val until = scheduleJson(Schedule("until", condition = "the deploy finished", minutes = 15))
+        assertEquals("until", until["kind"]?.jsonPrimitive?.content)
+        assertEquals("the deploy finished", until["condition"]?.jsonPrimitive?.content)
+        assertEquals("15", until["minutes"]?.jsonPrimitive?.content)
+    }
+
+    @Test
     fun runRoutineHandles200And404Fallback() = runBlocking {
         FakeServer().use { srv ->
             srv.on("POST /api/v1/routines/r-1/run", 200, """{"ok":true,"task_id":"t-42","message":"Started now"}""")
