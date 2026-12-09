@@ -1,4 +1,6 @@
 using System.Net.Http;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using TolkienAI.Client;
 using TolkienAI.Windows;
 
@@ -142,6 +144,43 @@ Check("ConnectorCredentialStore round-trips via Windows Credential Manager", clo
 Check("ConnectorSecret.ToString redacts secret", !(cload?.ToString() ?? "").Contains("dummy-connector-secret-123"));
 cstore.Clear("gmail");
 Check("ConnectorCredentialStore Clear removes credential", cstore.Load("gmail") is null);
+
+// RoomsWindow regression: ModeManual's IsChecked="True" in XAML fires Checked -> OnFieldChanged
+// -> UpdateSaveEnabled() during InitializeComponent, before SaveBtn (declared later in the XAML)
+// is wired up. Before the null-guard fix this threw a NullReferenceException and crashed the app
+// the instant Rooms was opened.
+{
+    Exception? ctorError = null;
+    var roomsThread = new Thread(() =>
+    {
+        try
+        {
+            if (System.Windows.Application.Current is null) new App().InitializeComponent();
+            using var client = new ApiClient("https://example.ts.net:8443");
+            var window = new RoomsWindow(client, "dummy-token", new List<Bot>());
+            Check("RoomsWindow constructs without throwing (ModeManual's default-checked RadioButton no longer null-refs on SaveBtn)", true);
+            // SaveBtn exists but is wired up only after ModeManual's init-time Checked event already
+            // fired and short-circuited on the null guard, so UpdateSaveEnabled is still correctly
+            // reachable once real input happens (the normal, post-construction, usage path).
+            var nameBox = (TextBox)window.FindName("NameBox")!;
+            nameBox.Text = "Writers";
+            nameBox.RaiseEvent(new TextChangedEventArgs(TextBoxBase.TextChangedEvent, UndoAction.None));
+            Check("typing a room name still enables Save after construction", window.FindName("SaveBtn") is Button { IsEnabled: true });
+            nameBox.Text = "";
+            nameBox.RaiseEvent(new TextChangedEventArgs(TextBoxBase.TextChangedEvent, UndoAction.None));
+            Check("clearing the room name disables Save again", window.FindName("SaveBtn") is Button { IsEnabled: false });
+        }
+        catch (Exception e) { ctorError = e; }
+    });
+    roomsThread.SetApartmentState(ApartmentState.STA);
+    roomsThread.Start();
+    roomsThread.Join();
+    if (ctorError is not null)
+    {
+        Check("RoomsWindow constructs without throwing (ModeManual's default-checked RadioButton no longer null-refs on SaveBtn)", false);
+        Console.WriteLine("      " + ctorError);
+    }
+}
 
 Console.WriteLine(failures == 0 ? "ALL PASS" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;

@@ -141,7 +141,13 @@ public partial class RoomsWindow : Window
     private void OnNameChanged(object sender, TextChangedEventArgs e) => UpdateSaveEnabled();
     private void OnFieldChanged(object sender, RoutedEventArgs e) => UpdateSaveEnabled();
 
-    private void UpdateSaveEnabled() => SaveBtn.IsEnabled = !_saving && NameBox.Text.Trim().Length > 0;
+    private void UpdateSaveEnabled()
+    {
+        // ModeManual's IsChecked="True" in XAML fires Checked -> OnFieldChanged during
+        // InitializeComponent, before SaveBtn (declared later in the XAML) is wired up.
+        if (SaveBtn is null) return;
+        SaveBtn.IsEnabled = !_saving && NameBox.Text.Trim().Length > 0;
+    }
 
     private async void OnSave(object sender, RoutedEventArgs e)
     {

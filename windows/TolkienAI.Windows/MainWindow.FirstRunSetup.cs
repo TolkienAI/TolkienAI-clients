@@ -261,7 +261,7 @@ public partial class MainWindow
     {
         FirstRunSummaryPc.Text = "Connected and secured in Windows Credential Manager";
         FirstRunSummaryPhone.Text = _firstRunPairedPhonesCount > 0
-            ? $"{_firstRunPairedPhonesCount} device connected"
+            ? $"{_firstRunPairedPhonesCount} device{(_firstRunPairedPhonesCount == 1 ? "" : "s")} connected"
             : "Skipped for now — you can pair your phone anytime from Pair a device";
         FirstRunSummaryModel.Text = !string.IsNullOrWhiteSpace(_firstRunConfiguredBrainSummary)
             ? _firstRunConfiguredBrainSummary
