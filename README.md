@@ -38,6 +38,19 @@ Windows and Android share one version number, bumped on every update. Android
   only the splash video on launch.
 - **iOS / macOS:** the same service API surface, Swift client (`TolkienKit`).
 
+## Building the Windows desktop app
+
+No signed installer is published yet — build from source:
+
+1. Install the **.NET 8 SDK** (not just the runtime) and, on Windows, the
+   **.NET desktop development** workload (needed for WPF).
+2. From `windows/`, run:
+   ```
+   dotnet build TolkienAI.Clients.sln -c Release
+   ```
+3. Run the built app: `windows/TolkienAI.Windows/bin/Release/net8.0-windows/TolkienAI.exe`.
+4. Pair it with your server as described under Pairing above.
+
 ## Layout
 
     windows/                .NET solution (TolkienAI.Clients.sln)
