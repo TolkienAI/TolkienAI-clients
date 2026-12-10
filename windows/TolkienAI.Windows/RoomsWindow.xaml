@@ -82,13 +82,13 @@
                             <ItemsControl x:Name="MembersList" AutomationProperties.Name="Room members" />
 
                             <TextBlock Text="MODE" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold" Margin="0,14,0,4" />
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel>
                                 <RadioButton x:Name="ModeManual" GroupName="RoomMode" Content="Manual — say @name to pick who answers"
-                                             IsChecked="True" Checked="OnFieldChanged" Margin="0,0,18,0"
+                                             IsChecked="True" Checked="OnFieldChanged" Margin="0,0,18,4"
                                              AutomationProperties.Name="Manual mode" />
                                 <RadioButton x:Name="ModeAuto" GroupName="RoomMode" Content="Auto — the room picks who fits best"
-                                             Checked="OnFieldChanged" AutomationProperties.Name="Auto mode" />
-                            </StackPanel>
+                                             Checked="OnFieldChanged" Margin="0,0,0,4" AutomationProperties.Name="Auto mode" />
+                            </WrapPanel>
 
                             <Border x:Name="EditorErrorBar" Background="{StaticResource BadSurface}" BorderBrush="{StaticResource Bad}"
                                     BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,14,0,0" Visibility="Collapsed">
@@ -108,6 +108,36 @@
                             <!-- Chat strip: only for a room that already exists -->
                             <StackPanel x:Name="ChatPanel" Visibility="Collapsed" Margin="0,18,0,0">
                                 <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,0,0,14" />
+
+                                <!-- Kept on this PC: the service only stores room metadata, not messages, so a
+                                     force-stop/relaunch would otherwise lose everything sent here. -->
+                                <TextBlock Text="RECENT MESSAGES (kept on this PC)" Foreground="{StaticResource TextDim}"
+                                           FontSize="11" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <TextBlock x:Name="HistoryEmptyText" Text="No messages sent in this room from this PC yet."
+                                           Foreground="{StaticResource TextFaint}" FontSize="11.5" TextWrapping="Wrap"
+                                           Margin="0,0,0,10" />
+                                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" Margin="0,0,0,14">
+                                    <ItemsControl x:Name="RoomHistoryList" AutomationProperties.Name="Room message history">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}"
+                                                        BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Who}" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Why}" Foreground="{StaticResource TextFaint}" FontSize="11.5"
+                                                                   TextWrapping="Wrap" Margin="0,2,0,0"
+                                                                   Visibility="{Binding HasWhy, Converter={StaticResource Show}}" />
+                                                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                                        <TextBlock Text="{Binding TaskNote}" Foreground="{StaticResource TextDim}" FontSize="11.5"
+                                                                   TextWrapping="Wrap" Margin="0,8,0,0"
+                                                                   Visibility="{Binding HasTaskNote, Converter={StaticResource Show}}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+
                                 <TextBlock Text="SEND A MESSAGE" Foreground="{StaticResource TextDim}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,4" />
                                 <DockPanel>
                                     <Button x:Name="SendBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Send"

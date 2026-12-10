@@ -240,7 +240,7 @@
                         <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,20"
                                    Text="Pair this PC with your agent. Tailscale must be on. Make a one-time code on the machine running the service, then enter it here — it works once." />
                         <TextBlock Style="{StaticResource Label}" Text="TAILNET ADDRESS" />
-                        <TextBox x:Name="PairUrl" Text="https://" Margin="0,6,0,14" Background="{StaticResource Bg}" />
+                        <TextBox x:Name="PairUrl" Tag="https://your-tailnet.ts.net:8443" Margin="0,6,0,14" Background="{StaticResource Bg}" />
                         <TextBlock Style="{StaticResource Label}" Text="ONE-TIME CODE" />
                         <TextBox x:Name="PairCode" Margin="0,6,0,20" Background="{StaticResource Bg}" Tag="ABCD-2345"
                                  FontFamily="Cascadia Mono, Consolas" FontSize="16" CharacterCasing="Upper" />

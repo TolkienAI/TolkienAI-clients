@@ -101,7 +101,15 @@ public partial class RoomsWindow : Window
         ResultCard.Visibility = Visibility.Collapsed;
         MessageBox.Text = "";
         SendErrorBar.Visibility = Visibility.Collapsed;
+        if (!isNew) LoadHistory(room!.Id);
         UpdateSaveEnabled();
+    }
+
+    private void LoadHistory(string roomId)
+    {
+        var history = RoomHistoryStore.ForRoom(roomId);
+        RoomHistoryList.ItemsSource = history;
+        HistoryEmptyText.Visibility = history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void BuildMemberCheckboxes(IReadOnlyList<string> selected)
@@ -204,6 +212,7 @@ public partial class RoomsWindow : Window
         try
         {
             await _client.DeleteRoomAsync(_token, room.Id);
+            RoomHistoryStore.Forget(room.Id);
             _rooms.RemoveAll(r => r.Id == room.Id);
             RefreshList();
             _selected = null;
@@ -266,6 +275,15 @@ public partial class RoomsWindow : Window
             }
             else ResultTask.Visibility = Visibility.Collapsed;
             ResultCard.Visibility = Visibility.Visible;
+            RoomHistoryStore.Append(room.Id, new RoomHistoryEntry
+            {
+                Who = $"{result.Name} answered — {FormatHow(result.How)}",
+                Why = ResultWhy.Text,
+                Text = result.Text,
+                TaskNote = result.Task is { } t ? $"Queued as a task for {t.BotName ?? result.Name} — status: {t.Status}" : null,
+                SentAt = DateTimeOffset.Now,
+            });
+            LoadHistory(room.Id);
             MessageBox.Text = "";
         }
         catch (ApiException ex)
