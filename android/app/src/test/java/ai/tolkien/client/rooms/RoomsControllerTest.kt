@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 /** [RoomsController] against a fake server: load states, selection, and the create/edit/delete/send flow. */
 class RoomsControllerTest {
     private fun <T> withServer(block: (FakeServer, RoomsController) -> T): T = FakeServer().use { s ->
-        block(s, RoomsController(JvmApiClient(s.url), { "T" }))
+        block(s, RoomsController(JvmApiClient(s.url), InMemoryRoomHistory(), { "T" }))
     }
 
     private val writers = """{"id":"r-1","name":"Writers","members":["wren"],"mode":"manual","lead":"chief","created_at":"x"}"""
@@ -92,5 +92,48 @@ class RoomsControllerTest {
         assertFailsWith<ApiException> { runBlocking { c.send("r-1", "hi") } }
         assertTrue(!c.state.sending)
         assertNull(c.state.lastResult)
+    }
+
+    // --- Room message history survives a force-stop/relaunch (the service only keeps room
+    // metadata, never the messages sent through a room, so this phone must). ---
+
+    @Test fun sendAppendsToHistoryAndSelectReloadsIt() = FakeServer().use { s ->
+        s.on("POST /api/v1/rooms/r-1/messages", 200,
+            """{"ok":true,"room":"r-1","mode":"manual","answered_by":"wren","name":"Wren","how":"mention","why":"you named it","said":"Handed to Wren.","task":null}""")
+        val shared = InMemoryRoomHistory()
+        val c = RoomsController(JvmApiClient(s.url), shared, { "T" })
+        runBlocking { c.send("r-1", "@wren hi") }
+        assertEquals(1, c.state.history.size)
+        assertEquals("@wren hi", c.state.history.single().sentText)
+    }
+
+    @Test fun historySurvivesAFreshControllerSimulatingForceStopAndRelaunch() = FakeServer().use { s ->
+        s.on("POST /api/v1/rooms/r-1/messages", 200,
+            """{"ok":true,"room":"r-1","mode":"manual","answered_by":"wren","name":"Wren","how":"mention","why":"you named it","said":"Handed to Wren.","task":null}""")
+        s.on("GET /api/v1/rooms", 200, """{"ok":true,"rooms":[$writers]}""")
+        val shared = InMemoryRoomHistory()
+        val first = RoomsController(JvmApiClient(s.url), shared, { "T" })
+        runBlocking { first.send("r-1", "@wren hi") }
+
+        // A fresh controller over the same on-phone store, as after a force-stop + reopen.
+        val afterRelaunch = RoomsController(JvmApiClient(s.url), shared, { "T" })
+        runBlocking { afterRelaunch.refresh() }
+        val room = (afterRelaunch.state.list as Load.Ready).value.single()
+        afterRelaunch.select(room)
+        assertEquals(1, afterRelaunch.state.history.size)
+        assertEquals("@wren hi", afterRelaunch.state.history.single().sentText)
+    }
+
+    @Test fun deleteForgetsTheRoomsHistory() = withServer { s, c ->
+        s.on("POST /api/v1/rooms/r-1/messages", 200,
+            """{"ok":true,"room":"r-1","mode":"manual","answered_by":"wren","name":"Wren","how":"mention","why":"you named it","said":"Handed to Wren.","task":null}""")
+        s.on("DELETE /api/v1/rooms/r-1", 200, """{"ok":true}""")
+        s.on("GET /api/v1/rooms", 200, """{"ok":true,"rooms":[]}""")
+        s.on("POST /api/v1/rooms", 200, """{"ok":true,"room":$writers}""")
+        runBlocking { c.create("Writers", listOf("wren")) }
+        runBlocking { c.send("r-1", "@wren hi") }
+        assertEquals(1, c.state.history.size)
+        runBlocking { c.delete("r-1") }
+        assertTrue(c.state.history.isEmpty())
     }
 }
