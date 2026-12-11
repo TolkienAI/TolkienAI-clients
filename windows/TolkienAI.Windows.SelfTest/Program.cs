@@ -182,6 +182,44 @@ Check("ConnectorCredentialStore Clear removes credential", cstore.Load("gmail") 
     }
 }
 
+// RoomHistoryStore: local Rooms message cache (%APPDATA%\TolkienAI\rooms-history.json in real builds).
+// Swap in an in-memory backend so this never touches the real file, then restore it.
+{
+    var realBackend = RoomHistoryStore.Backend;
+    RoomHistoryStore.Backend = new InMemoryRoomHistoryBackend();
+    try
+    {
+        Check("ForRoom on an empty store returns empty", RoomHistoryStore.ForRoom("room-1").Count == 0);
+
+        RoomHistoryStore.Append("room-1", new RoomHistoryEntry
+        {
+            Prompt = "You: what's the status?", Who = "Chief answered — Auto pick", Why = "confidence 92%",
+            Text = "All green.", SentAt = DateTimeOffset.Now,
+        });
+        var afterOne = RoomHistoryStore.ForRoom("room-1");
+        Check("Append stores the sent prompt alongside the answer (not just the answer)",
+            afterOne.Count == 1 && afterOne[0].Prompt == "You: what's the status?" && afterOne[0].Text == "All green.");
+
+        RoomHistoryStore.Append("room-1", new RoomHistoryEntry { Prompt = "You: again", Text = "Still green.", SentAt = DateTimeOffset.Now });
+        Check("Send appends — a fresh read sees both exchanges in order", RoomHistoryStore.ForRoom("room-1") is [{ Prompt: "You: what's the status?" }, { Prompt: "You: again" }]);
+
+        for (var i = 0; i < 60; i++)
+            RoomHistoryStore.Append("room-cap", new RoomHistoryEntry { Prompt = $"You: msg {i}", Text = $"reply {i}", SentAt = DateTimeOffset.Now });
+        var capped = RoomHistoryStore.ForRoom("room-cap");
+        Check("History is capped at 50 entries per room, oldest dropped first",
+            capped.Count == 50 && capped[0].Prompt == "You: msg 10" && capped[^1].Prompt == "You: msg 59");
+
+        RoomHistoryStore.Forget("room-1");
+        Check("Forget removes that room's history", RoomHistoryStore.ForRoom("room-1").Count == 0);
+        Check("Forget leaves other rooms' history alone", RoomHistoryStore.ForRoom("room-cap").Count == 50);
+
+        // Force-stop / relaunch: a fresh static read against the same backend sees what was saved before.
+        Check("History survives a fresh read over the same backend (simulates relaunch)",
+            RoomHistoryStore.ForRoom("room-cap").Count == 50);
+    }
+    finally { RoomHistoryStore.Backend = realBackend; }
+}
+
 Console.WriteLine(failures == 0 ? "ALL PASS" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;
 

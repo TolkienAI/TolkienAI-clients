@@ -277,6 +277,7 @@ public partial class RoomsWindow : Window
             ResultCard.Visibility = Visibility.Visible;
             RoomHistoryStore.Append(room.Id, new RoomHistoryEntry
             {
+                Prompt = $"You: {text}",
                 Who = $"{result.Name} answered — {FormatHow(result.How)}",
                 Why = ResultWhy.Text,
                 Text = result.Text,

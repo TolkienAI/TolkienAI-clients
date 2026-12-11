@@ -123,6 +123,8 @@
                                                 <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}"
                                                         BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
                                                     <StackPanel>
+                                                        <TextBlock Text="{Binding Prompt}" Foreground="{StaticResource TextDim}" FontSize="11.5"
+                                                                   TextWrapping="Wrap" Margin="0,0,0,8" FontStyle="Italic" />
                                                         <TextBlock Text="{Binding Who}" FontWeight="SemiBold" />
                                                         <TextBlock Text="{Binding Why}" Foreground="{StaticResource TextFaint}" FontSize="11.5"
                                                                    TextWrapping="Wrap" Margin="0,2,0,0"
