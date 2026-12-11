@@ -4,7 +4,7 @@ Rule (Errin, Nov 23 2026): the Windows desktop app and the Android app share ONE
 version number. Every update bumps it. No more two builds with the same number,
 and no more Windows on one number while Android is on another.
 
-- Current version: **0.5.9** (both apps).
+- Current version: **0.5.11** (both apps).
 - Windows: `windows/TolkienAI.Windows/TolkienAI.Windows.csproj` — the `<Version>` element.
 - Android: `android/app/build.gradle.kts` — `versionName`. Bump `versionCode` by 1
   with every `versionName` bump (Android refuses an update with the same or a
