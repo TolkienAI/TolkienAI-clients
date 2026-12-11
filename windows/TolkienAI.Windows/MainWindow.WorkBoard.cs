@@ -60,7 +60,7 @@ public sealed class WorkBoardLaneVm
         Kind = lane.Kind;
         Title = lane.Title;
         EmptyHint = lane.EmptyHint;
-        CountText = lane.Count.ToString();
+        CountText = lane.Count.ToString("N0");
         IsEmpty = lane.Count == 0;
         Cards = lane.Cards.Select(c => new WorkBoardCardVm(c, res)).ToList();
     }
@@ -140,7 +140,7 @@ public partial class MainWindow
         if (WorkBoardNavBadge is not null && WorkBoardNavCount is not null)
         {
             var openTotal = todoCount + workingCount + reviewCount;
-            WorkBoardNavCount.Text = openTotal.ToString();
+            WorkBoardNavCount.Text = openTotal.ToString("N0");
             WorkBoardNavBadge.Visibility = openTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
