@@ -15,6 +15,8 @@ data class RoomsState(
     val lastResult: RoomMessageResult? = null,
     /** What was actually sent for [lastResult]: the server never echoes it back. */
     val lastSentText: String? = null,
+    /** Past exchanges for [selected] kept on this phone (the server never reloads these); oldest first. */
+    val history: List<RoomHistoryEntry> = emptyList(),
 )
 
 /**
@@ -24,6 +26,7 @@ data class RoomsState(
  */
 class RoomsController(
     private val api: ApiClient,
+    private val history: RoomHistory,
     private val token: () -> String,
     private val onChange: (RoomsState) -> Unit = {},
 ) {
@@ -36,7 +39,8 @@ class RoomsController(
     }
 
     /** Open [room] in the editor/chat pane (null closes it). Clears the last send result. */
-    fun select(room: Room?) { set(state.copy(selected = room, lastResult = null, lastSentText = null)) }
+    fun select(room: Room?) { set(state.copy(selected = room, lastResult = null, lastSentText = null,
+        history = room?.let { history.forRoom(it.id) } ?: emptyList())) }
 
     suspend fun create(name: String, members: List<String>, mode: String = "manual"): Room {
         val room = api.createRoom(token(), name, members, mode)
@@ -55,19 +59,36 @@ class RoomsController(
 
     suspend fun delete(id: String) {
         api.deleteRoom(token(), id)
+        history.forget(id)
         refresh()
-        if (state.selected?.id == id) set(state.copy(selected = null))
+        if (state.selected?.id == id) set(state.copy(selected = null, history = emptyList()))
     }
 
     suspend fun send(id: String, text: String): RoomMessageResult {
         set(state.copy(sending = true))
         try {
             val result = api.sendRoomMessage(token(), id, text)
-            set(state.copy(sending = false, lastResult = result, lastSentText = text))
+            history.append(id, RoomHistoryEntry(
+                who = "${result.name} answered — ${formatHow(result.how)}",
+                why = result.why,
+                sentText = text,
+                said = result.said,
+                taskNote = result.task?.let { "Queued as a task for ${it.botName.ifBlank { result.name }} — status: ${it.status}" },
+                sentAt = System.currentTimeMillis(),
+            ))
+            set(state.copy(sending = false, lastResult = result, lastSentText = text, history = history.forRoom(id)))
             return result
         } catch (e: Throwable) {
             set(state.copy(sending = false))
             throw e
         }
+    }
+
+    private fun formatHow(how: String) = when (how) {
+        "mention" -> "named"
+        "task" -> "/task"
+        "auto" -> "auto pick"
+        "lead" -> "the lead"
+        else -> how
     }
 }

@@ -141,6 +141,7 @@ private fun RoomDetail(vm: AppViewModel, room: Room) {
         if (room.members.isEmpty()) Faint("No members yet — edit the room to add some.")
         FlowRowMembers(vm, room.members)
         vm.rooms.lastResult?.let { ResultCard(it, vm.rooms.lastSentText ?: "") }
+        RoomHistoryList(vm.rooms.history)
         OutlinedButton({ deleting = true }, Modifier.fillMaxWidth()) { Text("Delete room") }
     }
     if (editing) EditRoomDialog(vm, room) { editing = false }
@@ -212,6 +213,35 @@ private fun ResultCard(r: ai.tolkien.client.api.RoomMessageResult, sentText: Str
             if (r.why.isNotBlank()) Faint(r.why)
             r.said?.let { Faint(it) }
             r.task?.let { Faint("Handed off as a task: ${it.title.ifBlank { it.id }}") }
+        }
+    }
+}
+
+/**
+ * The service's room store only keeps metadata, not the messages sent through a room, so a
+ * force-stop/relaunch would otherwise lose them. This phone keeps its own copy — shown here so
+ * the gap is visible rather than silent.
+ */
+@Composable
+private fun RoomHistoryList(history: List<ai.tolkien.client.rooms.RoomHistoryEntry>) {
+    if (history.isEmpty()) return
+    Caps("Recent messages kept on this phone")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        history.asReversed().forEach { entry -> RoomHistoryRow(entry) }
+    }
+}
+
+@Composable
+private fun RoomHistoryRow(entry: ai.tolkien.client.rooms.RoomHistoryEntry) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.surfaceContainerLow, shape = MaterialTheme.shapes.medium, border = BorderStroke(1.dp, cs.outlineVariant),
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(entry.who, style = MaterialTheme.typography.titleSmall)
+            if (entry.sentText.isNotBlank()) Text(entry.sentText, style = MaterialTheme.typography.bodyMedium)
+            if (entry.why.isNotBlank()) Faint(entry.why)
+            entry.said?.let { Faint(it) }
+            entry.taskNote?.let { Faint(it) }
         }
     }
 }
