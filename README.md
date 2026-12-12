@@ -24,7 +24,7 @@ A client pairs with a one-time code from the server:
 Windows and Android share one version number, bumped on every update. Android
 `versionCode` goes up by 1 with every bump.
 
-- Current version: **0.5.9**, Android `versionCode` **14**.
+- Current version: **0.5.11**, Android `versionCode` **15**.
 - Windows: `windows/TolkienAI.Windows/TolkienAI.Windows.csproj` — the `<Version>` element.
 - Android: `android/app/build.gradle.kts` — `versionName` / `versionCode`.
 - The service versions separately; this rule covers the two client apps.

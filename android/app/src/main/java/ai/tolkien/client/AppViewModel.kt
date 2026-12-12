@@ -77,6 +77,7 @@ import ai.tolkien.client.voice.AndroidVoiceSpeaker
 import ai.tolkien.client.voice.VoiceAutoSpeakTracker
 import ai.tolkien.client.templates.TemplatesController
 import ai.tolkien.client.templates.TemplatesState
+import ai.tolkien.client.rooms.RoomHistoryStore
 import ai.tolkien.client.rooms.RoomsController
 import ai.tolkien.client.rooms.RoomsState
 import ai.tolkien.client.api.Room
@@ -120,6 +121,7 @@ class PendingConfirm(val warning: String, val retry: () -> Unit, val cancelled: 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = TokenStore(app)
     val prefs = DevicePrefs(app)
+    private val roomHistory = RoomHistoryStore(app)
     private val relayStore = KeystoreRelayCredentialStore(app)
     private val connectorSecretStore = KeystoreConnectorSecretStore(app)
     private val notifier = Notifier(app)
@@ -331,7 +333,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         controller = CrewController(c, ::token, sessionId) { crew = it }
         settingsCtl = SettingsController(c, ::token) { settings = it }
         templatesCtl = TemplatesController(c, ::token) { templates = it }
-        roomsCtl = RoomsController(c, ::token) { rooms = it }
+        roomsCtl = RoomsController(c, roomHistory, ::token) { rooms = it }
         val url = store.baseUrl
         relayApi = url?.let { runCatching { RelayApiClient(it, allowLoopback = BuildConfig.ALLOW_LOOPBACK) }.getOrNull() }
         relayEngine = relayApi?.let { gw ->
