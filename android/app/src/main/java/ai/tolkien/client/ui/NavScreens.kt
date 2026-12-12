@@ -682,7 +682,8 @@ fun AlertsScreen(vm: AppViewModel) {
                     Column(Modifier.weight(1f)) {
                         Text(b.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Faint(if (on.isEmpty()) "no alerts" else on.joinToString(" · ") { when (it) {
-                            AlertKind.NeedsYes -> "needs your yes"; AlertKind.Finished -> "finished"; AlertKind.Failed -> "failed" } })
+                            AlertKind.NeedsYes -> "needs your yes"; AlertKind.Finished -> "finished"; AlertKind.Failed -> "failed"
+                            AlertKind.JobDone -> "job done"; AlertKind.TurnDone -> "turn done"; AlertKind.Message -> "message" } })
                     }
                     Icon(Ico.ChevronRight, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
