@@ -100,6 +100,17 @@ public sealed class CrewSession
     public List<Department> Departments => TolkienAI.Client.Departments.Of(Bots);
     public WorkBoardSnapshot BuildWorkBoard(string? filterBotId = null) => WorkBoardBuilder.Build(Bots, _botTasks, Review, filterBotId);
 
+    /// <summary>The Inbox screen's last read: needs you / working / to review / routines, server-aggregated.</summary>
+    public InboxSnapshot? Inbox { get; private set; }
+
+    /// <summary>GET /api/v1/inbox. Quiet on a service that does not have the route yet (older than this slice).</summary>
+    public async Task RefreshInboxAsync()
+    {
+        try { Inbox = await _api.InboxAsync(_token()); }
+        catch (ApiException e) when (e.HttpCode is 404 or 403) { Inbox = null; }
+        Raise();
+    }
+
     /// <summary>Approvals History: past decisions only, newest first.</summary>
     public List<Approval> History => Approvals.Where(a => !a.IsPending)
         .OrderByDescending(a => Times.Epoch(string.IsNullOrEmpty(a.DecidedAt) ? a.CreatedAt : a.DecidedAt))

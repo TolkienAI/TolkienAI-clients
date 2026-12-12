@@ -40,6 +40,7 @@ await NeverRelearnTopicsTests.RunAsync(t);
 await PauseBotTests.RunAsync(t);
 ChatWidgetsTests.Run(t);
 WorkBoardTests.Run(t);
+await InboxTests.RunAsync(t);
 BrowserActivityParserTests.Run(t);
 VoiceNotesTests.Run(t);
 FileReferencesTests.Run(t);
