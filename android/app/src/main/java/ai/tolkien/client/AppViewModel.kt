@@ -25,6 +25,7 @@ import ai.tolkien.client.api.VisionState
 import ai.tolkien.client.api.avatarBytes
 import ai.tolkien.client.api.botSettings
 import ai.tolkien.client.api.isUndoConflict
+import ai.tolkien.client.api.pollAlerts
 import ai.tolkien.client.auth.TokenStore
 import ai.tolkien.client.crew.ChatItem
 import ai.tolkien.client.crew.CrewController
@@ -63,6 +64,7 @@ import ai.tolkien.client.relay.connectorsStatus
 import ai.tolkien.client.relay.isUnsupportedConnectors
 import ai.tolkien.client.relay.registerRelayPairingCode
 import ai.tolkien.client.relay.revokeRelayCredential
+import ai.tolkien.client.settings.AlertEvent
 import ai.tolkien.client.settings.AlertKind
 import ai.tolkien.client.settings.AlertWatcher
 import ai.tolkien.client.settings.ConsultResult
@@ -737,9 +739,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var serverAlertsSince = ""
+    private var serverAlertsSupported = true
+
     /** The alerts the owner switched on (Voice & alerts), for what changed since the last poll. */
-    private fun checkAlerts() {
+    private suspend fun checkAlerts() {
         for (e in watcher.next(crew.bots, crew.review)) if (alertOn(e.botId, e.kind)) notifier.post(e)
+        pollServerAlerts()
+    }
+
+    /**
+     * job_done, turn_done and a plain message cannot be seen by polling the team/review lists (there's
+     * no local signal for them), so they arrive only from the service's own event stream. Stops quietly
+     * once the service proves it doesn't have the endpoint yet, rather than retrying every tick forever;
+     * any other failure (most often "unreachable" off-tailnet) is skipped this tick and tried again on
+     * the next one, the same 5-second cadence as the rest of this poll — no separate retry timer needed.
+     */
+    private suspend fun pollServerAlerts() {
+        if (!serverAlertsSupported) return
+        val c = client ?: return
+        try {
+            val poll = c.pollAlerts(token(), serverAlertsSince)
+            serverAlertsSince = poll.nextSince
+            for (a in poll.alerts) {
+                val kind = AlertKind.entries.firstOrNull { it.key == a.event } ?: continue
+                if (!alertOn(a.bot, kind)) continue
+                notifier.post(AlertEvent(a.bot, kind, a.title, a.body, "srv-${a.id}"))
+            }
+        } catch (e: ApiException) {
+            if (e.isMissingEndpoint) serverAlertsSupported = false
+        }
     }
 
     /** The service's switch for this bot when it keeps one; else this phone's (off until switched on). */

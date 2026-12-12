@@ -164,7 +164,8 @@ class Notifier(private val context: Context) {
 
     init {
         manager?.createNotificationChannel(NotificationChannel(CHANNEL, "Bot alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "A bot needs your yes, or finished or failed a task (only while the app is open)."
+            description = "A bot needs your yes, finishes or fails a task or job, finishes a chat turn, " +
+                "or sends you a message (only while the app is open)."
         })
     }
 

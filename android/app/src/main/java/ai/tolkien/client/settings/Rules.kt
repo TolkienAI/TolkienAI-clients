@@ -120,8 +120,16 @@ object Brains {
 /** One alert the poll found, for one bot. */
 data class AlertEvent(val botId: String, val kind: AlertKind, val title: String, val text: String, val key: String)
 
-/** The three alerts, under the names the service keeps them by (voice.alerts). */
-enum class AlertKind(val key: String) { NeedsYes("approval_needed"), Finished("task_done"), Failed("task_failed") }
+/**
+ * The alerts, under the names the service keeps them by (voice.alerts / bot notifications). The
+ * first three come from polling the team and review lists on this phone ([AlertWatcher]); a bot's
+ * job finishing, a chat turn finishing, and a plain message cannot be seen that way, so they arrive
+ * only from the service's own event stream (GET /api/v1/alerts, see [ai.tolkien.client.api.pollAlerts]).
+ */
+enum class AlertKind(val key: String) {
+    NeedsYes("approval_needed"), Finished("task_done"), Failed("task_failed"),
+    JobDone("job_done"), TurnDone("turn_done"), Message("message"),
+}
 
 /**
  * Compares two polls of the team and says what changed that the owner may want an alert for:

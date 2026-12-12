@@ -994,7 +994,14 @@ private fun VoiceSection(vm: AppViewModel) {
             })
         }
         SettingCard("Alerts", subtitle = "A notification on this phone when $name…") {
-            listOf(AlertKind.NeedsYes to "needs your yes on something", AlertKind.Finished to "finishes a task", AlertKind.Failed to "has a task fail").forEach { (k, label) ->
+            listOf(
+                AlertKind.NeedsYes to "needs your yes on something",
+                AlertKind.Finished to "finishes a task",
+                AlertKind.Failed to "has a task fail",
+                AlertKind.JobDone to "finishes a scheduled job",
+                AlertKind.TurnDone to "finishes answering in chat",
+                AlertKind.Message to "sends you a message",
+            ).forEach { (k, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(vm.alertOn(id, k), { on ->
