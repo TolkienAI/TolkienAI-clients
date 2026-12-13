@@ -1581,6 +1581,12 @@ public partial class MainWindow
     private async void OnOpenConversation(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: FileRow row } || _client is null) return;
+        await OpenConversationAsync(row);
+    }
+
+    private async Task OpenConversationAsync(FileRow row)
+    {
+        if (_client is null) return;
         try
         {
             var messages = await _client.HistoryAsync(Token, row.Key, 200);

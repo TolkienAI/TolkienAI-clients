@@ -200,6 +200,7 @@ private fun AppShell(vm: AppViewModel) {
                 when (screen) {
                     Screen.Bots -> BotsScreen(vm)
                     Screen.Chat -> ChatInboxScreen(vm)
+                    Screen.Search -> ai.tolkien.client.ui.ChatSearchScreen(vm)
                     Screen.Teams -> TeamsScreen(vm)
                     Screen.AppSettings -> AppSettingsScreen(vm) { confirmUnpair = true }
                     Screen.Connectors -> ConnectorsScreen(vm)
@@ -247,6 +248,7 @@ private fun Header(vm: AppViewModel, onStopAll: () -> Unit) {
                 val bots = vm.crew.bots.count { !it.isChief }
                 val (title, sub) = when (screen) {
                     Screen.Bots -> "Bots" to if (bots == 0) "just the chief" else "$bots bot${if (bots == 1) "" else "s"} + the chief"
+                    Screen.Search -> "Search" to ""
                     Screen.Chat -> "TolkienAI" to vm.baseUrl.removePrefix("https://").removePrefix("http://")
                     Screen.Teams -> "Teams" to when (val n = vm.crew.reviewCount) { 0 -> "nothing waiting for you"; else -> "$n waiting for your yes" }
                     Screen.AppSettings -> "Settings" to "this phone and the app"

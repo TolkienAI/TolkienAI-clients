@@ -25,6 +25,17 @@ public partial class RoomsWindow : Window
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    private string? _requestedRoom;
+    public void SelectRoom(string id)
+    {
+        _requestedRoom = id;
+        if (_rooms.FirstOrDefault(r => r.Id == id) is { } room)
+        {
+            RoomsList.SelectedItem = room;
+            _requestedRoom = null;
+        }
+    }
+
     public RoomsWindow(ApiClient client, string token, IReadOnlyList<Bot> bots)
     {
         InitializeComponent();
@@ -52,6 +63,7 @@ public partial class RoomsWindow : Window
         {
             _rooms = await _client.RoomsAsync(_token);
             RoomsList.ItemsSource = _rooms;
+            if (_requestedRoom is { } id) SelectRoom(id);
             ListEmptyText.Visibility = _rooms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         catch (ApiException ex)

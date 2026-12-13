@@ -475,6 +475,7 @@
                                 ToolTip="Open the chief's inbox" AutomationProperties.Name="Inbox">
                             <TextBlock Text="Inbox" FontFamily="{StaticResource Serif}" FontSize="21" />
                         </Button>
+                        <Button Content="Search chats and rooms" Click="OnSearchChats" Style="{StaticResource Ghost}" HorizontalAlignment="Left" />
                         <Grid Margin="0,9,0,0">
                             <TextBox x:Name="Search" Tag="Search the team" Padding="30,6,8,6" TextChanged="OnSearch"
                                      AutomationProperties.Name="Search the team" />
