@@ -308,6 +308,13 @@ public sealed partial class ApiClient : IDisposable
         return SendAsync<Decision>(HttpMethod.Post, path, token, new { note }, DefaultTimeout, ct);
     }
 
+    /// <summary>GET /api/v1/inbox: the owner's whole crew-wide inbox, already aggregated server-side.</summary>
+    public async Task<InboxSnapshot> InboxAsync(string token, CancellationToken ct = default)
+    {
+        var env = await SendAsync<InboxEnvelope>(HttpMethod.Get, "/api/v1/inbox", token, null, DefaultTimeout, ct);
+        return InboxBuilder.Build(env.NeedsYou, env.Working, env.ToReview, env.Routines);
+    }
+
     private async Task<T> SendAsync<T>(HttpMethod method, string path, string? token, object? body,
         TimeSpan timeout, CancellationToken ct)
     {

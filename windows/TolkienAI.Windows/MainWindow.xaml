@@ -425,6 +425,17 @@
                                 <TextBlock Text="Work Board" />
                             </DockPanel>
                         </RadioButton>
+                        <RadioButton x:Name="NavCrewInbox" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
+                                     ToolTip="Crew Inbox: everything needing you, working, or ready to review, in one place"
+                                     AutomationProperties.Name="Crew Inbox">
+                            <DockPanel>
+                                <Border x:Name="InboxNavBadge" DockPanel.Dock="Right" Style="{StaticResource StatusPill}"
+                                        Background="{StaticResource GoldDim}" Padding="7,1" Margin="7,0,0,0" Visibility="Collapsed">
+                                    <TextBlock x:Name="InboxNavCount" Text="0" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
+                                </Border>
+                                <TextBlock Text="Crew Inbox" />
+                            </DockPanel>
+                        </RadioButton>
                         <RadioButton x:Name="NavTeam" Style="{StaticResource Nav}" GroupName="Nav" Checked="OnNav"
                                      AutomationProperties.Name="Crew map">
                             <TextBlock Text="Crew map" />
@@ -2049,6 +2060,116 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+
+                    <!-- Crew Inbox (working label; final name is Errin's pick): needs you / working / to review, plus routines -->
+                    <DockPanel x:Name="InboxView" Visibility="Collapsed" Margin="24,18">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                            <Button DockPanel.Dock="Right" Content="Refresh" Click="OnRefreshInbox"
+                                    VerticalAlignment="Top" AutomationProperties.Name="Refresh Crew Inbox" />
+                            <StackPanel>
+                                <TextBlock Text="Crew Inbox" FontFamily="{StaticResource Serif}" FontSize="22" />
+                                <TextBlock x:Name="InboxSubtitle" Style="{StaticResource Dim}" FontSize="13" Margin="0,4,0,0"
+                                           Text="0 need you · 0 working · 0 to review · 0 routines" />
+                            </StackPanel>
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <ItemsControl x:Name="InboxSections" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:InboxSectionVm}">
+                                            <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                    CornerRadius="6" Padding="14" Margin="0,0,0,14">
+                                                <StackPanel>
+                                                    <DockPanel Margin="0,0,0,10"
+                                                               AutomationProperties.Name="{Binding Title}">
+                                                        <Border DockPanel.Dock="Right" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}"
+                                                                BorderThickness="1" CornerRadius="10" Padding="8,1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding CountText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextDim}" />
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Title}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding EmptyHint}" Style="{StaticResource Dim}" FontSize="12.5"
+                                                               TextWrapping="Wrap"
+                                                               AutomationProperties.Name="{Binding EmptyHint}"
+                                                               Visibility="{Binding IsEmpty, Converter={StaticResource Show}}" />
+                                                    <ItemsControl ItemsSource="{Binding Cards}" Focusable="False">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <UniformGrid Columns="3" />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type local:InboxCardVm}">
+                                                                <Border Background="{StaticResource Surface}" BorderBrush="{Binding AccentBrush}"
+                                                                        BorderThickness="3,1,1,1" CornerRadius="5" Padding="10,9" Margin="0,0,10,10">
+                                                                    <StackPanel>
+                                                                        <DockPanel Margin="0,0,0,4">
+                                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding StatusLabel}" FontSize="11"
+                                                                                       FontWeight="SemiBold" Foreground="{Binding StatusBrush}" Margin="6,0,0,0" />
+                                                                            <TextBlock Text="{Binding BotName}" FontSize="11.5" FontWeight="SemiBold"
+                                                                                       Foreground="{StaticResource TextDim}" TextTrimming="CharacterEllipsis" />
+                                                                        </DockPanel>
+                                                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                                        <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{StaticResource TextDim}"
+                                                                                   TextWrapping="Wrap" Margin="0,4,0,0"
+                                                                                   Visibility="{Binding HasSubtitle, Converter={StaticResource Show}}" />
+                                                                        <TextBlock Text="{Binding TimeLabel}" FontSize="11" Foreground="{StaticResource TextFaint}"
+                                                                                   Margin="0,5,0,0" Visibility="{Binding HasTime, Converter={StaticResource Show}}" />
+                                                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                                            <Button Style="{StaticResource Primary}" Content="Approve" Padding="10,4" Margin="0,0,6,0"
+                                                                                    TabIndex="0" Click="OnInboxApprove" AutomationProperties.Name="{Binding ApproveName}"
+                                                                                    Visibility="{Binding IsApproval, Converter={StaticResource Show}}" />
+                                                                            <Button Style="{StaticResource Danger}" Content="Deny" Padding="10,4" Margin="0,0,6,0"
+                                                                                    TabIndex="1" Click="OnInboxDeny" AutomationProperties.Name="{Binding DenyName}"
+                                                                                    Visibility="{Binding IsApproval, Converter={StaticResource Show}}" />
+                                                                            <Button Style="{StaticResource Ghost}" Content="Open" Padding="8,4"
+                                                                                    TabIndex="2" Click="OnInboxOpenCard" AutomationProperties.Name="{Binding OpenName}"
+                                                                                    Visibility="{Binding CanOpenThread, Converter={StaticResource Show}}" />
+                                                                        </StackPanel>
+                                                                    </StackPanel>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Border Background="{StaticResource SidebarBg}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                        CornerRadius="6" Padding="14">
+                                    <StackPanel>
+                                        <TextBlock Text="Routines" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,10"
+                                                   AutomationProperties.Name="Routines" />
+                                        <TextBlock x:Name="InboxRoutinesEmpty" Text="No routines set up yet." Style="{StaticResource Dim}"
+                                                   FontSize="12.5" Visibility="Collapsed"
+                                                   AutomationProperties.Name="No routines set up yet." />
+                                        <ItemsControl x:Name="InboxRoutines" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:InboxRoutineRowVm}">
+                                                    <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                                            CornerRadius="5" Padding="10,8" Margin="0,0,0,8">
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding StateLabel}" FontSize="11.5"
+                                                                       FontWeight="SemiBold" Foreground="{Binding StateBrush}" VerticalAlignment="Top" />
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{Binding ScheduleText}" FontSize="12" Foreground="{StaticResource TextDim}" Margin="0,3,0,0" />
+                                                                <TextBlock Text="{Binding NextRunText}" FontSize="11.5" Foreground="{StaticResource TextFaint}" Margin="0,2,0,0"
+                                                                           Visibility="{Binding HasNextRun, Converter={StaticResource Show}}" />
+                                                                <TextBlock Text="{Binding LastRunText}" FontSize="11.5" Foreground="{StaticResource TextFaint}" Margin="0,2,0,0" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </ScrollViewer>
                     </DockPanel>
 

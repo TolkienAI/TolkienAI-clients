@@ -397,6 +397,8 @@ public sealed class CrewTask
     [JsonPropertyName("total_tokens")] public long? TotalTokens { get; set; }
     [JsonPropertyName("est_cost_usd")] public double? EstCostUsd { get; set; }
     [JsonPropertyName("report")] public string? Report { get; set; }
+    /// <summary>Set the first time the owner opened this task's detail/history (Inbox "to review" slice). Null means unseen.</summary>
+    [JsonPropertyName("seen_at")] public string? SeenAt { get; set; }
 
     [JsonIgnore] public bool IsOpen => Status is "queued" or "running" or "waiting-review";
 }
@@ -441,6 +443,15 @@ public sealed class ReviewTask
 internal sealed class ReviewEnvelope
 {
     [JsonPropertyName("review")] public List<Approval> Review { get; set; } = new();
+}
+
+/// <summary>GET /api/v1/inbox: approvals, running/queued tasks, unseen finished tasks, and routines, aggregated server-side.</summary>
+internal sealed class InboxEnvelope
+{
+    [JsonPropertyName("needs_you")] public List<Approval> NeedsYou { get; set; } = new();
+    [JsonPropertyName("working")] public List<CrewTask> Working { get; set; } = new();
+    [JsonPropertyName("to_review")] public List<CrewTask> ToReview { get; set; } = new();
+    [JsonPropertyName("routines")] public List<Routine> Routines { get; set; } = new();
 }
 
 internal sealed class BotEnvelope
