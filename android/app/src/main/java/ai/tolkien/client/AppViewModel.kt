@@ -12,6 +12,10 @@ import ai.tolkien.client.api.BotFields
 import ai.tolkien.client.api.BotSettings
 import ai.tolkien.client.api.BotUpdate
 import ai.tolkien.client.api.ChatAttachment
+import ai.tolkien.client.api.ChatHit
+import ai.tolkien.client.api.searchChats
+import ai.tolkien.client.ui.ChatMatches
+import ai.tolkien.client.ui.RoomMatch
 import ai.tolkien.client.api.HistoryEntry
 import ai.tolkien.client.api.MemoryFile
 import ai.tolkien.client.api.ReasoningLevels
@@ -962,6 +966,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshWorkBoard() = run {
         ctl().refreshTeam(forceApprovals = true)
         ctl().refreshAllTasks()
+    }
+
+    suspend fun searchChatsAndRooms(term: String): ChatMatches {
+        val api = checkNotNull(client)
+        val auth = token()
+        val chats = api.searchChats(auth, term)
+        val visibleRooms = try {
+            api.rooms(auth)
+        } catch (e: ApiException) {
+            if (e.httpCode != 403 && !e.isMissingEndpoint) throw e
+            return ChatMatches(chats, emptyList(), roomsUnavailable = true)
+        }
+        val rooms = visibleRooms.flatMap { room ->
+            val entries = roomHistory.forRoom(room.id).asReversed()
+            val snippets = entries.mapNotNull { entry ->
+                listOfNotNull(entry.sentText, entry.said).firstOrNull { it.contains(term, ignoreCase = true) }
+            }
+            when {
+                snippets.isNotEmpty() -> snippets.map { RoomMatch(room, it) }
+                room.name.contains(term, ignoreCase = true) -> listOf(RoomMatch(room, ""))
+                else -> emptyList()
+            }
+        }
+        return ChatMatches(chats, rooms)
+    }
+
+    fun openSearchChat(hit: ChatHit) {
+        if (hit.session == controller?.chiefSession) return openChief()
+        val thread = crew.recentThreads.firstOrNull { it.thread.id == hit.session }
+        if (thread != null) openThread(thread.thread.id, thread.botId)
+        else run { sctl().viewSession(hit.session, hit.title) }
     }
 
     fun openBotAndThread(botId: String, threadId: String?) {

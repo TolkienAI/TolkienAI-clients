@@ -295,6 +295,7 @@ fun ChatInboxScreen(vm: AppViewModel) {
         )
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { OutlinedButton({ vm.go(Screen.Search) }, Modifier.fillMaxWidth()) { Text("Search chats and rooms") } }
         item { ChiefConversation(vm, chief, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); chiefMenu = true }) }
         item { SectionLabel("Recent threads", Modifier.padding(top = 10.dp)) }
         if (recent.isEmpty()) item {

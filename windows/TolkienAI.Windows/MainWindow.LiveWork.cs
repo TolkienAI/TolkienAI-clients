@@ -264,6 +264,25 @@ public partial class MainWindow
         win.Show();
     }
 
+    private async void OnSearchChats(object sender, RoutedEventArgs e)
+    {
+        if (_client is null || _crew is null) return;
+        var picker = new ChatSearchWindow(_client, Token) { Owner = this };
+        if (picker.ShowDialog() != true || picker.Selected is not { } row) return;
+        if (row.IsRoom)
+        {
+            OnOpenRooms(sender, e);
+            _roomsWindow?.SelectRoom(row.Id);
+        }
+        else
+        {
+            var owner = _crew.Bots.FirstOrDefault(b => _crew.TasksFor(b.Id).Any(t => t.Thread == row.Id));
+            if (owner != null) await OpenThreadAsync(row.Id, owner.Id);
+            else if (row.Id == _crew.ChiefSession) Go(View.Chief);
+            else await OpenConversationAsync(new FileRow { Key = row.Id, Name = row.Title, Line = row.Location });
+        }
+    }
+
     private RoomsWindow? _roomsWindow;
 
     private void OnOpenRooms(object sender, RoutedEventArgs e)

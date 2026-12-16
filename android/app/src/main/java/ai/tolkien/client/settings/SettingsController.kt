@@ -243,9 +243,14 @@ class SettingsController(
     /** A past conversation, read-only, from the chat history. */
     suspend fun viewConversation(entry: HistoryEntry) {
         val title = "Conversation" + if (entry.door.isNotBlank()) " · ${entry.door}" else ""
-        set(state.copy(viewer = Viewer(title, entry.session, Load.Loading)))
-        val t = Load.of("/api/v1/chat/history") { transcript(api.history(token(), entry.session, 200)) }
-        set(state.copy(viewer = Viewer(title, entry.session, t)))
+        viewSession(entry.session, title)
+    }
+
+    suspend fun viewSession(id: String, title: String) {
+        val loading = Viewer(title, id, Load.Loading)
+        set(state.copy(viewer = loading))
+        val body = Load.of("/api/v1/chat/history") { transcript(api.history(token(), id, 200)) }
+        if (state.viewer === loading) set(state.copy(viewer = Viewer(title, id, body)))
     }
 
     // ---- commands, library, routines, devices ----
